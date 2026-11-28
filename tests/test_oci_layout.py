@@ -143,6 +143,30 @@ class BaseMetadataTests(unittest.TestCase):
         self.assertNotIn("mediaType", json.loads(self.raw[1]))
         oci.require_base_prefix(self.ids, [*self.ids, "sha256:" + "c" * 64])
 
+    def test_approved_child_binding_keeps_index_digest_contract_separate(self):
+        descriptor = json.loads(self.raw[0])["manifests"][0]
+        self.assertEqual(
+            oci.base_manifest(
+                self.raw[0], "sha256:" + hashlib.sha256(self.raw[0]).hexdigest()
+            ),
+            descriptor,
+        )
+        self.assertEqual(
+            oci.base_manifest_binding(self.raw[0], descriptor["digest"]),
+            descriptor,
+        )
+        with self.assertRaisesRegex(ValueError, "does not match approval"):
+            oci.base_manifest_binding(self.raw[0], "sha256:" + "f" * 64)
+
+    def test_approved_child_binding_refuses_wrong_platform_without_fallback(self):
+        index = json.loads(self.raw[0])
+        index["manifests"][0]["platform"] = {
+            "os": "linux",
+            "architecture": "arm64",
+        }
+        with self.assertRaisesRegex(ValueError, "exactly one linux/amd64"):
+            oci.base_manifest_binding(encoded(index), "sha256:" + "a" * 64)
+
     def test_metadata_hashes_and_sizes_cannot_be_substituted(self):
         with self.assertRaises(ValueError):
             self.verify(expected="sha256:" + "0" * 64)
