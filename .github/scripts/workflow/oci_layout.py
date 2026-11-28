@@ -397,6 +397,17 @@ def base_manifest(index_raw, expected):
     return selected[0]
 
 
+def base_manifest_binding(index_raw, approved_digest):
+    expected_digest(approved_digest)
+    index_digest = "sha256:" + hashlib.sha256(index_raw).hexdigest()
+    descriptor = base_manifest(index_raw, index_digest)
+    require(
+        descriptor["digest"] == approved_digest,
+        "selected linux/amd64 manifest does not match approval",
+    )
+    return descriptor
+
+
 def base_manifest_config(manifest_raw, descriptor):
     base_descriptor(descriptor, {MANIFEST})
     manifest = metadata_document(manifest_raw, descriptor["digest"], descriptor["size"])
@@ -425,8 +436,7 @@ def base_manifest_config(manifest_raw, descriptor):
     return manifest["config"], len(layers)
 
 
-def base_diff_ids(index_raw, manifest_raw, config_raw, expected):
-    descriptor = base_manifest(index_raw, expected)
+def _base_diff_ids(manifest_raw, config_raw, descriptor):
     config_descriptor, count = base_manifest_config(manifest_raw, descriptor)
     config = metadata_document(
         config_raw, config_descriptor["digest"], config_descriptor["size"]
@@ -443,6 +453,18 @@ def base_diff_ids(index_raw, manifest_raw, config_raw, expected):
         "invalid base declared diff_ids",
     )
     return ids
+
+
+def base_diff_ids(index_raw, manifest_raw, config_raw, expected):
+    return _base_diff_ids(manifest_raw, config_raw, base_manifest(index_raw, expected))
+
+
+def base_diff_ids_for_child(index_raw, manifest_raw, config_raw, approved_digest):
+    return _base_diff_ids(
+        manifest_raw,
+        config_raw,
+        base_manifest_binding(index_raw, approved_digest),
+    )
 
 
 def require_base_prefix(base, verified_core):

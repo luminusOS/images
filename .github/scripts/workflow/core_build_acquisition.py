@@ -770,11 +770,14 @@ BASE_METADATA_SECONDS = 60
 
 
 class FedoraMetadataTransport:
-    def get(self, kind, digest, deadline):
+    def get(self, kind, reference, deadline):
         require(kind in ("manifests", "blobs"), "invalid Fedora metadata operation")
-        oci.expected_digest(digest)
+        if reference == "45":
+            require(kind == "manifests", "Fedora tag is valid only for manifests")
+        else:
+            oci.expected_digest(reference)
         host = "quay.io"
-        path = f"/v2/fedora/fedora-bootc/{kind}/{digest}"
+        path = f"/v2/fedora/fedora-bootc/{kind}/{reference}"
         try:
             for redirected in (False, True):
                 require(
@@ -811,9 +814,7 @@ class FedoraMetadataTransport:
                             "Fedora metadata redirect rejected",
                         )
                         target = urlsplit(locations[0])
-                        expected_path = (
-                            f"/quayio-production-s3/sha256/{digest[7:9]}/{digest[7:]}"
-                        )
+                        expected_path = f"/quayio-production-s3/sha256/{reference[7:9]}/{reference[7:]}"
                         require(
                             target.scheme == "https"
                             and target.netloc in ("cdn01.quay.io", "cdn01.quay.io:443")
@@ -907,14 +908,39 @@ def load_base_diff_ids(expected, *, transport=None):
     transport = FedoraMetadataTransport() if transport is None else transport
     deadline = time.monotonic() + BASE_METADATA_SECONDS
     with r2_deadline(deadline):
-        index = transport.get("manifests", expected, deadline)
-        manifest_descriptor = oci.base_manifest(index, expected)
+        index = transport.get("manifests", "45", deadline)
+        manifest_descriptor = oci.base_manifest_binding(index, expected)
         manifest = transport.get("manifests", manifest_descriptor["digest"], deadline)
         config_descriptor, _ = oci.base_manifest_config(manifest, manifest_descriptor)
         config = transport.get("blobs", config_descriptor["digest"], deadline)
-        result = oci.base_diff_ids(index, manifest, config, expected)
+        result = oci.base_diff_ids_for_child(index, manifest, config, expected)
         require(time.monotonic() < deadline, "Fedora metadata deadline exceeded")
         return result
+
+
+def verify_core_base_recipe(recipe, base_reference):
+    lines = recipe.decode("utf-8").splitlines()
+    froms = [
+        line.strip() for line in lines if line.lstrip().upper().startswith("FROM ")
+    ]
+    require(
+        lines[0].strip() == "ARG base=quay.io/fedora/fedora-bootc:45"
+        and froms
+        == [
+            "FROM scratch AS ctx-scripts",
+            "FROM ${base} AS python-tools",
+            "FROM ${base}",
+        ],
+        "Core recipe base consumers changed",
+    )
+    require(
+        base_reference.startswith("quay.io/fedora/fedora-bootc:45@sha256:")
+        and re.fullmatch(
+            r"quay\.io/fedora/fedora-bootc:45@sha256:[0-9a-f]{64}",
+            base_reference,
+        ),
+        "invalid pinned Fedora base reference",
+    )
 
 
 class R2Transport:
@@ -1448,13 +1474,16 @@ def private_main():
                 "symlink recipe forbidden",
             )
             with oci.directory(source / "editions/core") as recipe:
-                oci.contents(recipe, "Containerfile", MAX_JSON)
+                recipe_raw = oci.contents(recipe, "Containerfile", MAX_JSON)
             revision = (
                 bounded_command(["git", "-C", str(source), "rev-parse", "HEAD"])
                 .decode()
                 .strip()
             )
             require(revision == policy["source_sha"], "source checkout mismatch")
+            base_reference = f"quay.io/fedora/fedora-bootc:45@{policy['base_digest']}"
+            verify_core_base_recipe(recipe_raw, base_reference)
+            load_base_diff_ids(policy["base_digest"])
             subprocess.run(
                 [
                     "docker",
@@ -1475,7 +1504,7 @@ def private_main():
                     "--tag",
                     "private-core:handoff",
                     "--build-arg",
-                    f"base=quay.io/fedora/fedora-bootc:45@{policy['base_digest']}",
+                    f"base={base_reference}",
                     "--build-arg",
                     "fedora_version=45",
                     "--build-arg",

@@ -1221,17 +1221,22 @@ class PrivateHandoffTests(unittest.TestCase):
             if name.startswith("blobs/") and b'"rootfs"' in value
         )
         self.base_raw = base_metadata_fixture(sample_config["rootfs"]["diff_ids"])
+        self.base_manifest_digest = (
+            "sha256:" + hashlib.sha256(self.base_raw[1]).hexdigest()
+        )
         self.base_responses = {
+            ("manifests", "45"): self.base_raw[0],
+            ("manifests", self.base_manifest_digest): self.base_raw[1],
             (
-                "manifests" if n < 2 else "blobs",
-                "sha256:" + hashlib.sha256(value).hexdigest(),
-            ): value
-            for n, value in enumerate(self.base_raw)
+                "blobs",
+                "sha256:" + hashlib.sha256(self.base_raw[2]).hexdigest(),
+            ): self.base_raw[2],
         }
         reader = mock.Mock()
         reader.get.side_effect = lambda kind, digest, deadline: self.base_responses[
             kind, digest
         ]
+        self.base_reader = reader
         patcher = mock.patch.object(
             acquisition, "FedoraMetadataTransport", return_value=reader
         )
@@ -1245,7 +1250,7 @@ class PrivateHandoffTests(unittest.TestCase):
             "caller_ref": "refs/heads/main",
             "caller_workflow": ".github/workflows/build-containers.yml",
             "fedora": "45",
-            "base_digest": "sha256:" + hashlib.sha256(self.base_raw[0]).hexdigest(),
+            "base_digest": self.base_manifest_digest,
             "actions_sha256": hashlib.sha256(
                 b"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n"
                 b"actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6\n"
@@ -1744,7 +1749,12 @@ class PrivateHandoffTests(unittest.TestCase):
         source = self.parent / "source"
         recipe = source / "editions/core/Containerfile"
         recipe.parent.mkdir(parents=True)
-        recipe.write_text("FROM scratch\n")
+        recipe.write_text(
+            "ARG base=quay.io/fedora/fedora-bootc:45\n"
+            "FROM scratch AS ctx-scripts\n"
+            "FROM ${base} AS python-tools\n"
+            "FROM ${base}\n"
+        )
         tooling_file = (
             self.parent
             / "trusted-tooling/.github/scripts/workflow/core_build_acquisition.py"
@@ -1778,6 +1788,18 @@ class PrivateHandoffTests(unittest.TestCase):
                 "base=quay.io/fedora/fedora-bootc:45@" + self.policy["base_digest"],
                 args[0],
             )
+            self.assertEqual(
+                self.base_reader.get.call_args_list[0].args[:2],
+                ("manifests", "45"),
+            )
+            self.assertEqual(
+                self.base_reader.get.call_args_list[1].args[:2],
+                ("manifests", self.policy["base_digest"]),
+            )
+            self.assertLess(
+                self.base_reader.get.call_args_list[0].args[2],
+                self.base_reader.get.call_args_list[1].args[2] + 1,
+            )
             for forbidden in (
                 "--allow",
                 "--secret",
@@ -1797,6 +1819,64 @@ class PrivateHandoffTests(unittest.TestCase):
             ):
                 self.assertEqual(acquisition.private_main(), 1)
                 run.assert_not_called()
+
+    def test_build_refuses_unapproved_child_before_invoking_builder(self):
+        source = self.parent / "source"
+        recipe = source / "editions/core/Containerfile"
+        recipe.parent.mkdir(parents=True)
+        recipe.write_text(
+            "ARG base=quay.io/fedora/fedora-bootc:45\n"
+            "FROM scratch AS ctx-scripts\n"
+            "FROM ${base} AS python-tools\n"
+            "FROM ${base}\n"
+        )
+        tooling_file = (
+            self.parent
+            / "trusted-tooling/.github/scripts/workflow/core_build_acquisition.py"
+        )
+        env = {
+            "GITHUB_WORKSPACE": str(self.parent),
+            "CORE_HANDOFF_POLICY": json.dumps(
+                dict(self.policy, base_digest="sha256:" + "f" * 64)
+            ),
+            "CORE_HANDOFF_CONTEXT": json.dumps(self.context),
+        }
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(acquisition, "__file__", str(tooling_file)),
+            mock.patch.object(
+                acquisition.sys,
+                "argv",
+                [
+                    "core_build_acquisition.py",
+                    "build",
+                    "--output",
+                    str(self.parent / "layout"),
+                ],
+            ),
+            mock.patch.object(
+                acquisition, "bounded_command", return_value=SOURCE.encode()
+            ),
+            mock.patch.object(acquisition.subprocess, "run") as run,
+        ):
+            self.assertEqual(acquisition.private_main(), 1)
+            run.assert_not_called()
+        self.assertEqual(
+            self.base_reader.get.call_args_list[0].args[:2], ("manifests", "45")
+        )
+
+    def test_core_recipe_maps_every_base_from_to_pinned_build_argument(self):
+        recipe = (
+            Path(__file__).resolve().parents[1] / "editions/core/Containerfile"
+        ).read_bytes()
+        reference = "quay.io/fedora/fedora-bootc:45@" + self.policy["base_digest"]
+        acquisition.verify_core_base_recipe(recipe, reference)
+        for changed in (
+            recipe.replace(b"FROM ${base}", b"FROM quay.io/fedora/fedora-bootc:45", 1),
+            recipe.replace(b"FROM ${base}", b"FROM ${other}", 1),
+        ):
+            with self.assertRaises(ValueError):
+                acquisition.verify_core_base_recipe(changed, reference)
 
     def test_r2_absolute_deadline_interrupts_blocking_transaction(self):
         for stage in ("endheaders", "getresponse", "read", "send"):
@@ -2106,7 +2186,7 @@ class PrivateHandoffTests(unittest.TestCase):
 
     def test_policy_base_must_match_real_core_prefix_not_embedded_claims(self):
         raw = base_metadata_fixture(["sha256:" + "f" * 64])
-        self.policy["base_digest"] = "sha256:" + hashlib.sha256(raw[0]).hexdigest()
+        self.policy["base_digest"] = "sha256:" + hashlib.sha256(raw[1]).hexdigest()
         self.fixture.files["core-handoff-policy.json"] = json.dumps(
             dict(self.policy, run_id="12", run_attempt="1"),
             sort_keys=True,
@@ -2119,11 +2199,9 @@ class PrivateHandoffTests(unittest.TestCase):
             archive_size=str(len(self.fixture.archive)),
         )
         responses = {
-            (
-                "manifests" if n < 2 else "blobs",
-                "sha256:" + hashlib.sha256(value).hexdigest(),
-            ): value
-            for n, value in enumerate(raw)
+            ("manifests", "45"): raw[0],
+            ("manifests", "sha256:" + hashlib.sha256(raw[1]).hexdigest()): raw[1],
+            ("blobs", "sha256:" + hashlib.sha256(raw[2]).hexdigest()): raw[2],
         }
         reader = mock.Mock()
         reader.get.side_effect = lambda kind, digest, deadline: responses[kind, digest]
@@ -2141,15 +2219,13 @@ class PrivateHandoffTests(unittest.TestCase):
             "sha256:" + hashlib.sha256(value).hexdigest() for value in base_payloads
         ]
         raw = base_metadata_fixture(base_ids)
-        self.policy["base_digest"] = "sha256:" + hashlib.sha256(raw[0]).hexdigest()
+        self.policy["base_digest"] = "sha256:" + hashlib.sha256(raw[1]).hexdigest()
         self.base_responses.clear()
         self.base_responses.update(
             {
-                (
-                    "manifests" if n < 2 else "blobs",
-                    "sha256:" + hashlib.sha256(value).hexdigest(),
-                ): value
-                for n, value in enumerate(raw)
+                ("manifests", "45"): raw[0],
+                ("manifests", self.policy["base_digest"]): raw[1],
+                ("blobs", "sha256:" + hashlib.sha256(raw[2]).hexdigest()): raw[2],
             }
         )
         original_parent = self.parent
@@ -2554,7 +2630,7 @@ class FedoraMetadataTransportTests(unittest.TestCase):
         before = time.monotonic()
         self.assertEqual(
             acquisition.load_base_diff_ids(
-                "sha256:" + hashlib.sha256(raw[0]).hexdigest(), transport=reader
+                "sha256:" + hashlib.sha256(raw[1]).hexdigest(), transport=reader
             ),
             ids,
         )
@@ -2563,7 +2639,11 @@ class FedoraMetadataTransportTests(unittest.TestCase):
         )
         self.assertEqual(
             [call[1] for call in calls],
-            ["sha256:" + hashlib.sha256(value).hexdigest() for value in raw],
+            [
+                "45",
+                "sha256:" + hashlib.sha256(raw[1]).hexdigest(),
+                "sha256:" + hashlib.sha256(raw[2]).hexdigest(),
+            ],
         )
         self.assertEqual(len({call[2] for call in calls}), 1)
         self.assertGreaterEqual(calls[0][2], before + 60)
@@ -2588,7 +2668,7 @@ class FedoraMetadataTransportTests(unittest.TestCase):
         self.response(raw[2])
         self.assertEqual(
             acquisition.load_base_diff_ids(
-                "sha256:" + hashlib.sha256(raw[0]).hexdigest()
+                "sha256:" + hashlib.sha256(raw[1]).hexdigest()
             ),
             ids,
         )
@@ -2602,11 +2682,15 @@ class FedoraMetadataTransportTests(unittest.TestCase):
                 (
                     "GET",
                     "/v2/fedora/fedora-bootc/"
-                    + ("manifests/" if n < 2 else "blobs/")
-                    + "sha256:"
-                    + hashlib.sha256(value).hexdigest(),
+                    + (
+                        "manifests/45"
+                        if n == 0
+                        else "manifests/sha256:" + hashlib.sha256(raw[1]).hexdigest()
+                        if n == 1
+                        else "blobs/sha256:" + hashlib.sha256(raw[2]).hexdigest()
+                    ),
                 )
-                for n, value in enumerate(raw)
+                for n in range(3)
             ],
         )
         self.assert_closed()
