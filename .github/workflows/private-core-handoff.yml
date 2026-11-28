@@ -8,13 +8,13 @@ permissions:
 
 jobs:
   quality:
-    uses: luminusOS/images/.github/workflows/ci.yml@19c359aa98b02acba9ad9c52ead81acfdf5b86ca
+    uses: luminusOS/images/.github/workflows/ci.yml@d7548a2c957d35206c7426c007322ea998cf7956
     with:
       checkout_ref: ${{ github.sha }}
 
   producer:
     needs: [quality]
-    uses: luminusOS/images/.github/workflows/private-core-producer.yml@19c359aa98b02acba9ad9c52ead81acfdf5b86ca
+    uses: luminusOS/images/.github/workflows/private-core-producer.yml@d7548a2c957d35206c7426c007322ea998cf7956
     permissions: {contents: read, actions: read, id-token: write, attestations: write}
     with:
       private_core_handoff: true
@@ -50,7 +50,7 @@ jobs:
           import hashlib, json, os, re
           p = json.loads(os.environ['CORE_HANDOFF_POLICY'])
           c = json.loads(os.environ['CORE_HANDOFF_CONTEXT'])
-          producer = '19c359aa98b02acba9ad9c52ead81acfdf5b86ca'
+          producer = 'd7548a2c957d35206c7426c007322ea998cf7956'
           c.update(producer_sha=producer, producer_ref='luminusOS/images/.github/workflows/private-core-producer.yml@' + producer, runner_environment=os.environ['CORE_RUNNER_ENVIRONMENT'])
           def require(ok):
               if not ok:
@@ -74,11 +74,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: luminusOS/images
-          ref: 19c359aa98b02acba9ad9c52ead81acfdf5b86ca
+          ref: d7548a2c957d35206c7426c007322ea998cf7956
           path: trusted-tooling
           persist-credentials: false
       - name: Verify reviewed tooling checkout
-        run: test "$(git -C trusted-tooling rev-parse HEAD)" = 19c359aa98b02acba9ad9c52ead81acfdf5b86ca
+        run: test "$(git -C trusted-tooling rev-parse HEAD)" = d7548a2c957d35206c7426c007322ea998cf7956
       - name: Acquire and authenticate private producer output
         env:
           GH_TOKEN: ${{ github.token }}
