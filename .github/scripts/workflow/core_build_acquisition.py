@@ -1438,6 +1438,31 @@ def private_pack(policy, layout, output):
         )
 
 
+PRIVATE_BUILD_STAGES = frozenset(
+    {
+        "policy_validation",
+        "credential_guard",
+        "source_output_guard",
+        "tooling_path_guard",
+        "recipe_guard",
+        "source_revision_guard",
+        "approved_base_resolution",
+        "buildx",
+        "oci_export",
+    }
+)
+
+
+def private_build_failure(stage, error=None):
+    stage = stage if stage in PRIVATE_BUILD_STAGES else "unknown"
+    message = f"Private core build failed at stage={stage}"
+    if isinstance(error, subprocess.CalledProcessError):
+        status = error.returncode
+        if type(status) is int and -255 <= status <= 255:
+            message += f" exit_code={status}"
+    print(message, file=sys.stderr)
+
+
 def private_main():
     import argparse
 
@@ -1448,42 +1473,50 @@ def private_main():
     parser.add_argument("--layout", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    build_stage = "policy_validation"
     try:
         policy = private_policy(
             oci.document(os.environ["CORE_HANDOFF_POLICY"].encode()),
             oci.document(os.environ["CORE_HANDOFF_CONTEXT"].encode()),
         )
         if args.action == "build":
+            build_stage = "credential_guard"
             require(
                 not any(key.startswith(("R2_", "CORE_R2_")) for key in os.environ),
                 "R2 credentials forbidden during build",
             )
+            build_stage = "source_output_guard"
             source = Path(os.environ["GITHUB_WORKSPACE"]) / "source"
             output = oci.safe_path(args.output)
             require(
                 output != source and source not in output.parents,
                 "export must be outside source checkout",
             )
+            build_stage = "tooling_path_guard"
             tooling = Path(__file__).resolve().parents[3]
             require(
                 tooling == Path(os.environ["GITHUB_WORKSPACE"]) / "trusted-tooling",
                 "untrusted host tooling path",
             )
+            build_stage = "recipe_guard"
             require(
                 not (source / "editions/core/Containerfile").is_symlink(),
                 "symlink recipe forbidden",
             )
             with oci.directory(source / "editions/core") as recipe:
                 recipe_raw = oci.contents(recipe, "Containerfile", MAX_JSON)
+            build_stage = "source_revision_guard"
             revision = (
                 bounded_command(["git", "-C", str(source), "rev-parse", "HEAD"])
                 .decode()
                 .strip()
             )
             require(revision == policy["source_sha"], "source checkout mismatch")
+            build_stage = "approved_base_resolution"
             base_reference = f"quay.io/fedora/fedora-bootc:45@{policy['base_digest']}"
             verify_core_base_recipe(recipe_raw, base_reference)
             load_base_diff_ids(policy["base_digest"])
+            build_stage = "buildx"
             subprocess.run(
                 [
                     "docker",
@@ -1517,6 +1550,7 @@ def private_main():
                 stderr=subprocess.DEVNULL,
                 timeout=7200,
             )
+            build_stage = "oci_export"
             oci.export_layout(
                 "private-core:handoff",
                 args.output,
@@ -1566,7 +1600,10 @@ def private_main():
             oci.outputs(result)
         return 0
     except HandoffStageError as error:
-        print(str(error), file=sys.stderr)
+        if args.action == "build":
+            private_build_failure(build_stage, error)
+        else:
+            print(str(error), file=sys.stderr)
         return 1
     except (
         OSError,
@@ -1578,11 +1615,14 @@ def private_main():
         zipfile.BadZipFile,
         http.client.HTTPException,
         subprocess.SubprocessError,
-    ):
-        print(
-            "Private core handoff rejected; command output and response bodies withheld",
-            file=sys.stderr,
-        )
+    ) as error:
+        if args.action == "build":
+            private_build_failure(build_stage, error)
+        else:
+            print(
+                "Private core handoff rejected; command output and response bodies withheld",
+                file=sys.stderr,
+            )
         return 1
 
 
