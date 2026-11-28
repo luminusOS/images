@@ -1841,6 +1841,7 @@ class PrivateHandoffTests(unittest.TestCase):
             ),
             "CORE_HANDOFF_CONTEXT": json.dumps(self.context),
         }
+        output = io.StringIO()
         with (
             mock.patch.dict(os.environ, env),
             mock.patch.object(acquisition, "__file__", str(tooling_file)),
@@ -1858,11 +1859,156 @@ class PrivateHandoffTests(unittest.TestCase):
                 acquisition, "bounded_command", return_value=SOURCE.encode()
             ),
             mock.patch.object(acquisition.subprocess, "run") as run,
+            contextlib.redirect_stderr(output),
         ):
             self.assertEqual(acquisition.private_main(), 1)
             run.assert_not_called()
+            self.assertEqual(
+                output.getvalue().strip(),
+                "Private core build failed at stage=approved_base_resolution",
+            )
+            self.assertEqual(
+                self.base_reader.get.call_args_list[0].args[:2], ("manifests", "45")
+            )
+
+    def private_build_cli(self):
+        source = self.parent / "source"
+        recipe = source / "editions/core/Containerfile"
+        recipe.parent.mkdir(parents=True, exist_ok=True)
+        recipe.write_text(
+            "ARG base=quay.io/fedora/fedora-bootc:45\n"
+            "FROM scratch AS ctx-scripts\n"
+            "FROM ${base} AS python-tools\n"
+            "FROM ${base}\n"
+        )
+        tooling_file = (
+            self.parent
+            / "trusted-tooling/.github/scripts/workflow/core_build_acquisition.py"
+        )
+        env = {
+            "GITHUB_WORKSPACE": str(self.parent),
+            "CORE_HANDOFF_POLICY": json.dumps(self.policy),
+            "CORE_HANDOFF_CONTEXT": json.dumps(self.context),
+        }
+        argv = [
+            "core_build_acquisition.py",
+            "build",
+            "--output",
+            str(self.parent / "layout"),
+        ]
+        return source, tooling_file, env, argv
+
+    def test_build_cli_reports_fixed_preflight_stage_without_path_or_secret(self):
+        _, tooling_file, env, argv = self.private_build_cli()
+        marker = "PLANTED_PRIVATE_DIAGNOSTIC_SECRET"
+        env["GITHUB_WORKSPACE"] = str(self.parent / marker)
+        output = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(acquisition, "__file__", str(tooling_file)),
+            mock.patch.object(acquisition.sys, "argv", argv),
+            contextlib.redirect_stderr(output),
+            mock.patch.object(acquisition.subprocess, "run") as run,
+        ):
+            self.assertEqual(acquisition.private_main(), 1)
         self.assertEqual(
-            self.base_reader.get.call_args_list[0].args[:2], ("manifests", "45")
+            output.getvalue().strip(),
+            "Private core build failed at stage=tooling_path_guard",
+        )
+        self.assertNotIn(marker, output.getvalue())
+        run.assert_not_called()
+
+    def test_build_cli_reports_only_bounded_buildx_exit_status(self):
+        _, tooling_file, env, argv = self.private_build_cli()
+        marker = "PLANTED_PRIVATE_DIAGNOSTIC_SECRET"
+        failure = subprocess.CalledProcessError(
+            37,
+            ["docker", "buildx", "build"],
+            output=marker,
+            stderr=marker,
+        )
+        output = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(acquisition, "__file__", str(tooling_file)),
+            mock.patch.object(acquisition.sys, "argv", argv),
+            mock.patch.object(
+                acquisition, "bounded_command", return_value=SOURCE.encode()
+            ),
+            mock.patch.object(
+                acquisition.subprocess, "run", side_effect=failure
+            ) as run,
+            mock.patch.object(acquisition.oci, "export_layout") as export,
+            contextlib.redirect_stderr(output),
+        ):
+            self.assertEqual(acquisition.private_main(), 1)
+        self.assertEqual(
+            output.getvalue().strip(),
+            "Private core build failed at stage=buildx exit_code=37",
+        )
+        self.assertNotIn(marker, output.getvalue())
+        self.assertEqual(run.call_args.kwargs["stdout"], subprocess.DEVNULL)
+        self.assertEqual(run.call_args.kwargs["stderr"], subprocess.DEVNULL)
+        export.assert_not_called()
+
+    def test_build_cli_reports_oci_export_stage_without_exception_details(self):
+        _, tooling_file, env, argv = self.private_build_cli()
+        output = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(acquisition, "__file__", str(tooling_file)),
+            mock.patch.object(acquisition.sys, "argv", argv),
+            mock.patch.object(
+                acquisition, "bounded_command", return_value=SOURCE.encode()
+            ),
+            mock.patch.object(acquisition.subprocess, "run"),
+            mock.patch.object(
+                acquisition.oci,
+                "export_layout",
+                side_effect=OSError("PLANTED_PRIVATE_DIAGNOSTIC_SECRET"),
+            ),
+            contextlib.redirect_stderr(output),
+        ):
+            self.assertEqual(acquisition.private_main(), 1)
+        self.assertEqual(
+            output.getvalue().strip(),
+            "Private core build failed at stage=oci_export",
+        )
+        self.assertNotIn("PLANTED_PRIVATE_DIAGNOSTIC_SECRET", output.getvalue())
+
+    def test_build_cli_success_keeps_existing_build_and_export_calls(self):
+        _, tooling_file, env, argv = self.private_build_cli()
+        output = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(acquisition, "__file__", str(tooling_file)),
+            mock.patch.object(acquisition.sys, "argv", argv),
+            mock.patch.object(
+                acquisition, "bounded_command", return_value=SOURCE.encode()
+            ),
+            mock.patch.object(acquisition.subprocess, "run") as run,
+            mock.patch.object(acquisition.oci, "export_layout") as export,
+            contextlib.redirect_stderr(output),
+        ):
+            self.assertEqual(acquisition.private_main(), 0)
+        self.assertEqual(output.getvalue(), "")
+        self.assertEqual(
+            run.call_args.args[0][:4],
+            [
+                "docker",
+                "buildx",
+                "build",
+                "--builder",
+            ],
+        )
+        self.assertEqual(run.call_args.kwargs["check"], True)
+        self.assertEqual(run.call_args.kwargs["stdout"], subprocess.DEVNULL)
+        self.assertEqual(run.call_args.kwargs["stderr"], subprocess.DEVNULL)
+        export.assert_called_once_with(
+            "private-core:handoff",
+            Path(self.parent / "layout"),
+            "core",
+            docker_host="unix:///var/run/docker.sock",
         )
 
     def test_core_recipe_maps_every_base_from_to_pinned_build_argument(self):
