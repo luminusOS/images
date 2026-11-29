@@ -1,0 +1,282 @@
+name: M20 rootless runner diagnostic
+
+"on":
+  push:
+    branches: [qa/m20-rootless-runner-diagnostic]
+
+permissions: {}
+
+concurrency:
+  group: m20-rootless-runner-diagnostic
+  cancel-in-progress: false
+
+jobs:
+  prerequisites:
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/qa/m20-rootless-runner-diagnostic' &&
+      github.repository == 'luminusOS/images' &&
+      github.event.repository.full_name == github.repository &&
+      github.event.created == true &&
+      github.event.deleted == false &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check stock RootlessKit with a loopback-only child
+        shell: bash
+        run: |
+          exec /usr/bin/python3 -I -B - <<'PYTHON'
+          import ipaddress
+          import json
+          import os
+          import pwd
+          import re
+          import shutil
+          import signal
+          import stat
+          import subprocess
+          import sys
+          import tempfile
+          import time
+          from contextlib import contextmanager
+          from pathlib import Path
+
+          ROOTLESSKIT = "/usr/bin/rootlesskit"
+          PROFILE = "/etc/apparmor.d/rootlesskit"
+          CHILD = r"""
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+
+          def ip(*args):
+              return json.loads(subprocess.check_output(["/usr/bin/ip", "-j", *args], timeout=2))
+
+          print(json.dumps({
+              "ns": [os.readlink(f"/proc/self/ns/{kind}") for kind in ("user", "net")],
+              "ids": [os.geteuid(), os.getegid()],
+              "maps": [[list(map(int, line.split())) for line in Path(f"/proc/self/{kind}_map").read_text().splitlines()]
+                       for kind in ("uid", "gid")],
+              "links": ip("address", "show"),
+              "routes": [ip(family, "route", "show", "table", "all") for family in ("-4", "-6")],
+          }))
+          """
+
+
+          class Diagnostic(ValueError):
+              pass
+
+
+          class GroupCleanupError(Diagnostic):
+              pass
+
+
+          def need(ok, stage):
+              if not ok:
+                  raise Diagnostic(stage)
+
+
+          def stock_file(name, executable=False):
+              path = Path(name)
+              try:
+                  info = path.lstat()
+              except FileNotFoundError:
+                  raise Diagnostic(f"preflight missing {path.name}") from None
+              except PermissionError:
+                  raise Diagnostic(f"preflight denied {path.name}") from None
+              need(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022
+                   and os.access(path, os.X_OK if executable else os.R_OK), f"preflight unusable {path.name}")
+              return path
+
+
+          def grants_for(path, identities):
+              grants = []
+              for line in stock_file(path).read_text().splitlines():
+                  owner, sep, numbers = line.partition(":")
+                  if sep and owner in identities:
+                      start, size = map(int, numbers.split(":"))
+                      if start > 0 and size > 0:
+                          grants.append((start, size))
+              need(grants, f"preflight no delegation in {Path(path).name}")
+              return grants
+
+
+          @contextmanager
+          def cancellation():
+              pending = None
+
+              def record(signum, _frame):
+                  nonlocal pending
+                  if pending is None:
+                      pending = signal.Signals(signum)
+
+              def check():
+                  if pending is not None:
+                      raise Diagnostic(f"process cancelled by {pending.name}")
+
+              previous = {sig: signal.signal(sig, record) for sig in (signal.SIGTERM, signal.SIGINT)}
+              try:
+                  yield check
+              finally:
+                  for sig, handler in previous.items():
+                      signal.signal(sig, handler)
+
+
+          def probe_exited(process):
+              return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+
+
+          def drain_probe_group(process):
+              pgid = process.pid
+              deadline = time.monotonic() + 2
+              denied = False
+              try:
+                  # Reserve the leader PID until all terminating signals have been sent.
+                  probe_exited(process)
+                  if pgid <= 1 or pgid == os.getpgrp() or os.getpgid(pgid) != pgid:
+                      raise GroupCleanupError("process group ownership not confirmed")
+                  try:
+                      os.killpg(pgid, signal.SIGKILL)
+                  except ProcessLookupError:
+                      pass
+                  except PermissionError:
+                      denied = True
+                  try:
+                      code = process.wait(timeout=max(0, deadline - time.monotonic()))
+                  except subprocess.TimeoutExpired:
+                      if denied:
+                          raise GroupCleanupError("process group shutdown denied") from None
+                      raise GroupCleanupError("process group residual: leader not reaped") from None
+                  if denied:
+                      raise GroupCleanupError("process group shutdown denied")
+                  while True:
+                      try:
+                          os.killpg(pgid, 0)
+                      except ProcessLookupError:
+                          return code
+                      if time.monotonic() >= deadline:
+                          raise GroupCleanupError("process group residual after shutdown")
+                      time.sleep(0.02)
+              except PermissionError:
+                  raise GroupCleanupError("process group shutdown denied") from None
+              except OSError:
+                  raise GroupCleanupError("process group shutdown unconfirmed") from None
+
+
+          def run_probe(argv, env, limit, check_cancelled):
+              with tempfile.TemporaryFile(dir=env["HOME"]) as out, tempfile.TemporaryFile(dir=env["HOME"]) as err:
+                  check_cancelled()
+                  process = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL,
+                                             stdout=out, stderr=err, start_new_session=True)
+                  try:
+                      deadline = time.monotonic() + limit
+                      while True:
+                          check_cancelled()
+                          if probe_exited(process):
+                              break
+                          if time.monotonic() >= deadline:
+                              raise Diagnostic("process deadline exceeded")
+                          time.sleep(0.02)
+                  finally:
+                      code = drain_probe_group(process)
+                  check_cancelled()
+                  out.seek(0)
+                  err.seek(0)
+                  return code, out.read(16385), err.read(16385)
+
+
+          def verify_child(report, parent, host_ids, grants):
+              namespaces = report["ns"]
+              need(len(namespaces) == 2 and all(
+                  re.fullmatch(rf"{kind}:\[[0-9]+\]", current) and current != original
+                  for kind, current, original in zip(("user", "net"), namespaces, parent)),
+                  "child namespace not distinct")
+              need(report["ids"] == [0, 0] and len(report["maps"]) == 2, "child mapping invalid identities")
+              for rows, host_id, allowed in zip(report["maps"], host_ids, grants):
+                  need(rows[:1] == [[0, host_id, 1]] and len(rows) > 1
+                       and all(inner > 0 and size > 0
+                               and any(start <= outer and outer + size <= start + count for start, count in allowed)
+                               for inner, outer, size in rows[1:]), "child mapping not delegated")
+              links = report["links"]
+              need(len(links) == 1 and links[0]["ifname"] == "lo"
+                   and {"UP", "LOOPBACK"} <= set(links[0]["flags"]), "child network not loopback-only")
+              addresses = {a["local"] for a in links[0]["addr_info"]}
+              need("127.0.0.1" in addresses and addresses <= {"127.0.0.1", "::1"},
+                   "child network non-loopback address")
+              need(len(report["routes"]) == 2, "child route evidence missing")
+              for routes, block in zip(report["routes"], ("127.0.0.0/8", "::1/128")):
+                  need(all(r.get("dev") == "lo" and r.get("dst") not in (None, "default")
+                           and not ({"gateway", "via", "multipath", "nexthops", "nhid"} & r.keys())
+                           and ipaddress.ip_network(r["dst"], strict=False).subnet_of(ipaddress.ip_network(block))
+                           for r in routes), "child route outside loopback")
+
+
+          def main(check_cancelled):
+              uid, gid = os.getuid(), os.getgid()
+              need(sys.platform == "linux" and os.uname().machine == "x86_64"
+                   and uid == os.geteuid() > 0 and gid == os.getegid() > 0,
+                   "preflight requires Linux x64 non-root invoker")
+              image = os.environ.get("ImageVersion", "")
+              if not re.fullmatch(r"[0-9]{8}\.[0-9]{1,5}\.[0-9]{1,5}", image):
+                  image = "unavailable"
+              print(f"preflight: linux/x64 non-root; runner_image={image}", flush=True)
+              for name in (ROOTLESSKIT, "/usr/bin/newuidmap", "/usr/bin/newgidmap", "/usr/bin/ip"):
+                  stock_file(name, executable=True)
+              profile = stock_file(PROFILE).read_text()
+              need(re.search(r"(?m)^\s*profile rootlesskit /usr/bin/rootlesskit\s", profile)
+                   and re.search(r"(?m)^\s*userns,\s*$", profile), "preflight packaged profile attachment unrecognized")
+              identities = {pwd.getpwuid(uid).pw_name, str(uid)}
+              grants = [grants_for(f"/etc/sub{kind}", identities) for kind in ("uid", "gid")]
+              parent = tuple(os.readlink(f"/proc/self/ns/{kind}") for kind in ("user", "net"))
+              print("preflight: packaged profile file, stock helpers and subordinate ranges present", flush=True)
+              work = tempfile.mkdtemp(prefix="m20-rk-", dir="/tmp")
+              group_drained = True
+              try:
+                  env = {"PATH": "/usr/bin", "HOME": work, "LANG": "C"}
+                  code, out, _ = run_probe([ROOTLESSKIT, "--version"], env, 3, check_cancelled)
+                  version = re.fullmatch(rb"rootlesskit version (v?[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9.+~-]{0,35})\n?", out)
+                  need(code == 0 and version, "version: unrecognized or failed")
+                  print(f"version: rootlesskit {version[1].decode('ascii')}", flush=True)
+                  code, out, err = run_probe([
+                      ROOTLESSKIT, "--net=none", "--port-driver=none", "--subid-source=static",
+                      "--propagation=rprivate", f"--state-dir={work}/state",
+                      "/usr/bin/python3", "-I", "-B", "-c", CHILD,
+                  ], env, 15, check_cancelled)
+                  if code != 0:
+                      diagnostic = err.lower()
+                      if b"unknown network mode: none" in diagnostic:
+                          raise Diagnostic("start: installed version does not support net=none")
+                      if b"uid/gid map" in diagnostic or b"newuidmap" in diagnostic or b"newgidmap" in diagnostic:
+                          raise Diagnostic("start: subordinate mapping setup failed")
+                      if b"operation not permitted" in diagnostic or b"permission denied" in diagnostic:
+                          raise Diagnostic("start: permission denied")
+                      raise Diagnostic(f"start: nonzero exit ({code})")
+                  need(0 < len(out) <= 16384, "child evidence absent or oversized")
+                  report = json.loads(out)
+                  verify_child(report, parent, (uid, gid), grants)
+              except GroupCleanupError:
+                  group_drained = False
+                  raise
+              finally:
+                  if group_drained:
+                      shutil.rmtree(work)
+              check_cancelled()
+              user_ns, net_ns = report["ns"]
+              print(f"pass: RootlessKit child exited; delegated mappings; {user_ns} {net_ns}; loopback-only routes")
+
+
+          if __name__ == "__main__":
+              try:
+                  with cancellation() as check_cancelled:
+                      main(check_cancelled)
+              except GroupCleanupError as error:
+                  print(f"blocked: {error}; private state retained", file=sys.stderr)
+                  sys.exit(1)
+              except Diagnostic as error:
+                  print(f"blocked: {error}", file=sys.stderr)
+                  sys.exit(1)
+              except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                  print("blocked: prerequisite or child evidence unavailable", file=sys.stderr)
+                  sys.exit(1)
+          PYTHON
