@@ -903,16 +903,24 @@ class FedoraMetadataTransport:
         raise ValueError("Fedora metadata redirect rejected")
 
 
-def load_base_diff_ids(expected, *, transport=None):
+def load_base_diff_ids(expected, *, transport=None, phase=None):
     oci.expected_digest(expected)
     transport = FedoraMetadataTransport() if transport is None else transport
     deadline = time.monotonic() + BASE_METADATA_SECONDS
     with r2_deadline(deadline):
+        if phase is not None:
+            phase("index_fetch_verify")
         index = transport.get("manifests", "45", deadline)
         manifest_descriptor = oci.base_manifest_binding(index, expected)
+        if phase is not None:
+            phase("child_manifest_fetch_bind")
         manifest = transport.get("manifests", manifest_descriptor["digest"], deadline)
         config_descriptor, _ = oci.base_manifest_config(manifest, manifest_descriptor)
+        if phase is not None:
+            phase("config_fetch")
         config = transport.get("blobs", config_descriptor["digest"], deadline)
+        if phase is not None:
+            phase("config_bind_diffid_parse")
         result = oci.base_diff_ids_for_child(index, manifest, config, expected)
         require(time.monotonic() < deadline, "Fedora metadata deadline exceeded")
         return result
@@ -1453,9 +1461,24 @@ PRIVATE_BUILD_STAGES = frozenset(
 )
 
 
-def private_build_failure(stage: str, error: Exception | None = None) -> None:
+PRIVATE_BASE_PHASES = frozenset(
+    {
+        "recipe_guard",
+        "index_fetch_verify",
+        "child_manifest_fetch_bind",
+        "config_fetch",
+        "config_bind_diffid_parse",
+    }
+)
+
+
+def private_build_failure(
+    stage: str, error: Exception | None = None, phase: str | None = None
+) -> None:
     stage = stage if stage in PRIVATE_BUILD_STAGES else "unknown"
     message = f"Private core build failed at stage={stage}"
+    if stage == "approved_base_resolution" and phase in PRIVATE_BASE_PHASES:
+        message += f" phase={phase}"
     if isinstance(error, subprocess.CalledProcessError):
         status = error.returncode
         if type(status) is int and -255 <= status <= 255:
@@ -1479,6 +1502,12 @@ def private_main() -> int:
     if args.action == "build" and os.environ.get("GITHUB_ACTIONS") == "true":
         print("::notice::Private core build CLI entered", flush=True)
     build_stage = "policy_validation"
+    base_phase = None
+
+    def set_base_phase(value):
+        nonlocal base_phase
+        base_phase = value
+
     try:
         policy = private_policy(
             oci.document(os.environ["CORE_HANDOFF_POLICY"].encode()),
@@ -1519,8 +1548,10 @@ def private_main() -> int:
             require(revision == policy["source_sha"], "source checkout mismatch")
             build_stage = "approved_base_resolution"
             base_reference = f"quay.io/fedora/fedora-bootc:45@{policy['base_digest']}"
+            base_phase = "recipe_guard"
             verify_core_base_recipe(recipe_raw, base_reference)
-            load_base_diff_ids(policy["base_digest"])
+            base_phase = "index_fetch_verify"
+            load_base_diff_ids(policy["base_digest"], phase=set_base_phase)
             build_stage = "buildx"
             subprocess.run(
                 [
@@ -1606,7 +1637,7 @@ def private_main() -> int:
         return 0
     except HandoffStageError as error:
         if args.action == "build":
-            private_build_failure(build_stage, error)
+            private_build_failure(build_stage, error, base_phase)
         else:
             print(str(error), file=sys.stderr)
         return 1
@@ -1622,7 +1653,7 @@ def private_main() -> int:
         subprocess.SubprocessError,
     ) as error:
         if args.action == "build":
-            private_build_failure(build_stage, error)
+            private_build_failure(build_stage, error, base_phase)
         else:
             print(
                 "Private core handoff rejected; command output and response bodies withheld",

@@ -1865,7 +1865,7 @@ class PrivateHandoffTests(unittest.TestCase):
             run.assert_not_called()
             self.assertEqual(
                 output.getvalue().strip(),
-                "Private core build failed at stage=approved_base_resolution",
+                "Private core build failed at stage=approved_base_resolution phase=index_fetch_verify",
             )
             self.assertEqual(
                 self.base_reader.get.call_args_list[0].args[:2], ("manifests", "45")
@@ -1897,6 +1897,95 @@ class PrivateHandoffTests(unittest.TestCase):
             str(self.parent / "layout"),
         ]
         return source, tooling_file, env, argv
+
+    def test_build_cli_reports_safe_base_phases(self):
+        source, tooling_file, env, argv = self.private_build_cli()
+        marker = "PLANTED_PRIVATE_DIAGNOSTIC_SECRET"
+        cases = (
+            ("recipe_guard", "recipe"),
+            ("index_fetch_verify", "index"),
+            ("index_fetch_verify", "index_bind"),
+            ("child_manifest_fetch_bind", "manifest"),
+            ("child_manifest_fetch_bind", "manifest_bind"),
+            ("config_fetch", "config"),
+            ("config_bind_diffid_parse", "parse"),
+        )
+        for phase, failure in cases:
+            with self.subTest(phase=phase):
+                output = io.StringIO()
+                recipe = source / "editions/core/Containerfile"
+                original_recipe = recipe.read_text()
+                if failure == "recipe":
+                    recipe.write_text(marker)
+
+                def get(kind, reference, deadline, failure=failure):
+                    if (failure, kind, reference) == ("index", "manifests", "45"):
+                        raise ValueError(marker)
+                    if (
+                        failure == "manifest"
+                        and kind == "manifests"
+                        and reference != "45"
+                    ):
+                        raise ValueError(marker)
+                    if failure == "config" and kind == "blobs":
+                        raise ValueError(marker)
+                    return self.base_responses[kind, reference]
+
+                with (
+                    mock.patch.dict(os.environ, env, clear=True),
+                    mock.patch.object(acquisition, "__file__", str(tooling_file)),
+                    mock.patch.object(acquisition.sys, "argv", argv),
+                    mock.patch.object(
+                        acquisition, "bounded_command", return_value=SOURCE.encode()
+                    ),
+                    mock.patch.object(self.base_reader, "get", side_effect=get),
+                    mock.patch.object(
+                        acquisition.oci,
+                        "base_manifest_binding",
+                        side_effect=ValueError(marker)
+                        if failure == "index_bind"
+                        else None,
+                        wraps=acquisition.oci.base_manifest_binding,
+                    ),
+                    mock.patch.object(
+                        acquisition.oci,
+                        "base_manifest_config",
+                        side_effect=ValueError(marker)
+                        if failure == "manifest_bind"
+                        else None,
+                        wraps=acquisition.oci.base_manifest_config,
+                    ),
+                    mock.patch.object(
+                        acquisition.oci,
+                        "base_diff_ids_for_child",
+                        side_effect=ValueError(marker) if failure == "parse" else None,
+                        wraps=acquisition.oci.base_diff_ids_for_child,
+                    ),
+                    mock.patch.object(acquisition.subprocess, "run") as run,
+                    contextlib.redirect_stderr(output),
+                ):
+                    self.assertEqual(acquisition.private_main(), 1)
+                    run.assert_not_called()
+                recipe.write_text(original_recipe)
+                self.assertEqual(
+                    output.getvalue().strip(),
+                    f"Private core build failed at stage=approved_base_resolution phase={phase}",
+                )
+                self.assertNotIn(marker, output.getvalue())
+
+    def test_build_failure_rejects_unlisted_phase(self):
+        output = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {}, clear=True),
+            contextlib.redirect_stderr(output),
+        ):
+            acquisition.private_build_failure(
+                "approved_base_resolution", ValueError("secret"), "secret"
+            )
+        self.assertEqual(
+            output.getvalue().strip(),
+            "Private core build failed at stage=approved_base_resolution",
+        )
 
     def test_build_cli_reports_fixed_preflight_stage_without_path_or_secret(self):
         _, tooling_file, env, argv = self.private_build_cli()
