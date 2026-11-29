@@ -1,0 +1,414 @@
+ARG core_image=localhost/luminusos:latest
+ARG fedora_bootc_base=quay.io/fedora/fedora-bootc:45
+ARG fedora_version
+
+FROM scratch AS ctx-scripts
+
+COPY shared/scripts /scripts
+
+FROM scratch AS ctx-workstation-script
+
+COPY editions/workstation/build.py /workstation/build.py
+COPY editions/workstation/private-kernel-guard.py /workstation/private-kernel-guard.py
+
+FROM scratch AS ctx-sysext
+
+COPY editions/workstation/sysext/feature-manifest.sh /feature-manifest.sh
+COPY editions/workstation/features /features
+COPY editions/workstation/sysext/testing-feature-staging.pgp /testing-feature-staging.pgp
+
+FROM scratch AS ctx-flatpaks
+
+COPY shared/flatpaks /flatpaks
+
+FROM ${fedora_bootc_base} AS python-tools
+ARG fedora_version
+RUN dnf -y --releasever="${fedora_version}" install python3 && dnf clean all
+
+FROM ${core_image}
+
+ARG fedora_version
+ARG image_version
+ARG edition_name="Workstation"
+ARG edition_id="workstation"
+ARG aurora_shell_uuid=aurora-shell@luminusos.github.io
+ARG skip_flatpaks=0
+ARG source_url="https://github.com/LuminusOS/images"
+ARG fedora_bootc_digest=""
+
+LABEL containers.bootc="1" \
+      org.opencontainers.image.base.digest="${fedora_bootc_digest}" \
+      org.opencontainers.image.title="LuminusOS Workstation" \
+      org.opencontainers.image.description="Luminus OS bootc image with GNOME desktop" \
+      org.opencontainers.image.vendor="LuminusOS" \
+      org.opencontainers.image.source="${source_url}" \
+      org.opencontainers.image.licenses="Apache-2.0"
+
+# Boot + bootloader + installed desktop packages
+RUN --mount=type=cache,target=/var/cache/dnf \
+    --mount=type=bind,from=ctx-scripts,source=/scripts,target=/scripts \
+    --mount=type=bind,from=ctx-workstation-script,source=/workstation,target=/guard,ro \
+    --mount=type=bind,from=python-tools,source=/usr,target=/opt/python,ro \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /scripts/dnf-releasever.py "${fedora_version}" && \
+    dnf clean all && \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /scripts/rpmdb-repair.py && \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /guard/private-kernel-guard.py bootstrap dnf -y --setopt=localpkg_gpgcheck=1 --releasever="${fedora_version}" install \
+      kernel-0:7.3.6-300.fc45.x86_64 kernel-core-0:7.3.6-300.fc45.x86_64 \
+      kernel-modules-0:7.3.6-300.fc45.x86_64 kernel-modules-core-0:7.3.6-300.fc45.x86_64 \
+      kernel-modules-extra-0:7.3.6-300.fc45.x86_64 dracut \
+      NetworkManager-wifi wpa_supplicant wireless-regdb bluez \
+      NetworkManager-iodine NetworkManager-iodine-gnome \
+      NetworkManager-l2tp NetworkManager-l2tp-gnome \
+      NetworkManager-libreswan NetworkManager-libreswan-gnome \
+      NetworkManager-openconnect NetworkManager-openconnect-gnome \
+      NetworkManager-openvpn NetworkManager-openvpn-gnome \
+      NetworkManager-pptp NetworkManager-pptp-gnome \
+      NetworkManager-ssh NetworkManager-ssh-gnome \
+      NetworkManager-sstp NetworkManager-sstp-gnome \
+      NetworkManager-strongswan NetworkManager-strongswan-gnome \
+      git \
+      pciutils wl-clipboard google-noto-color-emoji-fonts google-noto-sans-cjk-ttc-fonts \
+      evolution-ews-core gamemode vulkan-tools fwupd \
+      linux-firmware amd-gpu-firmware amd-ucode-firmware atheros-firmware \
+      brcmfmac-firmware cirrus-audio-firmware intel-audio-firmware \
+      intel-gpu-firmware mt7xxx-firmware nvidia-gpu-firmware \
+      nxpwireless-firmware qcom-wwan-firmware realtek-firmware \
+      tiwilink-firmware mediatek-firmware alsa-sof-firmware \
+      iwlwifi-dvm-firmware iwlwifi-mvm-firmware iwlwifi-mld-firmware \
+      iwlegacy-firmware iwlbluetooth-firmware \
+      bootupd \
+      btrfs-progs \
+      grub2 grub2-tools grub2-common grub2-pc-modules \
+      grub2-efi-x64 grub2-efi-x64-modules grub2-efi-x64-cdboot \
+      shim-x64 dosfstools \
+      bootc \
+      python3 systemd-container \
+      toolbox \
+      flatpak \
+      glibc-all-langpacks \
+      mesa-dri-drivers \
+      mesa-libGL \
+      mesa-libEGL \
+      mesa-libgbm \
+      fuse \
+      fuse-libs \
+      fuse-overlayfs \
+      cryptsetup \
+      plymouth \
+      plymouth-plugin-script \
+      plymouth-scripts \
+      plymouth-system-theme \
+      plymouth-theme-spinner \
+      ptyxis \
+      curl \
+      jq \
+    && dnf clean all
+
+# Plymouth must be present before rebuilding the initramfs. The complete
+# system overlay is applied after package installation so package payloads
+# cannot overwrite repository-owned configuration.
+COPY editions/workstation/files/system/etc/plymouth/plymouthd.conf /etc/plymouth/plymouthd.conf
+COPY editions/workstation/files/system/etc/dracut.conf.d/10-luminusos-plymouth.conf /etc/dracut.conf.d/10-luminusos-plymouth.conf
+COPY editions/workstation/files/system/usr/share/plymouth/themes/lucent/ /usr/share/plymouth/themes/lucent/
+
+# Rebuild initramfs for the installed image without live ISO modules.
+RUN --mount=type=bind,from=ctx-scripts,source=/scripts,target=/scripts \
+    --mount=type=bind,from=ctx-workstation-script,source=/workstation,target=/guard,ro \
+    --mount=type=bind,from=python-tools,source=/usr,target=/opt/python,ro \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /guard/private-kernel-guard.py selection && \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /scripts/rebuild-initramfs.py
+
+# Luminus RPM repository definitions and keys, needed by every package installed from it.
+COPY editions/workstation/files/system/etc/yum.repos.d/luminus.repo /etc/yum.repos.d/luminus.repo
+COPY shared/rpm-keys/ /usr/share/luminus/rpm-keys/
+
+# Aurora Shell is published as an RPM in the Luminus repository before GNOME Shell is installed.
+RUN --mount=type=cache,target=/var/cache/dnf \
+    --mount=type=bind,from=ctx-scripts,source=/scripts,target=/scripts \
+    --mount=type=bind,from=ctx-workstation-script,source=/workstation,target=/guard,ro \
+    --mount=type=bind,from=python-tools,source=/usr,target=/opt/python,ro \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /scripts/rpmdb-repair.py && \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /guard/private-kernel-guard.py transaction dnf -y --releasever="${fedora_version}" install gnome-shell-extension-aurora-shell && \
+    dnf clean all
+RUN --mount=type=bind,from=ctx-scripts,source=/scripts,target=/scripts \
+    --mount=type=bind,from=python-tools,source=/usr,target=/opt/python,ro \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /scripts/aurora-session-modes.py \
+      /usr/share/gnome-shell/extensions/${aurora_shell_uuid}/metadata.json initial-setup
+RUN test -f /usr/share/gnome-shell/extensions/${aurora_shell_uuid}/metadata.json && \
+    test -n "$(find /usr/share/gnome-shell/extensions/${aurora_shell_uuid}/metadata.json -perm -004 -print -quit)" && \
+    test -n "$(find /usr/share/gnome-shell/extensions/${aurora_shell_uuid} -mindepth 1 -maxdepth 1 -print -quit)"
+
+# GNOME desktop environment packages (stable cache — only invalidated by package list changes)
+# Nautilus only recommends its thumbnailers (images, video, documents, books,
+# folders), which install_weak_deps=False would skip, so they are listed
+# explicitly.
+# The GStreamer plugins let host apps (Sushi previews, apps run from toolbox
+# or as RPMs) play common audio and video: MP4/QuickTime demuxing and
+# scaletempo (good), H.264 through Cisco's openh264 (the library comes from
+# Fedora's fedora-cisco-openh264 repository), and AAC and other codecs
+# through ffmpeg-free (libav). All are Fedora packages.
+# systemd-oomd only acts on cgroups that ask for it. systemd-oomd-defaults makes
+# the system and user slices ask (ManagedOOMMemoryPressure=kill), so under heavy
+# memory pressure it kills a group before the desktop freezes. Without it the
+# daemon runs and kills nothing. The daemon itself ships in systemd-udev.
+RUN --mount=type=cache,target=/var/cache/dnf \
+    --mount=type=bind,from=ctx-scripts,source=/scripts,target=/scripts \
+    --mount=type=bind,from=ctx-workstation-script,source=/workstation,target=/guard,ro \
+    --mount=type=bind,from=python-tools,source=/usr,target=/opt/python,ro \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /scripts/rpmdb-repair.py && \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /guard/private-kernel-guard.py transaction dnf -y --releasever="${fedora_version}" install \
+      --setopt=install_weak_deps=False \
+      accountsservice \
+      gdm \
+      systemd-oomd-defaults \
+      gnome-initial-setup \
+      gnome-shell \
+      gnome-backgrounds \
+      tesseract \
+      tesseract-langpack-eng \
+      tesseract-langpack-por \
+      ibus \
+      nautilus \
+      oo7-daemon \
+      oo7-portal \
+      sushi \
+      glycin-thumbnailer \
+      gst-thumbnailers \
+      papers-thumbnailer \
+      gnome-epub-thumbnailer \
+      gnome-directory-thumbnailer \
+      gstreamer1-plugins-good \
+      gstreamer1-plugins-bad-free \
+      gstreamer1-plugin-openh264 \
+      gstreamer1-plugin-libav && \
+    dnf clean all
+
+# Keep the build-only channel repositories out of the installed system.
+ARG image_channel=testing
+RUN --mount=type=cache,target=/var/cache/dnf \
+    --mount=type=bind,source=editions/workstation/luminus-build.repo,target=/etc/yum.repos.d/luminus-build.repo,ro \
+    --mount=type=bind,from=ctx-scripts,source=/scripts,target=/scripts \
+    --mount=type=bind,from=ctx-workstation-script,source=/workstation,target=/guard,ro \
+    --mount=type=bind,from=python-tools,source=/usr,target=/opt/python,ro \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /scripts/rpmdb-repair.py && \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /guard/private-kernel-guard.py transaction dnf -y --repo="luminus-${image_channel}" install gnome-foreground-booster && \
+    rpm -q gnome-foreground-booster && \
+    systemctl --global enable gnome-foreground-booster.service && \
+    systemctl --global is-enabled gnome-foreground-booster.service && \
+    dnf clean all
+
+# Nautilus thumbnails for AppImages, from the Luminus repository.
+RUN --mount=type=cache,target=/var/cache/dnf \
+    --mount=type=bind,from=ctx-scripts,source=/scripts,target=/scripts \
+    --mount=type=bind,from=ctx-workstation-script,source=/workstation,target=/guard,ro \
+    --mount=type=bind,from=python-tools,source=/usr,target=/opt/python,ro \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /scripts/rpmdb-repair.py && \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /guard/private-kernel-guard.py transaction dnf -y --releasever="${fedora_version}" install appimage-thumbnailer && \
+    dnf clean all
+
+# Swap daemon: grows and shrinks swap files in /var/swap behind zswap.
+RUN --mount=type=cache,target=/var/cache/dnf \
+    --mount=type=bind,from=ctx-scripts,source=/scripts,target=/scripts \
+    --mount=type=bind,from=ctx-workstation-script,source=/workstation,target=/guard,ro \
+    --mount=type=bind,from=python-tools,source=/usr,target=/opt/python,ro \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /scripts/rpmdb-repair.py && \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /guard/private-kernel-guard.py transaction dnf -y --releasever="${fedora_version}" install elastic-swap && \
+    dnf clean all
+
+# D-Bus service for DDC/CI monitor control, used by Aurora Shell's External
+# Display Brightness module. It pulls Fedora's ddcutil, whose udev rule gives
+# the logged-in user access to the I2C buses.
+RUN --mount=type=cache,target=/var/cache/dnf \
+    --mount=type=bind,from=ctx-scripts,source=/scripts,target=/scripts \
+    --mount=type=bind,from=ctx-workstation-script,source=/workstation,target=/guard,ro \
+    --mount=type=bind,from=python-tools,source=/usr,target=/opt/python,ro \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /scripts/rpmdb-repair.py && \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /guard/private-kernel-guard.py transaction dnf -y --releasever="${fedora_version}" install ddcutil-service && \
+    dnf clean all
+
+# The system overlay mirrors the installed filesystem. Live-installer files
+# live in a separate overlay consumed only by Containerfile.installer.
+COPY editions/workstation/files/system/ /
+ARG isolated_feature_keyring=0
+RUN --mount=type=bind,from=ctx-sysext,source=/testing-feature-staging.pgp,target=/testing-feature-staging.pgp,ro \
+    case "${isolated_feature_keyring}" in \
+      0) ;; \
+      1) test "${image_channel}" = testing && test -s /testing-feature-staging.pgp && \
+         install -m 0644 /testing-feature-staging.pgp /usr/share/luminusos/sysupdate/luminusos.pgp ;; \
+      *) exit 1 ;; \
+    esac
+COPY shared/trust/ /
+# GDM renders the login-screen logo at natural size, so keep it small.
+COPY editions/workstation/assets/gdm-logo.png /usr/share/pixmaps/luminusos-gdm-logo.png
+
+# Fedora's gnome-control-center is compiled with DISTRIBUTOR_LOGO pointing at
+# these pixmaps and never consults os-release LOGO, so the About page logo can
+# only be branded by replacing the files (light and dark variants).
+COPY editions/workstation/assets/about-logo-light.png /usr/share/pixmaps/fedora_logo_med.png
+COPY editions/workstation/assets/about-logo-dark.png /usr/share/pixmaps/fedora_whitelogo_med.png
+
+# Flatpaks (invalidated only by shared/flatpaks or skip flag)
+RUN --mount=type=bind,from=ctx-flatpaks,source=/flatpaks,target=/flatpaks,ro \
+    --mount=type=cache,target=/var/cache/dnf \
+    --mount=type=bind,from=ctx-scripts,source=/scripts,target=/scripts \
+    --mount=type=bind,from=ctx-workstation-script,source=/workstation,target=/guard,ro \
+    --mount=type=bind,from=python-tools,source=/usr,target=/opt/python,ro \
+    if [ "${skip_flatpaks}" = "1" ]; then \
+      echo "Skipping Flatpak installation because skip_flatpaks=1"; \
+    else \
+      env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /scripts/rpmdb-repair.py && \
+      if ! command -v flatpak >/dev/null 2>&1; then \
+        env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /guard/private-kernel-guard.py transaction dnf -y --releasever="${fedora_version}" install flatpak; \
+      fi && \
+      curl --retry 3 -Lo /etc/flatpak/remotes.d/flathub.flatpakrepo https://dl.flathub.org/repo/flathub.flatpakrepo && \
+      xargs flatpak install -y --noninteractive --no-related < /flatpaks; \
+    fi
+
+# Installed workstation configuration (invalidated only by build.py changes)
+RUN --mount=type=bind,from=ctx-workstation-script,source=/,target=/ctx \
+    --mount=type=bind,from=python-tools,source=/usr,target=/opt/python,ro \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /ctx/workstation/build.py
+
+RUN --mount=type=bind,from=ctx-sysext,source=/,target=/ctx \
+    bash /ctx/feature-manifest.sh generate /ctx/features /
+
+# Dynamic branding stays late so version-only changes reuse package layers.
+RUN --mount=type=bind,from=ctx-scripts,source=/scripts,target=/scripts \
+    --mount=type=bind,from=python-tools,source=/usr,target=/opt/python,ro \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /scripts/os-release-set.py \
+      PRETTY_NAME "Luminus OS ${edition_name} ${image_version}" \
+      VERSION "${image_version}" \
+      BUILD_ID "${image_version}" \
+      IMAGE_VERSION "${image_version}" \
+      SYSEXT_LEVEL "${image_version}" \
+      VARIANT "${edition_name}" \
+      VARIANT_ID "${edition_id}" \
+      LOGO "luminusos-logo-icon"
+
+LABEL org.opencontainers.image.version="${image_version}"
+
+# Compile and validate aurora-shell after GNOME Shell is installed.
+RUN test -f /usr/share/gnome-shell/extensions/${aurora_shell_uuid}/metadata.json && \
+    test -n "$(find /usr/share/gnome-shell/extensions/${aurora_shell_uuid} -mindepth 1 -maxdepth 1 -print -quit)" && \
+    jq -e --arg uuid "${aurora_shell_uuid}" \
+      '.parentMode == "user" and (.enabledExtensions | index($uuid)) and (.hasOverview == false) and (.hasRunDialog == false)' \
+      /usr/share/gnome-shell/modes/initial-setup.json && \
+    if [ -d /usr/share/gnome-shell/extensions/${aurora_shell_uuid}/schemas ]; then \
+      glib-compile-schemas /usr/share/gnome-shell/extensions/${aurora_shell_uuid}/schemas; \
+    fi && \
+    GNOME_SHELL_MAJOR="$(gnome-shell --version | awk '{print $3}' | cut -d. -f1)" && \
+    jq -e --arg uuid "${aurora_shell_uuid}" --arg major "${GNOME_SHELL_MAJOR}" \
+      '.uuid == $uuid and (."shell-version" | index($major)) and (."session-modes" | index("initial-setup"))' \
+      /usr/share/gnome-shell/extensions/${aurora_shell_uuid}/metadata.json
+
+# Final cleanup
+RUN dnf clean all && \
+    rm -rf /var/cache/dnf /var/cache/libdnf5 /tmp/* /var/log/* /var/tmp/*
+
+RUN set -eux; \
+    command -v bootc && \
+    ocr_languages="$(tesseract --list-langs)" && \
+    printf '%s\n' "$ocr_languages" | grep -qx eng && \
+    printf '%s\n' "$ocr_languages" | grep -qx por && \
+    rpm -q gstreamer1-plugins-good gstreamer1-plugins-bad-free \
+      gstreamer1-plugin-openh264 openh264 gstreamer1-plugin-libav \
+      glycin-thumbnailer gst-thumbnailers papers-thumbnailer \
+      gnome-epub-thumbnailer gnome-directory-thumbnailer \
+      kernel-modules-extra NetworkManager-wifi wpa_supplicant wireless-regdb \
+      NetworkManager-iodine NetworkManager-iodine-gnome \
+      NetworkManager-l2tp NetworkManager-l2tp-gnome \
+      NetworkManager-libreswan NetworkManager-libreswan-gnome \
+      NetworkManager-openconnect NetworkManager-openconnect-gnome \
+      NetworkManager-openvpn NetworkManager-openvpn-gnome \
+      NetworkManager-pptp NetworkManager-pptp-gnome \
+      NetworkManager-ssh NetworkManager-ssh-gnome \
+      NetworkManager-sstp NetworkManager-sstp-gnome \
+      NetworkManager-strongswan NetworkManager-strongswan-gnome \
+      git \
+      evolution-ews-core gamemode vulkan-tools fwupd nvidia-gpu-firmware \
+      linux-firmware realtek-firmware mt7xxx-firmware atheros-firmware \
+      brcmfmac-firmware alsa-sof-firmware \
+      iwlwifi-mvm-firmware iwlwifi-mld-firmware iwlbluetooth-firmware && \
+    systemctl is-enabled firewalld.service && \
+    ! systemctl is-enabled sshd.service && \
+    ! systemctl is-enabled sshd.socket && \
+    ! systemctl is-enabled ssh.socket && \
+    systemctl is-enabled bootc-fetch-apply-updates.timer && \
+    rpm -q elastic-swap && \
+    systemctl is-enabled elastic-swap.service && \
+    test -f /usr/lib/systemd/system/elastic-swap-prepare.service && \
+    rpm -q ddcutil ddcutil-service && \
+    test -f /usr/share/dbus-1/services/com.ddcutil.DdcutilService.service && \
+    test -f /usr/lib/udev/rules.d/60-ddcutil-i2c.rules && \
+    systemctl --global is-enabled dbus-broker.service && \
+    ! systemctl --global is-enabled dbus-daemon.service && \
+    rpm -q systemd-oomd-defaults && \
+    test -x /usr/lib/systemd/systemd-oomd && \
+    systemctl is-enabled systemd-oomd.service && \
+    grep -qx 'ManagedOOMMemoryPressure=kill' /usr/lib/systemd/system/system.slice.d/10-oomd-per-slice-defaults.conf && \
+    grep -qx 'ManagedOOMMemoryPressure=kill' /usr/lib/systemd/user/slice.d/10-oomd-per-slice-defaults.conf && \
+    grep -qx 'ManagedOOMSwap=kill' /usr/lib/systemd/user/app.slice.d/20-luminusos-oomd-swap.conf && \
+    test ! -e /usr/lib/systemd/system/luminusos-swapfile.service && \
+    test ! -e /usr/libexec/luminusos-swapfile.sh && \
+    grep -qx 'swap_mode=zswap+swapfile' /usr/share/elastic-swap/swap-default.conf && \
+    grep -qx 'vm.page-cluster = 0' /usr/lib/sysctl.d/60-elastic-swap.conf && \
+    grep -q 'zswap.enabled=1' /usr/lib/bootc/kargs.d/20-luminusos-zswap.toml && \
+    grep -qx 'r! /var/swap/swapfile - - - - -' /usr/lib/tmpfiles.d/luminusos-swap-migrate.conf && \
+    grep -qx 'ExecStart=/usr/bin/bootc upgrade --quiet' \
+      /usr/lib/systemd/system/bootc-fetch-apply-updates.service.d/10-luminusos-stage.conf && \
+    ! firewall-offline-cmd --zone=public --query-service=ssh && \
+    jq -e '.transports.docker["ghcr.io/luminusos/luminusos-workstation"][0].type == "sigstoreSigned"' /etc/containers/policy.json && \
+    test -s /etc/pki/containers/luminusos.pub && \
+    test -f /usr/share/pixmaps/luminusos-gdm-logo.png && \
+    test -f /usr/share/pixmaps/fedora_logo_med.png && \
+    test -f /usr/share/pixmaps/fedora_whitelogo_med.png && \
+    test -f /usr/share/icons/hicolor/scalable/apps/luminusos-logo-icon.svg && \
+    grep -q '^LOGO="luminusos-logo-icon"$' /usr/lib/os-release && \
+    ( . /usr/lib/os-release && test -n "${image_version}" && \
+      test "${IMAGE_VERSION}" = "${image_version}" && \
+      test "${SYSEXT_LEVEL}" = "${image_version}" ) && \
+    test ! -e /usr/lib/sysupdate.d && \
+    test -x /usr/lib/systemd/systemd-pull && \
+    test -x /usr/bin/python3 && \
+    test -x /usr/libexec/luminusos/sysext && \
+    test "$(readlink -f /usr/bin/luminus-features)" = /usr/libexec/luminusos/sysext && \
+    test -f /usr/share/luminusos/sysupdate/luminusos.pgp && \
+    test ! -e /etc/systemd/import-pubring.pgp && \
+    systemctl is-enabled luminusos-sysext-sync.timer && \
+    systemctl is-enabled luminusos-sysext-units.service && \
+    systemctl is-enabled systemd-sysext.service && \
+    grep -qx 'Wants=luminusos-sysext-activate.service' /usr/lib/systemd/system/systemd-sysext.service.d/10-luminusos.conf && \
+    grep -qx 'ExecStartPost=-/usr/bin/systemctl --no-block start luminusos-sysext-update.service' \
+      /usr/lib/systemd/system/bootc-fetch-apply-updates.service.d/20-luminusos-sysext.conf && \
+    for u in luminusos-sysext-sync.service luminusos-sysext-update.service; do \
+      grep -qx 'InaccessiblePaths=-/run/systemd/sysupdate/notify' "/usr/lib/systemd/system/${u}" || exit 1; \
+    done && \
+    for u in systemd-sysupdate-update.timer systemd-sysupdate-reboot.timer systemd-sysupdate-auto-enable.service; do \
+      state="$(systemctl is-enabled "${u}" 2>/dev/null || true)"; \
+      case "${state}" in enabled|enabled-runtime|static|alias|indirect|generated) \
+        echo "${u} must stay disabled (${state})"; exit 1 ;; esac; \
+    done && \
+    test -f /usr/lib/luminusos/sysupdate-discovery/luminusos-discovery-probe.feature && \
+    for f in /usr/lib/luminusos/sysupdate-discovery/*.feature; do \
+      id="$(basename "${f}" .feature)"; \
+      [ "${id}" = luminusos-discovery-probe ] || \
+        test -f "/usr/lib/luminusos/sysupdate/${id}.transfer.in" || exit 1; \
+    done && \
+    /usr/lib/systemd/systemd-sysupdate --definitions=/usr/lib/luminusos/sysupdate-discovery features --json=short | \
+      jq -e --argjson n "$(ls /usr/lib/luminusos/sysupdate-discovery/*.feature | wc -l)" \
+        '(.features | length) == $n and (.features | index("luminusos-discovery-probe"))' && \
+    GSETTINGS_BACKEND=memory gsettings get org.gnome.login-screen logo | grep -q luminusos && \
+    GSETTINGS_BACKEND=memory gsettings --schemadir \
+      /usr/share/gnome-shell/extensions/${aurora_shell_uuid}/schemas \
+      get org.gnome.shell.extensions.aurora-shell aurora-menu-icon | grep -qx "'luminus'" && \
+    DCONF_PROFILE=gnome-initial-setup gsettings --schemadir \
+      /usr/share/gnome-shell/extensions/${aurora_shell_uuid}/schemas \
+      get org.gnome.shell.extensions.aurora-shell module-aurora-menu | grep -qx false && \
+    locale -a | grep -qx 'pt_BR.utf8' && \
+    test -f /usr/share/locale/pt_BR/LC_MESSAGES/gnome-initial-setup.mo && \
+    test -f /etc/gnome-initial-setup/vendor.conf && \
+    grep -Eq '^skip=software$' /etc/gnome-initial-setup/vendor.conf && \
+    grep -Eq '^existing_user_only=language$' /etc/gnome-initial-setup/vendor.conf && \
+    ! grep -Eiq '^[[:space:]]*(skip|existing_user_only)[[:space:]]*=.*keyboard' \
+      /etc/gnome-initial-setup/vendor.conf && \
+    bootc container lint --no-truncate
