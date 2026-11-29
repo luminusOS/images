@@ -1453,17 +1453,20 @@ PRIVATE_BUILD_STAGES = frozenset(
 )
 
 
-def private_build_failure(stage, error=None):
+def private_build_failure(stage: str, error: Exception | None = None) -> None:
     stage = stage if stage in PRIVATE_BUILD_STAGES else "unknown"
     message = f"Private core build failed at stage={stage}"
     if isinstance(error, subprocess.CalledProcessError):
         status = error.returncode
         if type(status) is int and -255 <= status <= 255:
             message += f" exit_code={status}"
-    print(message, file=sys.stderr)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::error::{message}", flush=True)
+    else:
+        print(message, file=sys.stderr)
 
 
-def private_main():
+def private_main() -> int:
     import argparse
 
     parser = argparse.ArgumentParser()
@@ -1473,6 +1476,8 @@ def private_main():
     parser.add_argument("--layout", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.action == "build" and os.environ.get("GITHUB_ACTIONS") == "true":
+        print("::notice::Private core build CLI entered", flush=True)
     build_stage = "policy_validation"
     try:
         policy = private_policy(
@@ -1623,6 +1628,11 @@ def private_main():
                 "Private core handoff rejected; command output and response bodies withheld",
                 file=sys.stderr,
             )
+        return 1
+    except Exception:
+        if args.action != "build":
+            raise
+        private_build_failure("unknown")
         return 1
 
 

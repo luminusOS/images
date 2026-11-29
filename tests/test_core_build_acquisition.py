@@ -1843,7 +1843,7 @@ class PrivateHandoffTests(unittest.TestCase):
         }
         output = io.StringIO()
         with (
-            mock.patch.dict(os.environ, env),
+            mock.patch.dict(os.environ, env, clear=True),
             mock.patch.object(acquisition, "__file__", str(tooling_file)),
             mock.patch.object(
                 acquisition.sys,
@@ -1904,7 +1904,7 @@ class PrivateHandoffTests(unittest.TestCase):
         env["GITHUB_WORKSPACE"] = str(self.parent / marker)
         output = io.StringIO()
         with (
-            mock.patch.dict(os.environ, env),
+            mock.patch.dict(os.environ, env, clear=True),
             mock.patch.object(acquisition, "__file__", str(tooling_file)),
             mock.patch.object(acquisition.sys, "argv", argv),
             contextlib.redirect_stderr(output),
@@ -1918,8 +1918,33 @@ class PrivateHandoffTests(unittest.TestCase):
         self.assertNotIn(marker, output.getvalue())
         run.assert_not_called()
 
+    def test_build_cli_announces_entry_before_policy_validation(self):
+        result = subprocess.run(
+            [
+                acquisition.sys.executable,
+                str(MODULE),
+                "build",
+                "--output",
+                str(self.parent / "layout"),
+            ],
+            capture_output=True,
+            text=True,
+            env={"GITHUB_ACTIONS": "true", "PYTHONDONTWRITEBYTECODE": "1"},
+            check=False,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            [
+                "::notice::Private core build CLI entered",
+                "::error::Private core build failed at stage=policy_validation",
+            ],
+        )
+        self.assertEqual(result.stderr, "")
+
     def test_build_cli_reports_only_bounded_buildx_exit_status(self):
         _, tooling_file, env, argv = self.private_build_cli()
+        env["GITHUB_ACTIONS"] = "true"
         marker = "PLANTED_PRIVATE_DIAGNOSTIC_SECRET"
         failure = subprocess.CalledProcessError(
             37,
@@ -1927,7 +1952,7 @@ class PrivateHandoffTests(unittest.TestCase):
             output=marker,
             stderr=marker,
         )
-        output = io.StringIO()
+        output, errors = io.StringIO(), io.StringIO()
         with (
             mock.patch.dict(os.environ, env),
             mock.patch.object(acquisition, "__file__", str(tooling_file)),
@@ -1939,23 +1964,56 @@ class PrivateHandoffTests(unittest.TestCase):
                 acquisition.subprocess, "run", side_effect=failure
             ) as run,
             mock.patch.object(acquisition.oci, "export_layout") as export,
-            contextlib.redirect_stderr(output),
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(errors),
         ):
             self.assertEqual(acquisition.private_main(), 1)
         self.assertEqual(
-            output.getvalue().strip(),
-            "Private core build failed at stage=buildx exit_code=37",
+            output.getvalue().splitlines(),
+            [
+                "::notice::Private core build CLI entered",
+                "::error::Private core build failed at stage=buildx exit_code=37",
+            ],
         )
-        self.assertNotIn(marker, output.getvalue())
+        self.assertEqual(errors.getvalue(), "")
         self.assertEqual(run.call_args.kwargs["stdout"], subprocess.DEVNULL)
         self.assertEqual(run.call_args.kwargs["stderr"], subprocess.DEVNULL)
         export.assert_not_called()
+
+    def test_build_cli_withholds_unexpected_failure_details(self):
+        _, tooling_file, env, argv = self.private_build_cli()
+        env["GITHUB_ACTIONS"] = "true"
+        output, errors = io.StringIO(), io.StringIO()
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch.object(acquisition, "__file__", str(tooling_file)),
+            mock.patch.object(acquisition.sys, "argv", argv),
+            mock.patch.object(
+                acquisition, "bounded_command", return_value=SOURCE.encode()
+            ),
+            mock.patch.object(
+                acquisition,
+                "load_base_diff_ids",
+                side_effect=RuntimeError("PLANTED_PRIVATE_DIAGNOSTIC_SECRET"),
+            ),
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(errors),
+        ):
+            self.assertEqual(acquisition.private_main(), 1)
+        self.assertEqual(
+            output.getvalue().splitlines(),
+            [
+                "::notice::Private core build CLI entered",
+                "::error::Private core build failed at stage=unknown",
+            ],
+        )
+        self.assertEqual(errors.getvalue(), "")
 
     def test_build_cli_reports_oci_export_stage_without_exception_details(self):
         _, tooling_file, env, argv = self.private_build_cli()
         output = io.StringIO()
         with (
-            mock.patch.dict(os.environ, env),
+            mock.patch.dict(os.environ, env, clear=True),
             mock.patch.object(acquisition, "__file__", str(tooling_file)),
             mock.patch.object(acquisition.sys, "argv", argv),
             mock.patch.object(
@@ -1978,7 +2036,8 @@ class PrivateHandoffTests(unittest.TestCase):
 
     def test_build_cli_success_keeps_existing_build_and_export_calls(self):
         _, tooling_file, env, argv = self.private_build_cli()
-        output = io.StringIO()
+        env["GITHUB_ACTIONS"] = "true"
+        output, errors = io.StringIO(), io.StringIO()
         with (
             mock.patch.dict(os.environ, env),
             mock.patch.object(acquisition, "__file__", str(tooling_file)),
@@ -1988,10 +2047,14 @@ class PrivateHandoffTests(unittest.TestCase):
             ),
             mock.patch.object(acquisition.subprocess, "run") as run,
             mock.patch.object(acquisition.oci, "export_layout") as export,
-            contextlib.redirect_stderr(output),
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(errors),
         ):
             self.assertEqual(acquisition.private_main(), 0)
-        self.assertEqual(output.getvalue(), "")
+        self.assertEqual(
+            output.getvalue(), "::notice::Private core build CLI entered\n"
+        )
+        self.assertEqual(errors.getvalue(), "")
         self.assertEqual(
             run.call_args.args[0][:4],
             [
