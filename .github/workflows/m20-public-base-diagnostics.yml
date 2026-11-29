@@ -1,0 +1,104 @@
+name: Temporary M20 public base diagnostics
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.repository == 'luminusOS/images' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'ci/m20-core-base-diagnostics'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Resolve public Fedora base metadata
+        run: |
+          python3 - <<'PY'
+          import contextlib
+          import hashlib
+          import importlib.util
+          import os
+          from pathlib import Path
+
+          DIGEST = "sha256:566a4f96263eadc8148e9e18dfc6f91bd729dff91ba94b148fae84d4bd8d0912"
+          FILES = {
+              ".github/scripts/workflow/core_build_acquisition.py": "eb1de84c2d98f7dcc4d303343e783934156fa50c",
+              ".github/scripts/workflow/core_build_binding.py": "aeb4cd46121286d9c12c45ad5225d4b9e1c22608",
+              ".github/scripts/workflow/oci_layout.py": "0347d0ca0ed5b6805784258b1093ebec4927153d",
+              ".github/scripts/workflow/release_pipeline.py": "c774993a751cd46aaca9be399ec70cf188f95097",
+              "editions/core/Containerfile": "7b29e150a1969b30be7513f9e18c5114225d02b8",
+          }
+          PHASES = (
+              "index_fetch_verify",
+              "child_manifest_fetch_bind",
+              "config_fetch",
+              "config_bind_diffid_parse",
+          )
+
+          def phase(name, operation, markers=None):
+              print(name + ": start", flush=True)
+              success = False
+              with contextlib.suppress(BaseException):
+                  with (
+                      open(os.devnull, "w") as sink,
+                      contextlib.redirect_stdout(sink),
+                      contextlib.redirect_stderr(sink),
+                  ):
+                      result = operation()
+                  success = True
+              if not success:
+                  print(name + ": failed", flush=True)
+                  if markers is not None:
+                      print("resolver phase: " + (markers[-1] if markers else "not_started"), flush=True)
+                  raise SystemExit(1) from None
+              print(name + ": ok", flush=True)
+              return result
+
+          def source():
+              contents = {}
+              for name, expected in FILES.items():
+                  path = Path(name)
+                  if any(part.is_symlink() for part in (path, *path.parents)):
+                      raise ValueError
+                  raw = path.read_bytes()
+                  header = f"blob {len(raw)}\0".encode()
+                  if hashlib.sha1(header + raw).hexdigest() != expected:
+                      raise ValueError
+                  contents[name] = raw
+              spec = importlib.util.spec_from_file_location(
+                  "m20_acquisition", ".github/scripts/workflow/core_build_acquisition.py"
+              )
+              module = importlib.util.module_from_spec(spec)
+              spec.loader.exec_module(module)
+              return module, contents["editions/core/Containerfile"]
+
+          def probe(module, recipe):
+              reference = "quay.io/fedora/fedora-bootc:45@" + DIGEST
+              phase("recipe", lambda: module.verify_core_base_recipe(recipe, reference))
+              markers = []
+
+              def record(label):
+                  if len(markers) >= len(PHASES) or label != PHASES[len(markers)]:
+                      raise ValueError
+                  markers.append(PHASES[len(markers)])
+
+              def resolve():
+                  result = module.load_base_diff_ids(DIGEST, phase=record)
+                  if len(result) != 65 or len(markers) != len(PHASES):
+                      raise ValueError
+
+              phase("resolver", resolve, markers)
+
+          if __name__ == "__main__":
+              acquisition, recipe = phase("source", source)
+              probe(acquisition, recipe)
+          PY
