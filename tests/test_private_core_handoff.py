@@ -11,7 +11,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/private-core-handoff.yml"
-PRODUCER = "39b48b0e8260c736bf2e133f59d1af6a47c2d977"
+PRODUCER = "1734020e942915d0da5d225a4ac5538091b89f58"
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 
 
