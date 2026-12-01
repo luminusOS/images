@@ -1,0 +1,289 @@
+name: Synthetic Buildx OCI contract
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  synthetic:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Exercise isolated Buildx contract
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          root="$(mktemp -d "$RUNNER_TEMP/buildx-synthetic.XXXXXXXX")"
+          export HOME="$root/home" DOCKER_CONFIG="$root/home/.docker"
+          builder="synthetic-ws-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          prefix="buildx_buildkit_${builder}"
+          attempted=0
+          setup_complete=0
+          container_id=""
+
+          list_builders() {
+            if ! docker buildx ls --format '{{.Builder.Name}}' > "$root/builders-list" 2> "$root/builders-error"; then
+              echo 'Builder listing failed.' >&2
+              return 1
+            fi
+            if ! python3 -c '
+          import pathlib, re, sys
+          lines = pathlib.Path(sys.argv[1]).read_text().splitlines()
+          if len(lines) != len(set(lines)) or any(not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", x) for x in lines):
+              raise ValueError("invalid builder listing")
+          ' "$root/builders-list" 2> "$root/builders-validation-error"; then
+              echo 'Builder listing invalid.' >&2
+              return 1
+            fi
+            cat "$root/builders-list"
+          }
+
+          list_containers() {
+            if ! docker container ls --all --no-trunc --format '{{.ID}} {{.Names}}' > "$root/containers-list" 2> "$root/containers-error"; then
+              echo 'Container listing failed.' >&2
+              return 1
+            fi
+            if ! python3 -c '
+          import pathlib, re, sys
+          lines = pathlib.Path(sys.argv[1]).read_text().splitlines()
+          if len(lines) != len(set(lines)) or any(not re.fullmatch(r"[0-9a-f]{64} [a-zA-Z0-9][a-zA-Z0-9_.-]*", x) for x in lines):
+              raise ValueError("invalid container listing")
+          ' "$root/containers-list" 2> "$root/containers-validation-error"; then
+              echo 'Container listing invalid.' >&2
+              return 1
+            fi
+            cat "$root/containers-list"
+          }
+
+          snapshot_volumes() {
+            if ! docker volume ls --quiet > "$1" 2> "$root/volumes-error"; then
+              echo "Could not list volumes: $1"
+              return 1
+            fi
+            if ! python3 -c '
+          import pathlib, re, sys
+          lines = pathlib.Path(sys.argv[1]).read_text().splitlines()
+          if len(lines) != len(set(lines)) or any(not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", x) for x in lines):
+              raise ValueError("invalid volume listing")
+          ' "$1"; then
+              echo "Could not validate volume listing: $1"
+              return 1
+            fi
+            echo 'Volume snapshot recorded privately.'
+          }
+
+          check_unattributed() {
+            local unknown=0 volume
+            while IFS= read -r volume; do
+              [[ -n "$volume" ]] || continue
+              if ! grep -Fxq -- "$volume" "$root/volumes-before" &&
+                 ! grep -Fxq -- "$volume" "$root/owned-volumes"; then
+                echo 'Unattributed new volume; details retained privately.'
+                unknown=1
+              fi
+            done < "$1"
+            return "$unknown"
+          }
+
+          record_volumes() {
+            if ! docker container inspect --format '{{json .Mounts}}' "$1" |
+              python3 -c '
+          import json, re, sys
+          mounts = json.load(sys.stdin)
+          if not isinstance(mounts, list):
+              raise ValueError("invalid mounts")
+          for mount in mounts:
+              if mount.get("Type") != "volume":
+                  raise ValueError("unverifiable non-volume mount")
+              name = mount.get("Name")
+              if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", name):
+                  raise ValueError("invalid volume name")
+              print(name)
+          ' > "$root/observed-volumes"; then
+              echo 'Could not inspect builder mounts.'
+              return 1
+            fi
+            while IFS= read -r volume; do
+              [[ -n "$volume" ]] || continue
+              if grep -Fxq -- "$volume" "$root/volumes-before"; then
+                echo 'Volume predates synthetic builder; details retained privately.'
+                return 1
+              fi
+              printf '%s\n' "$volume" >> "$root/owned-volumes"
+            done < "$root/observed-volumes"
+            echo 'Builder volume observation recorded privately.'
+          }
+
+          cleanup() {
+            status=$?
+            trap - EXIT
+            set +e
+            cleanup_status=0
+            if (( ! attempted && ! setup_complete )); then
+              echo 'Initial setup failed; runner workspace retained.'
+              exit 1
+            fi
+            if (( attempted )); then
+              docker info >/dev/null || cleanup_status=1
+              builders="$(list_builders)" || cleanup_status=1
+              containers="$(list_containers)" || cleanup_status=1
+              while read -r id name; do
+                if [[ "$name" == "$prefix"* ]]; then
+                  record_volumes "$id" || cleanup_status=1
+                fi
+              done <<< "$containers"
+              if snapshot_volumes "$root/volumes-before-removal"; then
+                check_unattributed "$root/volumes-before-removal" || cleanup_status=1
+              else
+                cleanup_status=1
+              fi
+              if (( cleanup_status == 0 )) && printf '%s\n' "$builders" | grep -Fxq -- "$builder"; then
+                docker buildx rm --force "$builder" || cleanup_status=1
+              fi
+              docker info >/dev/null || cleanup_status=1
+              builders="$(list_builders)" || cleanup_status=1
+              containers="$(list_containers)" || cleanup_status=1
+              echo 'Builder and container listings recorded privately after removal.'
+              if printf '%s\n' "$builders" | grep -Fxq -- "$builder"; then
+                cleanup_status=1
+              fi
+              if printf '%s\n' "$containers" | awk -v p="$prefix" 'index($2,p)==1 {found=1} END {exit !found}'; then
+                cleanup_status=1
+              fi
+              if [[ -n "$container_id" ]] && printf '%s\n' "$containers" | awk -v id="$container_id" '$1 == id {found=1} END {exit !found}'; then
+                cleanup_status=1
+              fi
+              if snapshot_volumes "$root/volumes-after"; then
+                check_unattributed "$root/volumes-after" || cleanup_status=1
+              else
+                cleanup_status=1
+              fi
+              echo 'Recorded synthetic volumes retained privately.'
+              while IFS= read -r volume; do
+                [[ -n "$volume" ]] || continue
+                if grep -Fxq -- "$volume" "$root/volumes-after"; then
+                  echo 'Synthetic builder volume remains; details retained privately.'
+                  cleanup_status=1
+                fi
+              done < "$root/owned-volumes"
+            fi
+            if (( cleanup_status )); then
+              echo 'Cleanup could not be independently confirmed; runner workspace retained.'
+              exit 1
+            fi
+            rm -rf -- "$root"
+            exit "$status"
+          }
+          trap cleanup EXIT
+
+          mkdir -p "$DOCKER_CONFIG" "$root/core-src" "$root/child-src" "$root/core-oci" "$root/child-oci"
+          : > "$root/owned-volumes"
+          docker version > "$root/docker-version" 2> "$root/docker-version-error"
+          cat "$root/docker-version"
+          docker buildx version > "$root/buildx-version" 2> "$root/buildx-version-error"
+          cat "$root/buildx-version"
+          docker info > "$root/docker-info" 2> "$root/docker-info-error"
+          builders="$(list_builders)"
+          containers="$(list_containers)"
+          snapshot_volumes "$root/volumes-before"
+          if printf '%s\n' "$builders" | grep -Fxq -- "$builder"; then
+            echo 'Builder name already exists.'
+            exit 1
+          fi
+          if printf '%s\n' "$containers" | awk -v p="$prefix" 'index($2,p)==1 {found=1} END {exit !found}'; then
+            echo 'Matching container name already exists.'
+            exit 1
+          fi
+
+          setup_complete=1
+          attempted=1
+          docker buildx create --name "$builder" --driver docker-container \
+            --driver-opt image=moby/buildkit@sha256:7583a0667093d941826bcd1d2878d6a360dfd08a82c93e6d6a6f6cce78801e12
+          docker buildx inspect "$builder" --bootstrap
+          builders="$(list_builders)"
+          echo 'Builder listing recorded privately before removal.'
+          printf '%s\n' "$builders" | grep -Fxq -- "$builder"
+          containers="$(list_containers)"
+          echo 'Container listing recorded privately before removal.'
+          matches="$(printf '%s\n' "$containers" | awk -v p="$prefix" 'index($2,p)==1 {print}')"
+          [[ "$(printf '%s\n' "$matches" | grep -c .)" -eq 1 ]]
+          container_id="${matches%% *}"
+          container_name="${matches#* }"
+          [[ "$container_name" == "${prefix}0" ]]
+          docker container inspect --format 'BuildKit container={{.Name}} image={{.Config.Image}} imageID={{.Image}}' "$container_id"
+          record_volumes "$container_id"
+
+          printf 'synthetic core\n' > "$root/core-src/core.txt"
+          printf 'FROM scratch\nCOPY core.txt /core.txt\n' > "$root/core-src/Dockerfile"
+          docker buildx build --builder "$builder" --platform linux/amd64 --no-cache \
+            --provenance=false --sbom=false \
+            --output "type=oci,tar=false,name=core,dest=$root/core-oci" "$root/core-src"
+          core_digest="$(python3 -c 'import json,sys; x=json.load(open(sys.argv[1])); assert len(x["manifests"]) == 1; print(x["manifests"][0]["digest"])' "$root/core-oci/index.json")"
+          [[ "$core_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'synthetic child\n' > "$root/child-src/child.txt"
+          printf 'ARG core_image\nFROM ${core_image}\nCOPY child.txt /child.txt\n' > "$root/child-src/Dockerfile"
+          docker buildx build --builder "$builder" --platform linux/amd64 --no-cache \
+            --provenance=false --sbom=false \
+            --build-context "luminusos-core-context.invalid/core=oci-layout://$root/core-oci@$core_digest" \
+            --build-arg core_image=luminusos-core-context.invalid/core \
+            --output "type=oci,tar=false,name=workstation,dest=$root/child-oci" "$root/child-src"
+          python3 - "$root/core-oci" "$root/child-oci" <<'PY'
+          import gzip
+          import hashlib
+          import json
+          import pathlib
+          import sys
+
+          def image(path):
+              root = pathlib.Path(path)
+              assert json.loads((root / "oci-layout").read_text())["imageLayoutVersion"] == "1.0.0"
+              index = json.loads((root / "index.json").read_text())
+              assert len(index["manifests"]) == 1
+
+              def blob(descriptor):
+                  algorithm, digest = descriptor["digest"].split(":", 1)
+                  assert algorithm == "sha256"
+                  data = (root / "blobs" / algorithm / digest).read_bytes()
+                  assert len(data) == descriptor["size"]
+                  assert hashlib.sha256(data).hexdigest() == digest
+                  return data
+
+              manifest = json.loads(blob(index["manifests"][0]))
+              config = json.loads(blob(manifest["config"]))
+              assert (config["os"], config["architecture"]) == ("linux", "amd64")
+              diff_ids = config["rootfs"]["diff_ids"]
+              assert len(diff_ids) == len(manifest["layers"])
+              for descriptor, expected in zip(manifest["layers"], diff_ids):
+                  data = blob(descriptor)
+                  if descriptor["mediaType"].endswith("+gzip"):
+                      data = gzip.decompress(data)
+                  else:
+                      assert descriptor["mediaType"].endswith(".tar")
+                  assert "sha256:" + hashlib.sha256(data).hexdigest() == expected
+              return index["manifests"][0]["digest"], diff_ids
+
+          core_digest, core = image(sys.argv[1])
+          child_digest, child = image(sys.argv[2])
+          assert core and len(child) > len(core) and child[:len(core)] == core
+          print("OCI verified:", core_digest, child_digest, "base layers:", len(core))
+          PY
+
+          printf 'FROM scratch\nCOPY missing /missing\n' > "$root/child-src/Dockerfile"
+          printf 'positive control\n' > "$root/child-src/missing"
+          docker buildx build --builder "$builder" --platform linux/amd64 --no-cache \
+            --progress=plain --provenance=false --sbom=false --output=type=cacheonly "$root/child-src"
+          rm -- "$root/child-src/missing"
+          if docker buildx build --builder "$builder" --platform linux/amd64 --no-cache \
+            --progress=plain --provenance=false --sbom=false --output=type=cacheonly "$root/child-src" > "$root/negative.log" 2>&1; then
+            cat "$root/negative.log"
+            echo 'Expected synthetic build failure did not occur.'
+            exit 1
+          fi
+          cat "$root/negative.log"
+          if ! grep -E '(/missing|["'"'"']missing["'"'"']).*not found' "$root/negative.log"; then
+            echo 'Build failed without the expected missing-file diagnostic.'
+            exit 1
+          fi
+          echo 'Missing-file failure confirmed; EXIT cleanup will verify removal.'
