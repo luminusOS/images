@@ -1,6 +1,8 @@
 import hashlib
 import importlib.util
 import json
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -279,8 +281,8 @@ class HistoricalAcquisitionTests(unittest.TestCase):
         job = workflow["jobs"]["acquire"]
         self.assertEqual(job["environment"], "core-candidate-reader")
         self.assertEqual(job["permissions"], {"contents": "read", "actions": "read"})
-        self.assertEqual(len(job["steps"]), 4)
-        for step in job["steps"][:-1]:
+        self.assertEqual(len(job["steps"]), 6)
+        for step in job["steps"][:3] + job["steps"][4:]:
             self.assertNotIn("secrets.", json.dumps(step))
         source = ROOT / ".github/scripts/workflow/historical_core_acquire.py"
         self.assertIn(
@@ -289,12 +291,166 @@ class HistoricalAcquisitionTests(unittest.TestCase):
         self.assertIn("registry_tag_index_selection", source.read_text())
         self.assertIn("historical_parent_index_binding", source.read_text())
         self.assertIn("not_evaluated", source.read_text())
-        self.assertIn("historical_core_acquire.py", job["steps"][-1]["run"])
+        self.assertIn(
+            "historical_workstation_executor.py acquire", job["steps"][3]["run"]
+        )
+        self.assertIn(
+            "historical_workstation_executor.py build", job["steps"][4]["run"]
+        )
+        self.assertIn(
+            "historical_workstation_executor.py cleanup", job["steps"][5]["run"]
+        )
+        self.assertEqual(job["steps"][5]["if"], "always()")
+        self.assertEqual(job["steps"][0]["with"]["fetch-depth"], "0")
+        preflight = job["steps"][2]["run"]
+        self.assertIn("c5f1176ffa9f24ede347d6acafb75389fc926ece", preflight)
+        self.assertIn("811d9e5e0e6b299a0bf205f23b4b281c741dba0d", preflight)
+        self.assertIn("merge-base --is-ancestor", preflight)
+        self.assertIn(
+            "git diff --quiet 811d9e5e0e6b299a0bf205f23b4b281c741dba0d -- .dockerignore editions shared",
+            preflight,
+        )
+        executor_source = (
+            ROOT / ".github/scripts/workflow/historical_workstation_executor.py"
+        )
+        self.assertIn(
+            hashlib.sha256(executor_source.read_bytes()).hexdigest(), preflight
+        )
+        build_step = job["steps"][4]["run"]
+        self.assertIn(
+            hashlib.sha256(executor_source.read_bytes()).hexdigest(), build_step
+        )
+        oci_source = ROOT / ".github/scripts/workflow/oci_layout.py"
+        for content in (preflight, build_step):
+            self.assertIn(hashlib.sha256(oci_source.read_bytes()).hexdigest(), content)
+            self.assertIn(hashlib.sha256(source.read_bytes()).hexdigest(), content)
+        self.assertIn(
+            hashlib.sha256(executor_source.read_bytes()).hexdigest(),
+            job["steps"][5]["run"],
+        )
         self.assertNotIn("upload-artifact", text)
         self.assertNotIn("publish", text)
         self.assertEqual(text.count("secrets.CORE_R2_READER_ACCESS_KEY_ID"), 1)
         self.assertEqual(text.count("secrets.CORE_R2_READER_SECRET_ACCESS_KEY"), 1)
         self.assertNotIn("secrets.CORE_R2_WRITER", text)
+
+    def test_acquisition_step_writes_summary_only_after_success(self):
+        workflow = yaml.load(
+            (ROOT / ".github/workflows/historical-core-acquisition.yml").read_text(),
+            Loader=yaml.BaseLoader,
+        )
+        command = workflow["jobs"]["acquire"]["steps"][3]["run"]
+        expected = (
+            "existing\n"
+            "profile: historical-testing-manifest-v1\n"
+            "registry_tag_index_selection: not_evaluated\n"
+            "historical_parent_index_binding: not_evaluated\n"
+        )
+        for exit_code in (0, 1):
+            with (
+                self.subTest(exit_code=exit_code),
+                tempfile.TemporaryDirectory() as temp,
+            ):
+                root = Path(temp)
+                python = root / "python3"
+                python.write_text(f"#!/bin/sh\nexit {exit_code}\n")
+                python.chmod(0o700)
+                summary = root / "summary"
+                summary.write_text("existing\n")
+                result = subprocess.run(
+                    ["/bin/sh", "-c", command],
+                    cwd=root,
+                    env={"PATH": str(root), "GITHUB_STEP_SUMMARY": str(summary)},
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, exit_code)
+                self.assertEqual(
+                    summary.read_text(), expected if exit_code == 0 else "existing\n"
+                )
+
+    def test_preflight_rejects_changed_executor_before_acquisition(self):
+        workflow = yaml.load(
+            (ROOT / ".github/workflows/historical-core-acquisition.yml").read_text(),
+            Loader=yaml.BaseLoader,
+        )
+        preflight = workflow["jobs"]["acquire"]["steps"][2]["run"]
+        check = next(
+            line
+            for line in preflight.splitlines()
+            if "historical_workstation_executor.py" in line
+            and "sha256sum --check" in line
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            script = (
+                root / ".github/scripts/workflow/historical_workstation_executor.py"
+            )
+            script.parent.mkdir(parents=True)
+            script.write_bytes(
+                (
+                    ROOT / ".github/scripts/workflow/historical_workstation_executor.py"
+                ).read_bytes()
+                + b"\n# tampered\n"
+            )
+            result = subprocess.run(
+                ["sh", "-c", check + " && touch acquisition-started"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((root / "acquisition-started").exists())
+
+    def test_preflight_rejects_changed_recipe_before_acquisition(self):
+        workflow = yaml.load(
+            (ROOT / ".github/workflows/historical-core-acquisition.yml").read_text(),
+            Loader=yaml.BaseLoader,
+        )
+        preflight = workflow["jobs"]["acquire"]["steps"][2]["run"]
+        check = next(
+            line
+            for line in preflight.splitlines()
+            if line.startswith("git diff --quiet ")
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            checkout = Path(temp) / "source"
+            subprocess.run(
+                [
+                    "git",
+                    "clone",
+                    "-q",
+                    "--shared",
+                    "--no-checkout",
+                    str(ROOT),
+                    str(checkout),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                [
+                    "git",
+                    "checkout",
+                    "-q",
+                    "--detach",
+                    "811d9e5e0e6b299a0bf205f23b4b281c741dba0d",
+                ],
+                cwd=checkout,
+                check=True,
+                capture_output=True,
+            )
+            recipe = checkout / "editions/workstation/Containerfile.private-kernel"
+            recipe.write_bytes(recipe.read_bytes() + b"\n# tampered\n")
+            result = subprocess.run(
+                ["sh", "-c", check + " && touch acquisition-started"],
+                cwd=checkout,
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((checkout / "acquisition-started").exists())
 
 
 if __name__ == "__main__":
