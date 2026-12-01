@@ -12,8 +12,6 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     permissions: {contents: read, actions: read}
-    env:
-      RUNNER_ENVIRONMENT: ${{ runner.environment }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -38,6 +36,7 @@ jobs:
           git diff --quiet 811d9e5e0e6b299a0bf205f23b4b281c741dba0d -- .dockerignore editions shared
       - name: Acquire and authenticate historical Core
         env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
           GH_TOKEN: ${{ github.token }}
           R2_ACCESS_KEY_ID: ${{ secrets.CORE_R2_READER_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.CORE_R2_READER_SECRET_ACCESS_KEY }}
@@ -49,6 +48,8 @@ jobs:
             'registry_tag_index_selection: not_evaluated' \
             'historical_parent_index_binding: not_evaluated' >> "$GITHUB_STEP_SUMMARY"
       - name: Build testing Workstation without export
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           set -eu
           echo '068708646404d4b98e5ecda11880c4d165b48bc11b3b2b702cdf85260f6e0f33  .github/scripts/workflow/historical_core_acquire.py' | sha256sum --check
@@ -57,6 +58,8 @@ jobs:
           python3 .github/scripts/workflow/historical_workstation_executor.py build
       - name: Remove private workspace and builder
         if: always()
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           set -eu
           echo '408f1d06cb8f11c5b420db81d28f3b4d4ad83503942f8440e34b35ab1b6e1c69  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check

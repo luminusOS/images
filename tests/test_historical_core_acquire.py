@@ -334,6 +334,28 @@ class HistoricalAcquisitionTests(unittest.TestCase):
         self.assertEqual(text.count("secrets.CORE_R2_READER_SECRET_ACCESS_KEY"), 1)
         self.assertNotIn("secrets.CORE_R2_WRITER", text)
 
+    def test_ci_quality_checkout_includes_history(self):
+        workflow = yaml.load(
+            (ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader
+        )
+        checkout = workflow["jobs"]["quality"]["steps"][0]
+        self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
+        self.assertEqual(checkout["with"]["fetch-depth"], "0")
+
+    def test_runner_environment_is_step_scoped(self):
+        workflow = yaml.load(
+            (ROOT / ".github/workflows/historical-core-acquisition.yml").read_text(),
+            Loader=yaml.BaseLoader,
+        )
+        job = workflow["jobs"]["acquire"]
+        self.assertNotIn("RUNNER_ENVIRONMENT", job.get("env", {}))
+        for step in job["steps"][3:6]:
+            self.assertEqual(
+                step["env"]["RUNNER_ENVIRONMENT"], "${{ runner.environment }}"
+            )
+        for step in job["steps"][4:6]:
+            self.assertNotIn("secrets.", json.dumps(step["env"]))
+
     def test_acquisition_step_writes_summary_only_after_success(self):
         workflow = yaml.load(
             (ROOT / ".github/workflows/historical-core-acquisition.yml").read_text(),
