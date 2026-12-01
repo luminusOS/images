@@ -10,13 +10,14 @@ jobs:
     if: github.repository == 'luminusOS/images' && github.ref == 'refs/heads/main'
     environment: core-candidate-reader
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 120
     permissions: {contents: read, actions: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: 1734020e942915d0da5d225a4ac5538091b89f58
@@ -28,14 +29,38 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C trusted-tooling rev-parse HEAD)" = 1734020e942915d0da5d225a4ac5538091b89f58
           echo '068708646404d4b98e5ecda11880c4d165b48bc11b3b2b702cdf85260f6e0f33  .github/scripts/workflow/historical_core_acquire.py' | sha256sum --check
+          echo 'b50879339508717af477ae08a81a28f97a7e7a3ff751330d6a5ad7c712ea3cfb  .github/scripts/workflow/oci_layout.py' | sha256sum --check
+          echo '408f1d06cb8f11c5b420db81d28f3b4d4ad83503942f8440e34b35ab1b6e1c69  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check
+          test "$(git rev-parse '811d9e5e0e6b299a0bf205f23b4b281c741dba0d^{tree}')" = c5f1176ffa9f24ede347d6acafb75389fc926ece
+          git merge-base --is-ancestor ea0b0e77c00b0ac93fc0cca7549ad69ff373b157 811d9e5e0e6b299a0bf205f23b4b281c741dba0d
+          git diff --quiet 811d9e5e0e6b299a0bf205f23b4b281c741dba0d -- .dockerignore editions shared
       - name: Acquire and authenticate historical Core
         env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
           GH_TOKEN: ${{ github.token }}
           R2_ACCESS_KEY_ID: ${{ secrets.CORE_R2_READER_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.CORE_R2_READER_SECRET_ACCESS_KEY }}
+        run: |
+          set -eu
+          python3 .github/scripts/workflow/historical_workstation_executor.py acquire
+          printf '%s\n' \
+            'profile: historical-testing-manifest-v1' \
+            'registry_tag_index_selection: not_evaluated' \
+            'historical_parent_index_binding: not_evaluated' >> "$GITHUB_STEP_SUMMARY"
+      - name: Build testing Workstation without export
+        env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           set -eu
-          private_dir="$(mktemp -d "$RUNNER_TEMP/historical-core.XXXXXXXX")"
-          trap 'rm -rf -- "$private_dir"' EXIT
-          python3 .github/scripts/workflow/historical_core_acquire.py "$private_dir/acquired"
+          echo '068708646404d4b98e5ecda11880c4d165b48bc11b3b2b702cdf85260f6e0f33  .github/scripts/workflow/historical_core_acquire.py' | sha256sum --check
+          echo 'b50879339508717af477ae08a81a28f97a7e7a3ff751330d6a5ad7c712ea3cfb  .github/scripts/workflow/oci_layout.py' | sha256sum --check
+          echo '408f1d06cb8f11c5b420db81d28f3b4d4ad83503942f8440e34b35ab1b6e1c69  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check
+          python3 .github/scripts/workflow/historical_workstation_executor.py build
+      - name: Remove private workspace and builder
+        if: always()
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -eu
+          echo '408f1d06cb8f11c5b420db81d28f3b4d4ad83503942f8440e34b35ab1b6e1c69  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check
+          python3 .github/scripts/workflow/historical_workstation_executor.py cleanup
