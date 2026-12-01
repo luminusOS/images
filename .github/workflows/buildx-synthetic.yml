@@ -223,7 +223,7 @@ jobs:
           core_digest="$(python3 -c 'import json,sys; x=json.load(open(sys.argv[1])); assert len(x["manifests"]) == 1; print(x["manifests"][0]["digest"])' "$root/core-oci/index.json")"
           [[ "$core_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           printf 'synthetic child\n' > "$root/child-src/child.txt"
-          printf 'ARG core_image\nFROM ${core_image}\nCOPY child.txt /child.txt\n' > "$root/child-src/Dockerfile"
+          printf "ARG core_image\nFROM \${core_image}\nCOPY child.txt /child.txt\n" > "$root/child-src/Dockerfile"
           docker buildx build --builder "$builder" --platform linux/amd64 --no-cache \
             --provenance=false --sbom=false \
             --build-context "luminusos-core-context.invalid/core=oci-layout://$root/core-oci@$core_digest" \
