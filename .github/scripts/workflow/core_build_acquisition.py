@@ -952,12 +952,14 @@ def verify_core_base_recipe(recipe, base_reference):
 
 
 class R2Transport:
+    key_pattern = r"core-candidates/1118572971/[1-9][0-9]{0,19}/[1-9][0-9]{0,19}/[0-9a-f]{40}/core-oci\.zip"
+
     def request(self, method, key, payload_hash, *, size=0, source=None, deadline=None):
         if deadline is None:
             deadline = time.monotonic() + R2_TRANSACTION_SECONDS
         require(
             re.fullmatch(
-                r"core-candidates/1118572971/[1-9][0-9]{0,19}/[1-9][0-9]{0,19}/[0-9a-f]{40}/core-oci\.zip",
+                self.key_pattern,
                 key,
             ),
             "invalid fixed R2 key",

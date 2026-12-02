@@ -1,5 +1,6 @@
 """Testing-only historical Core consumer; never exports its build result."""
 
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -9,6 +10,7 @@ import shutil
 import stat
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -61,11 +63,124 @@ def workspace(env):
     )
 
 
+@contextmanager
+def operation_lock(env):
+    path = workspace(env)
+    with oci.directory(path.parent) as parent:
+        info = os.fstat(parent)
+        if info.st_uid not in (0, os.geteuid()) or stat.S_IMODE(info.st_mode) & 0o022:
+            raise ValueError("trusted lock parent required")
+        fd = os.open(
+            "." + path.name + ".lock",
+            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+            0o600,
+            dir_fd=parent,
+        )
+        try:
+            info = os.fstat(fd)
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_uid != os.geteuid()
+                or stat.S_IMODE(info.st_mode) != 0o600
+                or info.st_nlink != 1
+            ):
+                raise ValueError("private owned lock file required")
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise RuntimeError("operation lock is held") from None
+            yield
+        finally:
+            os.close(fd)
+
+
 def private_dir(path):
     with oci.directory(path) as fd:
         info = os.fstat(fd)
         if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
             raise ValueError("private owned workspace required")
+
+
+def entry_exists(path):
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def sync_workspace(path):
+    with oci.directory(path) as root:
+        os.fsync(root)
+
+
+def require_manual_recovery(path, builder, daemon):
+    fd = os.open(
+        path / "recovery-required-v1",
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        0o600,
+    )
+    with os.fdopen(fd, "w", encoding="ascii") as stream:
+        json.dump(
+            {
+                "schema_version": 1,
+                "builder": builder,
+                "node": builder + "0",
+                "context": daemon[0],
+                "endpoint": daemon[1],
+                "daemon_id": daemon[2],
+                "buildx_version": "0.39.1",
+            },
+            stream,
+            sort_keys=True,
+        )
+        stream.flush()
+        os.fsync(stream.fileno())
+    sync_workspace(path)
+
+
+def mark_executor_clean(path):
+    fd = os.open(
+        path / "executor-clean-v3",
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        0o600,
+    )
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    sync_workspace(path)
+
+
+def invalidate_executor_clean(path):
+    (path / "executor-clean-v3").unlink(missing_ok=True)
+    sync_workspace(path)
+
+
+def require_executor_clean(path, *, supervised=False):
+    names = ("builder", "export-protected")
+    if not supervised:
+        names += ("recovery-required-v1",)
+    for name in names:
+        evidence = path / name
+        if entry_exists(evidence):
+            raise RuntimeError("builder or export evidence requires recovery")
+    try:
+        fd = os.open(
+            path / "executor-clean-v3", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        )
+    except FileNotFoundError:
+        raise RuntimeError("executor cleanup evidence is unavailable") from None
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o600
+            or info.st_nlink != 1
+            or stream.read(1)
+        ):
+            raise ValueError("invalid executor cleanup evidence")
 
 
 def identity(env):
@@ -86,9 +201,15 @@ def identity(env):
 
 
 def acquire(env):
+    with operation_lock(env):
+        _acquire(env)
+
+
+def _acquire(env):
     path = workspace(env)
     os.mkdir(path, 0o700)
     private_dir(path)
+    mark_executor_clean(path)
     result = historical.acquire(env, path / "acquired")
     state = {
         "reader": identity(env),
@@ -208,8 +329,110 @@ def clean_env(env, path):
     }
 
 
+def private_run(argv, *, check=False, **kwargs):
+    if not kwargs.get("capture_output"):
+        kwargs["stdout"] = subprocess.DEVNULL
+        kwargs["stderr"] = subprocess.DEVNULL
+    failure = None
+    try:
+        return subprocess.run(argv, check=check, **kwargs)
+    except subprocess.CalledProcessError as exc:
+        failure = ("exit", exc.returncode)
+    except subprocess.TimeoutExpired as exc:
+        failure = ("timeout", exc.timeout)
+    except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError):
+        failure = ("error", None)
+    if failure[0] == "exit":
+        raise subprocess.CalledProcessError(failure[1], "private command")
+    if failure[0] == "timeout":
+        raise subprocess.TimeoutExpired("private command", failure[1])
+    raise RuntimeError("private command failed")
+
+
+def docker_output(argv, env):
+    return private_run(
+        argv, env=env, check=True, capture_output=True, text=True, timeout=30
+    ).stdout
+
+
+def daemon_identity(env):
+    context = docker_output(["docker", "context", "show"], env).strip()
+    endpoint = docker_output(
+        [
+            "docker",
+            "context",
+            "inspect",
+            context,
+            "--format",
+            "{{.Endpoints.docker.Host}}",
+        ],
+        env,
+    ).strip()
+    daemon = docker_output(["docker", "info", "--format", "{{.ID}}"], env).strip()
+    if context != "default" or endpoint != "unix:///var/run/docker.sock":
+        raise RuntimeError("unexpected docker context or endpoint")
+    if not re.fullmatch(r"[A-Za-z0-9:._-]{12,128}", daemon):
+        raise RuntimeError("ambiguous docker daemon identity")
+    return context, endpoint, daemon
+
+
+def builder_resources(env, builder):
+    container = "buildx_buildkit_" + builder + "0"
+    containers = docker_output(
+        ["docker", "container", "ls", "--all", "--format", "{{.Names}}"], env
+    ).splitlines()
+    volumes = docker_output(
+        ["docker", "volume", "ls", "--format", "{{.Name}}"], env
+    ).splitlines()
+    if any(
+        not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", n) for n in containers + volumes
+    ):
+        raise RuntimeError("ambiguous docker resource listing")
+    if len(containers) != len(set(containers)) or len(volumes) != len(set(volumes)):
+        raise RuntimeError("duplicate docker resource listing")
+    return [n for n in containers if n == container], [
+        n for n in volumes if n == container + "_state"
+    ]
+
+
+def validate_builder(env, builder):
+    output = docker_output(["docker", "buildx", "inspect", builder], env)
+    names = re.findall(r"^Name:\s*(\S+)\s*$", output, re.MULTILINE)
+    drivers = re.findall(r"^Driver:\s*(\S+)\s*$", output, re.MULTILINE)
+    endpoints = re.findall(r"^Endpoint:\s*(\S+)\s*$", output, re.MULTILINE)
+    if (
+        names != [builder, builder + "0"]
+        or drivers != ["docker-container"]
+        or endpoints != ["unix:///var/run/docker.sock"]
+    ):
+        raise RuntimeError("ambiguous builder nodes or endpoint")
+
+
+def check_identity(env, expected):
+    if daemon_identity(env) != expected:
+        raise RuntimeError("docker daemon changed")
+
+
 def build(env, source):
+    with operation_lock(env):
+        _build(env, source)
+
+
+def build_and_cleanup(env, source):
+    with operation_lock(env):
+        _build(env, source)
+        path = workspace(env)
+        private_dir(path)
+        if not entry_exists(path / "recovery-required-v1"):
+            raise RuntimeError("supervisor recovery evidence is unavailable")
+        require_executor_clean(path, supervised=True)
+        shutil.rmtree(path)
+
+
+def _build(env, source):
     path = workspace(env)
+    private_dir(path)
+    require_executor_clean(path)
     layout, digest = verified_layout(env, path)
     run_env = clean_env(env, path)
     builder = builder_name(env)
@@ -217,7 +440,7 @@ def build(env, source):
     extracted = path / "source"
     extracted.mkdir(mode=0o700)
     base = historical.POLICY["base_digest"]
-    tree = subprocess.run(
+    tree = private_run(
         ["git", "-C", str(source), "rev-parse", BUILD_COMMIT + "^{tree}"],
         env=run_env,
         check=True,
@@ -226,7 +449,7 @@ def build(env, source):
     ).stdout.strip()
     if tree != BUILD_TREE:
         raise ValueError("approved build input tree mismatch")
-    subprocess.run(
+    private_run(
         [
             "git",
             "-C",
@@ -239,7 +462,7 @@ def build(env, source):
         env=run_env,
         check=True,
     )
-    subprocess.run(
+    private_run(
         [
             "git",
             "-C",
@@ -255,7 +478,7 @@ def build(env, source):
         env=run_env,
         check=True,
     )
-    subprocess.run(
+    private_run(
         [
             "git",
             "-C",
@@ -269,28 +492,49 @@ def build(env, source):
         env=run_env,
         check=True,
     )
-    subprocess.run(
+    private_run(
         ["tar", "-xf", str(archive), "-C", str(extracted)], env=run_env, check=True
     )
+    instance = Path(run_env["DOCKER_CONFIG"]) / "buildx" / "instances" / builder
+    if entry_exists(instance):
+        raise RuntimeError("builder instance already exists")
+    version = docker_output(["docker", "buildx", "version"], run_env).strip()
+    if not re.search(r"(?:^|\s)v0\.39\.1(?:\s|$)", version):
+        raise RuntimeError("unsupported buildx version")
+    daemon = daemon_identity(run_env)
+    if any(builder_resources(run_env, builder)):
+        raise RuntimeError("builder resources already exist")
+    check_identity(run_env, daemon)
+    require_manual_recovery(path, builder, daemon)
+    invalidate_executor_clean(path)
     marker = path / "builder"
     marker.touch(exist_ok=False)
+    sync_workspace(path)
+    builder_created = False
     try:
-        subprocess.run(
+        private_run(
             [
                 "docker",
                 "buildx",
                 "create",
                 "--name",
                 builder,
+                "--node",
+                builder + "0",
                 "--driver",
                 "docker-container",
                 "--driver-opt",
                 "image=moby/buildkit@sha256:7583a0667093d941826bcd1d2878d6a360dfd08a82c93e6d6a6f6cce78801e12",
+                "default",
             ],
             env=run_env,
             check=True,
         )
-        subprocess.run(
+        builder_created = True
+        check_identity(run_env, daemon)
+        validate_builder(run_env, builder)
+        check_identity(run_env, daemon)
+        private_run(
             [
                 "docker",
                 "buildx",
@@ -325,35 +569,56 @@ def build(env, source):
             check=True,
         )
     finally:
-        subprocess.run(
-            ["docker", "buildx", "rm", "--force", builder], env=run_env, check=True
-        )
-        marker.unlink()
+        if builder_created:
+            check_identity(run_env, daemon)
+            validate_builder(run_env, builder)
+            check_identity(run_env, daemon)
+            private_run(
+                ["docker", "buildx", "rm", "--force", builder],
+                env=run_env,
+                check=True,
+                timeout=30,
+            )
+            check_identity(run_env, daemon)
+            remaining = builder_resources(run_env, builder)
+            check_identity(run_env, daemon)
+            if any(remaining):
+                raise RuntimeError("builder resources remain after removal")
+            if entry_exists(instance):
+                raise RuntimeError("builder instance remains after removal")
+            mark_executor_clean(path)
+            marker.unlink()
+            sync_workspace(path)
 
 
 def cleanup(env):
+    with operation_lock(env):
+        _cleanup(env)
+
+
+def _cleanup(env):
     path = workspace(env)
     if not path.exists():
         return
     private_dir(path)
-    try:
-        if (path / "builder").exists():
-            subprocess.run(
-                ["docker", "buildx", "rm", "--force", builder_name(env)],
-                env=clean_env(env, path),
-                check=True,
-            )
-    finally:
-        shutil.rmtree(path)
+    require_executor_clean(path)
+    raise RuntimeError("standalone cleanup requires manual recovery")
 
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in ("acquire", "build", "cleanup"):
-        raise SystemExit("expected acquire, build or cleanup")
+    if len(sys.argv) != 2 or sys.argv[1] not in (
+        "acquire",
+        "build",
+        "build-and-cleanup",
+        "cleanup",
+    ):
+        raise SystemExit("expected acquire, build, build-and-cleanup or cleanup")
     if sys.argv[1] == "acquire":
         acquire(os.environ)
     elif sys.argv[1] == "build":
         build(os.environ, Path(__file__).resolve().parents[3])
+    elif sys.argv[1] == "build-and-cleanup":
+        build_and_cleanup(os.environ, Path(__file__).resolve().parents[3])
     else:
         cleanup(os.environ)
 

@@ -1,7 +1,12 @@
 name: Historical Core acquisition test
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      private_pack:
+        description: Build and verify a private local archive without upload
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -30,7 +35,7 @@ jobs:
           test "$(git -C trusted-tooling rev-parse HEAD)" = 1734020e942915d0da5d225a4ac5538091b89f58
           echo '068708646404d4b98e5ecda11880c4d165b48bc11b3b2b702cdf85260f6e0f33  .github/scripts/workflow/historical_core_acquire.py' | sha256sum --check
           echo 'b50879339508717af477ae08a81a28f97a7e7a3ff751330d6a5ad7c712ea3cfb  .github/scripts/workflow/oci_layout.py' | sha256sum --check
-          echo '408f1d06cb8f11c5b420db81d28f3b4d4ad83503942f8440e34b35ab1b6e1c69  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check
+          echo '26c6427bc4f9d433891f45e6e219ef60c43763be87cab56c9501b01fcb775513  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check
           test "$(git rev-parse '811d9e5e0e6b299a0bf205f23b4b281c741dba0d^{tree}')" = c5f1176ffa9f24ede347d6acafb75389fc926ece
           git merge-base --is-ancestor ea0b0e77c00b0ac93fc0cca7549ad69ff373b157 811d9e5e0e6b299a0bf205f23b4b281c741dba0d
           git diff --quiet 811d9e5e0e6b299a0bf205f23b4b281c741dba0d -- .dockerignore editions shared
@@ -47,20 +52,30 @@ jobs:
             'profile: historical-testing-manifest-v1' \
             'registry_tag_index_selection: not_evaluated' \
             'historical_parent_index_binding: not_evaluated' >> "$GITHUB_STEP_SUMMARY"
-      - name: Build testing Workstation without export
+      - name: Build testing Workstation and remove private workspace
+        if: ${{ !inputs.private_pack }}
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           set -eu
           echo '068708646404d4b98e5ecda11880c4d165b48bc11b3b2b702cdf85260f6e0f33  .github/scripts/workflow/historical_core_acquire.py' | sha256sum --check
           echo 'b50879339508717af477ae08a81a28f97a7e7a3ff751330d6a5ad7c712ea3cfb  .github/scripts/workflow/oci_layout.py' | sha256sum --check
-          echo '408f1d06cb8f11c5b420db81d28f3b4d4ad83503942f8440e34b35ab1b6e1c69  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check
-          python3 .github/scripts/workflow/historical_workstation_executor.py build
-      - name: Remove private workspace and builder
-        if: always()
+          echo '26c6427bc4f9d433891f45e6e219ef60c43763be87cab56c9501b01fcb775513  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check
+          python3 .github/scripts/workflow/historical_workstation_executor.py build-and-cleanup
+      - name: Pack private testing Workstation locally
+        if: ${{ inputs.private_pack }}
+        id: private-pack
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           set -eu
-          echo '408f1d06cb8f11c5b420db81d28f3b4d4ad83503942f8440e34b35ab1b6e1c69  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check
-          python3 .github/scripts/workflow/historical_workstation_executor.py cleanup
+          echo '068708646404d4b98e5ecda11880c4d165b48bc11b3b2b702cdf85260f6e0f33  .github/scripts/workflow/historical_core_acquire.py' | sha256sum --check
+          echo 'b50879339508717af477ae08a81a28f97a7e7a3ff751330d6a5ad7c712ea3cfb  .github/scripts/workflow/oci_layout.py' | sha256sum --check
+          echo '26c6427bc4f9d433891f45e6e219ef60c43763be87cab56c9501b01fcb775513  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check
+          echo '1676056ac95c22d5506b8b0e74cf61345a1840517be7ab1b9bb76f8e44b13f07  .github/scripts/workflow/historical_workstation_export.py' | sha256sum --check
+          echo '3d5f3a30a8b9cd7654ac6b9dc51c5ae4117ae508e3ac4b59115d4ef42f71f05e  .github/scripts/workflow/workstation_transport.py' | sha256sum --check
+          echo 'b65ee479c69c9ee55c5f8f7396975f0eb51876b6833282aa62228db9b8d511c8  .github/scripts/workflow/core_build_acquisition.py' | sha256sum --check
+          python3 .github/scripts/workflow/historical_workstation_export.py workflow-pack
+          printf '%s\n' \
+            'Private archive exists only on this runner until job termination.' \
+            'Transport, independent authorization and attestation are not implemented.' >> "$GITHUB_STEP_SUMMARY"
