@@ -273,10 +273,13 @@ class HistoricalAcquisitionTests(unittest.TestCase):
             historical.acquire(context, Path("/tmp/private-output"))
         load.assert_not_called()
 
-    def test_workflow_is_manual_no_export_and_secrets_are_step_scoped(self):
+    def test_workflow_is_manual_opt_in_export_and_secrets_are_step_scoped(self):
         text = (ROOT / ".github/workflows/historical-core-acquisition.yml").read_text()
         workflow = yaml.load(text, Loader=yaml.BaseLoader)
-        self.assertEqual(workflow["on"], {"workflow_dispatch": {}})
+        inputs = workflow["on"]["workflow_dispatch"]["inputs"]
+        self.assertEqual(set(inputs), {"private_pack"})
+        self.assertEqual(inputs["private_pack"]["type"], "boolean")
+        self.assertEqual(inputs["private_pack"]["default"], "false")
         self.assertEqual(workflow["permissions"], {})
         job = workflow["jobs"]["acquire"]
         self.assertEqual(job["environment"], "core-candidate-reader")
@@ -295,12 +298,9 @@ class HistoricalAcquisitionTests(unittest.TestCase):
             "historical_workstation_executor.py acquire", job["steps"][3]["run"]
         )
         self.assertIn(
-            "historical_workstation_executor.py build", job["steps"][4]["run"]
+            "historical_workstation_executor.py build-and-cleanup",
+            job["steps"][4]["run"],
         )
-        self.assertIn(
-            "historical_workstation_executor.py cleanup", job["steps"][5]["run"]
-        )
-        self.assertEqual(job["steps"][5]["if"], "always()")
         self.assertEqual(job["steps"][0]["with"]["fetch-depth"], "0")
         preflight = job["steps"][2]["run"]
         self.assertIn("c5f1176ffa9f24ede347d6acafb75389fc926ece", preflight)
@@ -317,6 +317,21 @@ class HistoricalAcquisitionTests(unittest.TestCase):
             hashlib.sha256(executor_source.read_bytes()).hexdigest(), preflight
         )
         build_step = job["steps"][4]["run"]
+        self.assertEqual(job["steps"][4]["if"], "${{ !inputs.private_pack }}")
+        self.assertEqual(job["steps"][5]["if"], "${{ inputs.private_pack }}")
+        self.assertIn("workflow-pack", job["steps"][5]["run"])
+        for name in (
+            "historical_core_acquire.py",
+            "historical_workstation_executor.py",
+            "historical_workstation_export.py",
+            "workstation_transport.py",
+            "core_build_acquisition.py",
+            "oci_layout.py",
+        ):
+            file = ROOT / ".github/scripts/workflow" / name
+            self.assertIn(
+                hashlib.sha256(file.read_bytes()).hexdigest(), job["steps"][5]["run"]
+            )
         self.assertIn(
             hashlib.sha256(executor_source.read_bytes()).hexdigest(), build_step
         )
@@ -324,10 +339,6 @@ class HistoricalAcquisitionTests(unittest.TestCase):
         for content in (preflight, build_step):
             self.assertIn(hashlib.sha256(oci_source.read_bytes()).hexdigest(), content)
             self.assertIn(hashlib.sha256(source.read_bytes()).hexdigest(), content)
-        self.assertIn(
-            hashlib.sha256(executor_source.read_bytes()).hexdigest(),
-            job["steps"][5]["run"],
-        )
         self.assertNotIn("upload-artifact", text)
         self.assertNotIn("publish", text)
         self.assertEqual(text.count("secrets.CORE_R2_READER_ACCESS_KEY_ID"), 1)
