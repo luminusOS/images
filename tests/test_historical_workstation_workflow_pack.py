@@ -90,14 +90,14 @@ class WorkflowPackTests(unittest.TestCase):
                 module.workflow_pack_to_output(env, ROOT)
             self.assertEqual(output.read_text(), "")
 
-    def test_workflow_is_opt_in_and_no_writer_secret_or_attestation(self):
+    def test_local_pack_and_retention_are_separate_opt_ins(self):
         text = (ROOT / ".github/workflows/historical-core-acquisition.yml").read_text()
         self.assertIn("private_pack:", text)
         self.assertIn("if: ${{ inputs.private_pack }}", text)
         self.assertIn("if: ${{ !inputs.private_pack }}", text)
         self.assertIn("workflow-pack", text)
-        self.assertNotIn("WORKSTATION_R2_WRITER", text)
-        self.assertNotIn("id-token: write", text)
+        self.assertIn("private_retain:", text)
+        self.assertIn("if: inputs.private_pack && inputs.private_retain", text)
 
 
 if __name__ == "__main__":

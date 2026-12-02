@@ -277,15 +277,16 @@ class HistoricalAcquisitionTests(unittest.TestCase):
         text = (ROOT / ".github/workflows/historical-core-acquisition.yml").read_text()
         workflow = yaml.load(text, Loader=yaml.BaseLoader)
         inputs = workflow["on"]["workflow_dispatch"]["inputs"]
-        self.assertEqual(set(inputs), {"private_pack"})
+        self.assertEqual(set(inputs), {"private_pack", "private_retain"})
         self.assertEqual(inputs["private_pack"]["type"], "boolean")
         self.assertEqual(inputs["private_pack"]["default"], "false")
+        self.assertEqual(inputs["private_retain"]["default"], "false")
         self.assertEqual(workflow["permissions"], {})
         job = workflow["jobs"]["acquire"]
         self.assertEqual(job["environment"], "core-candidate-reader")
         self.assertEqual(job["permissions"], {"contents": "read", "actions": "read"})
-        self.assertEqual(len(job["steps"]), 6)
-        for step in job["steps"][:3] + job["steps"][4:]:
+        self.assertEqual(len(job["steps"]), 7)
+        for step in job["steps"][:3] + job["steps"][4:6]:
             self.assertNotIn("secrets.", json.dumps(step))
         source = ROOT / ".github/scripts/workflow/historical_core_acquire.py"
         self.assertIn(
