@@ -7,6 +7,10 @@ on:
         description: Build and verify a private local archive without upload
         type: boolean
         default: false
+      private_retain:
+        description: Upload and attest the private archive (requires private_pack)
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -17,6 +21,11 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     permissions: {contents: read, actions: read}
+    outputs:
+      object_key: ${{ steps.private-pack.outputs.object_key }}
+      archive_sha256: ${{ steps.private-pack.outputs.archive_sha256 }}
+      archive_size: ${{ steps.private-pack.outputs.archive_size }}
+      manifest_digest: ${{ steps.private-pack.outputs.manifest_digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -29,8 +38,12 @@ jobs:
           path: trusted-tooling
           persist-credentials: false
       - name: Verify reviewed tooling and testing consumer
+        env:
+          PRIVATE_PACK: ${{ inputs.private_pack }}
+          PRIVATE_RETAIN: ${{ inputs.private_retain }}
         run: |
           set -eu
+          if [ "$PRIVATE_RETAIN" = true ] && [ "$PRIVATE_PACK" != true ]; then exit 1; fi
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C trusted-tooling rev-parse HEAD)" = 1734020e942915d0da5d225a4ac5538091b89f58
           echo '068708646404d4b98e5ecda11880c4d165b48bc11b3b2b702cdf85260f6e0f33  .github/scripts/workflow/historical_core_acquire.py' | sha256sum --check
@@ -77,5 +90,65 @@ jobs:
           echo 'b65ee479c69c9ee55c5f8f7396975f0eb51876b6833282aa62228db9b8d511c8  .github/scripts/workflow/core_build_acquisition.py' | sha256sum --check
           python3 .github/scripts/workflow/historical_workstation_export.py workflow-pack
           printf '%s\n' \
-            'Private archive exists only on this runner until job termination.' \
-            'Transport, independent authorization and attestation are not implemented.' >> "$GITHUB_STEP_SUMMARY"
+            'Private archive packed; retained only if private_retain succeeds.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload private workstation archive
+        id: private-upload
+        if: inputs.private_pack && inputs.private_retain
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          R2_ACCESS_KEY_ID: ${{ secrets.WORKSTATION_R2_WRITER_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.WORKSTATION_R2_WRITER_SECRET_ACCESS_KEY }}
+          WORKSTATION_FACTS: >-
+            {"archive_sha256":${{ toJSON(steps.private-pack.outputs.archive_sha256) }},"archive_size":${{ toJSON(steps.private-pack.outputs.archive_size) }},"manifest_digest":${{ toJSON(steps.private-pack.outputs.manifest_digest) }},"object_key":${{ toJSON(steps.private-pack.outputs.object_key) }}}
+        run: |
+          set -eu
+          echo 'ce6af87069f16403b45761a26279102e3048627100ca44bec5fc29adeac91d94  .github/scripts/workflow/workstation_retention.py' | sha256sum --check --status
+          echo '26c6427bc4f9d433891f45e6e219ef60c43763be87cab56c9501b01fcb775513  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check --status
+          echo '068708646404d4b98e5ecda11880c4d165b48bc11b3b2b702cdf85260f6e0f33  .github/scripts/workflow/historical_core_acquire.py' | sha256sum --check --status
+          echo '3d5f3a30a8b9cd7654ac6b9dc51c5ae4117ae508e3ac4b59115d4ef42f71f05e  .github/scripts/workflow/workstation_transport.py' | sha256sum --check --status
+          echo 'b65ee479c69c9ee55c5f8f7396975f0eb51876b6833282aa62228db9b8d511c8  .github/scripts/workflow/core_build_acquisition.py' | sha256sum --check --status
+          echo '7dd068f3e24a63a91b5f2d784f6efd1b0b2facf91f2ff763c4f914028a6a315c  .github/scripts/workflow/core_build_binding.py' | sha256sum --check --status
+          echo '6acb8c28932b25bd4b0d14afed44f4e8ac0a3d6a23def7602bc381fd1629c5cf  .github/scripts/workflow/release_pipeline.py' | sha256sum --check --status
+          echo 'b50879339508717af477ae08a81a28f97a7e7a3ff751330d6a5ad7c712ea3cfb  .github/scripts/workflow/oci_layout.py' | sha256sum --check --status
+          python3 .github/scripts/workflow/workstation_retention.py upload
+
+  workstation-attest:
+    name: Attest private workstation readback
+    needs: [acquire]
+    if: inputs.private_pack && inputs.private_retain && needs.acquire.result == 'success'
+    environment: workstation-candidate-reader
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions: {contents: read, id-token: write, attestations: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify retained workstation archive
+        id: readback
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          R2_ACCESS_KEY_ID: ${{ secrets.WORKSTATION_R2_READER_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.WORKSTATION_R2_READER_SECRET_ACCESS_KEY }}
+          WORKSTATION_FACTS: >-
+            {"archive_sha256":${{ toJSON(needs.acquire.outputs.archive_sha256) }},"archive_size":${{ toJSON(needs.acquire.outputs.archive_size) }},"manifest_digest":${{ toJSON(needs.acquire.outputs.manifest_digest) }},"object_key":${{ toJSON(needs.acquire.outputs.object_key) }}}
+        run: |
+          set -eu
+          echo 'ce6af87069f16403b45761a26279102e3048627100ca44bec5fc29adeac91d94  .github/scripts/workflow/workstation_retention.py' | sha256sum --check --status
+          echo '26c6427bc4f9d433891f45e6e219ef60c43763be87cab56c9501b01fcb775513  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check --status
+          echo '068708646404d4b98e5ecda11880c4d165b48bc11b3b2b702cdf85260f6e0f33  .github/scripts/workflow/historical_core_acquire.py' | sha256sum --check --status
+          echo '3d5f3a30a8b9cd7654ac6b9dc51c5ae4117ae508e3ac4b59115d4ef42f71f05e  .github/scripts/workflow/workstation_transport.py' | sha256sum --check --status
+          echo 'b65ee479c69c9ee55c5f8f7396975f0eb51876b6833282aa62228db9b8d511c8  .github/scripts/workflow/core_build_acquisition.py' | sha256sum --check --status
+          echo '7dd068f3e24a63a91b5f2d784f6efd1b0b2facf91f2ff763c4f914028a6a315c  .github/scripts/workflow/core_build_binding.py' | sha256sum --check --status
+          echo '6acb8c28932b25bd4b0d14afed44f4e8ac0a3d6a23def7602bc381fd1629c5cf  .github/scripts/workflow/release_pipeline.py' | sha256sum --check --status
+          echo 'b50879339508717af477ae08a81a28f97a7e7a3ff751330d6a5ad7c712ea3cfb  .github/scripts/workflow/oci_layout.py' | sha256sum --check --status
+          python3 .github/scripts/workflow/workstation_retention.py download
+      - name: Attest the checked readback
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ runner.temp }}/workstation-readback/workstation-oci.zip
+          push-to-registry: false
+          create-storage-record: false
+          show-summary: false
