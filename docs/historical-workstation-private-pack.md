@@ -26,10 +26,31 @@ disable that upload. The ZIP bytes must remain private in R2.
 The attestation binds the signing identity to the digest of the checked
 readback. It does not independently establish that the build was correct, that
 the source was authorized by a consumer, or that a release is safe. A
-consumer needs its own policy pinning the reviewed workflow revision,
-repository ID `1118572971`, main ref, event, exact run and attempt, historical
-Core and Workstation source. Synthetic R4 results do not authorize stable
-releases or device deployment.
+subsequent consumer accepts the ZIP only after GitHub CLI verifies its
+attestation and the certificate matches repository ID `1118572971`, the
+historical acquisition workflow on main, and the current run and attempt.
+Set the protected `workstation-candidate-reader` environment variable
+`WORKSTATION_AUTHORIZED_WORKFLOW_SHA` to the separately reviewed workflow
+revision before dispatching. It must equal the workflow revision of the run;
+missing or different values fail closed. Update it only after reviewing each
+new revision. The workflow's own SHA, producer facts, and attestation are not
+independent authorization for this value.
+
+The consumer downloads bounded bytes to a newly created private directory and
+authenticates the local ZIP with `gh attestation verify` before opening it as a
+ZIP or extracting it. It then verifies the OCI layout and diff IDs from that
+same ZIP. It checks the archive digest and file identity around verification and
+extraction. This assumes an isolated, trusted GitHub-hosted runner with no
+hostile same-UID processes; hashes before and after cannot detect a transient
+modification that is restored between checks. The output is only the verified OCI
+manifest identity. It does not prove the kernel or devel contents, source
+authorization beyond the checked workflow identity, build correctness, release
+safety, or suitability for device deployment.
+
+Tests use synthetic verifier results. The precise JSON returned by GitHub CLI
+and the subject name for a real attestation have not been verified in this
+integration. A mismatch fails closed and needs investigation rather than
+loosening the policy.
 
 This design trusts the GitHub-hosted runner and isolated BuildKit; it does not
 claim protection from a compromised host. The existing R2 bucket's privacy,

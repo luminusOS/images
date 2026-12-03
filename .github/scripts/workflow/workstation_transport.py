@@ -243,7 +243,7 @@ def upload(identity, facts, output, *, transport=None):
             transport.upload(facts["object_key"], source, facts)
 
 
-def download(identity, facts, output, *, transport=None):
+def download_bytes(identity, facts, output, *, transport=None):
     validate_facts(identity, facts)
     transport = WorkstationR2Transport() if transport is None else transport
     with core.workspace(oci.safe_path(output)) as root:
@@ -271,6 +271,13 @@ def download(identity, facts, output, *, transport=None):
             count == size and checksum.hexdigest() == facts["archive_sha256"],
             "archive byte mismatch",
         )
+    return dict(facts)
+
+
+def download(identity, facts, output, *, transport=None):
+    download_bytes(identity, facts, output, transport=transport)
+    with oci.directory(oci.safe_path(output)) as root:
+        size = int(facts["archive_size"])
         descriptor = os.open(
             "workstation-oci.zip", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=root
         )
