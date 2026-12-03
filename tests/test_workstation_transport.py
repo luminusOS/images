@@ -58,6 +58,72 @@ class WorkstationTransportTests(unittest.TestCase):
         }
         self.store = MemoryR2()
 
+    def test_workstation_facts_accept_three_gib_and_reject_above_cap(self):
+        facts = {
+            "object_key": transport.object_key(self.identity),
+            "archive_sha256": "a" * 64,
+            "archive_size": str(3 * 1024**3),
+            "manifest_digest": self.digest,
+        }
+        transport.validate_facts(self.identity, facts)
+        facts["archive_size"] = str(3_758_096_384 + 1)
+        with self.assertRaises(ValueError):
+            transport.validate_facts(self.identity, facts)
+        self.assertEqual(transport.core.MAX_ZIP, 2 * 1024**3)
+
+    def test_pack_budget_failure_reports_only_aggregates(self):
+        members = ({"private": b"x"}, {"secret": ({"size": 3_758_096_384}, set())})
+        with (
+            mock.patch.object(transport.oci, "verify_diff_ids"),
+            mock.patch.object(transport, "verified_members", return_value=members),
+            self.assertRaisesRegex(
+                ValueError,
+                r"^export budget exceeded: members=2/\d+ payload_bytes=3758096385/3757047808$",
+            ),
+        ):
+            transport.pack(
+                self.identity, self.layout, self.parent / "pack", self.digest
+            )
+
+    def test_pack_fails_before_writing_when_disk_space_is_insufficient(self):
+        usage = mock.Mock(f_bavail=1, f_frsize=1)
+        with (
+            mock.patch.object(transport.os, "statvfs", return_value=usage),
+            self.assertRaisesRegex(
+                ValueError,
+                r"^insufficient free disk space: required_bytes=\d+ available_bytes=1$",
+            ),
+        ):
+            transport.pack(
+                self.identity, self.layout, self.parent / "pack", self.digest
+            )
+        self.assertFalse((self.parent / "pack/workstation-oci.zip").exists())
+
+    def test_pack_accepts_three_gib_payload_before_writing(self):
+        members = ({}, {"blob": ({"size": 3 * 1024**3}, set())})
+        usage = mock.Mock(f_bavail=8 * 1024**3, f_frsize=1)
+        with (
+            mock.patch.object(transport.oci, "verify_diff_ids"),
+            mock.patch.object(transport, "verified_members", return_value=members),
+            mock.patch.object(transport.os, "statvfs", return_value=usage),
+            mock.patch.object(
+                transport.oci, "new_oci_file", side_effect=RuntimeError("write")
+            ),
+            self.assertRaisesRegex(RuntimeError, "^write$"),
+        ):
+            transport.pack(
+                self.identity, self.layout, self.parent / "pack", self.digest
+            )
+
+    def test_preflight_accepts_workstation_cap_with_matching_expansion(self):
+        entry = zipfile.ZipInfo("blob")
+        entry.file_size = 3_758_096_384
+        archive = mock.Mock()
+        archive.infolist.return_value = [entry]
+        with mock.patch.object(transport.core, "require_space"):
+            result = transport.core.zip_preflight(archive, 3_758_096_384, 0)
+        self.assertEqual(result["expanded_bytes"], 3_758_096_384)
+
     def test_pack_upload_readback_same_bytes_and_checked_layout(self):
         facts = transport.pack(
             self.identity, self.layout, self.parent / "pack", self.digest

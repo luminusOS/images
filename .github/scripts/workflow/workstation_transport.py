@@ -22,6 +22,7 @@ spec = importlib.util.spec_from_file_location(
 core = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(core)
 oci, require = core.oci, core.require
+WORKSTATION_MAX_ZIP = 3_758_096_384
 
 
 class WorkstationR2Transport(core.R2Transport):
@@ -62,7 +63,7 @@ def validate_facts(identity, facts):
         and re.fullmatch(r"[0-9a-f]{64}", facts["archive_sha256"])
         and type(facts["archive_size"]) is str
         and re.fullmatch(r"[1-9][0-9]{0,10}", facts["archive_size"])
-        and int(facts["archive_size"]) <= core.MAX_ZIP
+        and int(facts["archive_size"]) <= WORKSTATION_MAX_ZIP
         and type(facts["manifest_digest"]) is str
         and re.fullmatch(r"sha256:[0-9a-f]{64}", facts["manifest_digest"]),
         "invalid workstation transport facts",
@@ -123,12 +124,23 @@ def pack(identity, layout, output, expected_digest):
         with core.r2_deadline(time.monotonic() + oci.DIFFID_TIMEOUT_SECONDS):
             oci.verify_diff_ids(root, "workstation", expected_digest)
         metadata, blobs = verified_members(root, expected_digest)
+        members = len(metadata) + len(blobs)
+        max_members = min(core.MAX_MEMBERS, core.pipeline.MAX_FILES)
+        payload = sum(map(len, metadata.values())) + sum(
+            descriptor["size"] for descriptor, _ in blobs.values()
+        )
+        max_payload = WORKSTATION_MAX_ZIP - 1024**2
         require(
-            len(metadata) + len(blobs) <= min(core.MAX_MEMBERS, core.pipeline.MAX_FILES)
-            and sum(map(len, metadata.values()))
-            + sum(descriptor["size"] for descriptor, _ in blobs.values())
-            <= core.MAX_ZIP - 1024**2,
-            "export budget exceeded",
+            members <= max_members and payload <= max_payload,
+            f"export budget exceeded: members={members}/{max_members} "
+            f"payload_bytes={payload}/{max_payload}",
+        )
+        required = 2 * payload + 1024**2 + core.RESERVE
+        usage = os.statvfs(destination)
+        available = usage.f_bavail * usage.f_frsize
+        require(
+            available >= required,
+            f"insufficient free disk space: required_bytes={required} available_bytes={available}",
         )
         with (
             oci.new_oci_file(destination, "workstation-oci.zip") as sink,

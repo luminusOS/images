@@ -86,7 +86,7 @@ jobs:
           echo 'cca4eb7d3d2437936e5beca875c96fb5a98a0d3cfc86c0a27a1718a359a956d5  .github/scripts/workflow/oci_layout.py' | sha256sum --check
           echo '26c6427bc4f9d433891f45e6e219ef60c43763be87cab56c9501b01fcb775513  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check
           echo '2ff1b991ae4e0ee47a223613ad2e03ea22a27ae9727dd45cfef48225e0b7a1c9  .github/scripts/workflow/historical_workstation_export.py' | sha256sum --check
-          echo '9700048558e75201bb0192ca52bcf39a6b978ec64917becbddc4e345874e4283  .github/scripts/workflow/workstation_transport.py' | sha256sum --check
+          echo 'f1104a92cf3ad96f47d8c972cf157190a08163cac1d076340aaf9a2c34e986b0  .github/scripts/workflow/workstation_transport.py' | sha256sum --check
           echo 'b65ee479c69c9ee55c5f8f7396975f0eb51876b6833282aa62228db9b8d511c8  .github/scripts/workflow/core_build_acquisition.py' | sha256sum --check
           python3 .github/scripts/workflow/historical_workstation_export.py workflow-pack
           printf '%s\n' \
@@ -105,7 +105,7 @@ jobs:
           echo 'ce6af87069f16403b45761a26279102e3048627100ca44bec5fc29adeac91d94  .github/scripts/workflow/workstation_retention.py' | sha256sum --check --status
           echo '26c6427bc4f9d433891f45e6e219ef60c43763be87cab56c9501b01fcb775513  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check --status
           echo '068708646404d4b98e5ecda11880c4d165b48bc11b3b2b702cdf85260f6e0f33  .github/scripts/workflow/historical_core_acquire.py' | sha256sum --check --status
-          echo '9700048558e75201bb0192ca52bcf39a6b978ec64917becbddc4e345874e4283  .github/scripts/workflow/workstation_transport.py' | sha256sum --check --status
+          echo 'f1104a92cf3ad96f47d8c972cf157190a08163cac1d076340aaf9a2c34e986b0  .github/scripts/workflow/workstation_transport.py' | sha256sum --check --status
           echo 'b65ee479c69c9ee55c5f8f7396975f0eb51876b6833282aa62228db9b8d511c8  .github/scripts/workflow/core_build_acquisition.py' | sha256sum --check --status
           echo '7dd068f3e24a63a91b5f2d784f6efd1b0b2facf91f2ff763c4f914028a6a315c  .github/scripts/workflow/core_build_binding.py' | sha256sum --check --status
           echo '6acb8c28932b25bd4b0d14afed44f4e8ac0a3d6a23def7602bc381fd1629c5cf  .github/scripts/workflow/release_pipeline.py' | sha256sum --check --status
@@ -138,7 +138,7 @@ jobs:
           echo 'ce6af87069f16403b45761a26279102e3048627100ca44bec5fc29adeac91d94  .github/scripts/workflow/workstation_retention.py' | sha256sum --check --status
           echo '26c6427bc4f9d433891f45e6e219ef60c43763be87cab56c9501b01fcb775513  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check --status
           echo '068708646404d4b98e5ecda11880c4d165b48bc11b3b2b702cdf85260f6e0f33  .github/scripts/workflow/historical_core_acquire.py' | sha256sum --check --status
-          echo '9700048558e75201bb0192ca52bcf39a6b978ec64917becbddc4e345874e4283  .github/scripts/workflow/workstation_transport.py' | sha256sum --check --status
+          echo 'f1104a92cf3ad96f47d8c972cf157190a08163cac1d076340aaf9a2c34e986b0  .github/scripts/workflow/workstation_transport.py' | sha256sum --check --status
           echo 'b65ee479c69c9ee55c5f8f7396975f0eb51876b6833282aa62228db9b8d511c8  .github/scripts/workflow/core_build_acquisition.py' | sha256sum --check --status
           echo '7dd068f3e24a63a91b5f2d784f6efd1b0b2facf91f2ff763c4f914028a6a315c  .github/scripts/workflow/core_build_binding.py' | sha256sum --check --status
           echo '6acb8c28932b25bd4b0d14afed44f4e8ac0a3d6a23def7602bc381fd1629c5cf  .github/scripts/workflow/release_pipeline.py' | sha256sum --check --status
@@ -183,7 +183,7 @@ jobs:
           echo 'ce6af87069f16403b45761a26279102e3048627100ca44bec5fc29adeac91d94  .github/scripts/workflow/workstation_retention.py' | sha256sum --check --status
           echo '26c6427bc4f9d433891f45e6e219ef60c43763be87cab56c9501b01fcb775513  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check --status
           echo '068708646404d4b98e5ecda11880c4d165b48bc11b3b2b702cdf85260f6e0f33  .github/scripts/workflow/historical_core_acquire.py' | sha256sum --check --status
-          echo '9700048558e75201bb0192ca52bcf39a6b978ec64917becbddc4e345874e4283  .github/scripts/workflow/workstation_transport.py' | sha256sum --check --status
+          echo 'f1104a92cf3ad96f47d8c972cf157190a08163cac1d076340aaf9a2c34e986b0  .github/scripts/workflow/workstation_transport.py' | sha256sum --check --status
           echo 'b65ee479c69c9ee55c5f8f7396975f0eb51876b6833282aa62228db9b8d511c8  .github/scripts/workflow/core_build_acquisition.py' | sha256sum --check --status
           echo '7dd068f3e24a63a91b5f2d784f6efd1b0b2facf91f2ff763c4f914028a6a315c  .github/scripts/workflow/core_build_binding.py' | sha256sum --check --status
           echo '6acb8c28932b25bd4b0d14afed44f4e8ac0a3d6a23def7602bc381fd1629c5cf  .github/scripts/workflow/release_pipeline.py' | sha256sum --check --status
