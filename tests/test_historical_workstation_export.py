@@ -707,6 +707,44 @@ class ExportTests(ExecutorTests):
         with self.assertRaisesRegex(RuntimeError, "manual recovery"):
             exporter.cleanup(self.env)
 
+    def test_build_and_cleanup_timeout_diagnostics_are_private_and_fail_closed(self):
+        for phase in ("build", "rm"):
+            with self.subTest(phase=phase):
+                self.env["GITHUB_RUN_ATTEMPT"] = "41" if phase == "build" else "42"
+                self.prepare()
+                root = exporter.executor.workspace(self.env)
+                _, fake = self.fake_run()
+                logs = io.StringIO()
+
+                def command(argv, *, phase=phase, fake=fake, **kwargs):
+                    if argv[:3] == ["docker", "buildx", phase]:
+                        if phase == "rm":
+                            self.assertGreaterEqual(kwargs["timeout"], 300)
+                        raise subprocess.TimeoutExpired(
+                            ["private-argument"], kwargs["timeout"], "private-output"
+                        )
+                    return fake(argv, **kwargs)
+
+                with (
+                    mock.patch.object(exporter, "_run_command", side_effect=command),
+                    redirect_stderr(logs),
+                    self.assertRaises(subprocess.TimeoutExpired),
+                ):
+                    exporter.export(self.env, ROOT)
+                self.assertIn("Workstation build phase", logs.getvalue())
+                self.assertIn("Workstation builder cleanup phase", logs.getvalue())
+                timed_out = (
+                    "Workstation build phase timed out"
+                    if phase == "build"
+                    else "Workstation builder cleanup phase timed out"
+                )
+                self.assertIn(timed_out, logs.getvalue())
+                self.assertNotIn("private-", logs.getvalue())
+                self.assertFalse((root / "workstation-manifest-digest").exists())
+                if phase == "rm":
+                    self.assertTrue((root / "builder").exists())
+                    self.assertFalse((root / "builder-removal-success-v3").exists())
+
     def test_failed_cleanup_verification_preserves_export_evidence(self):
         for scenario in ("container", "volume", "daemon", "partial"):
             with self.subTest(scenario=scenario):

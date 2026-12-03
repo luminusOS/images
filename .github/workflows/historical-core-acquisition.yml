@@ -85,7 +85,7 @@ jobs:
           echo '068708646404d4b98e5ecda11880c4d165b48bc11b3b2b702cdf85260f6e0f33  .github/scripts/workflow/historical_core_acquire.py' | sha256sum --check
           echo 'b50879339508717af477ae08a81a28f97a7e7a3ff751330d6a5ad7c712ea3cfb  .github/scripts/workflow/oci_layout.py' | sha256sum --check
           echo '26c6427bc4f9d433891f45e6e219ef60c43763be87cab56c9501b01fcb775513  .github/scripts/workflow/historical_workstation_executor.py' | sha256sum --check
-          echo '1676056ac95c22d5506b8b0e74cf61345a1840517be7ab1b9bb76f8e44b13f07  .github/scripts/workflow/historical_workstation_export.py' | sha256sum --check
+          echo '8cecf1820d4efccc1dcda731ab624db96dca22128382e64aac15db7fdba0475b  .github/scripts/workflow/historical_workstation_export.py' | sha256sum --check
           echo '9700048558e75201bb0192ca52bcf39a6b978ec64917becbddc4e345874e4283  .github/scripts/workflow/workstation_transport.py' | sha256sum --check
           echo 'b65ee479c69c9ee55c5f8f7396975f0eb51876b6833282aa62228db9b8d511c8  .github/scripts/workflow/core_build_acquisition.py' | sha256sum --check
           python3 .github/scripts/workflow/historical_workstation_export.py workflow-pack

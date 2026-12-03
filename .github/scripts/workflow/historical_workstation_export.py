@@ -30,6 +30,7 @@ transport_spec.loader.exec_module(transport)
 MAX_COMPRESSED_READ_BYTES = 64 * 1024**3
 MAX_VERIFY_SECONDS = 600
 MAX_BUILD_SECONDS = 7200
+MAX_BUILDER_REMOVAL_SECONDS = 300
 active_signals = None
 
 
@@ -86,6 +87,14 @@ def run_command(
     except subprocess.CalledProcessError as exc:
         failure = ("exit", exc.returncode)
     except subprocess.TimeoutExpired as exc:
+        if argv[:3] == ["docker", "buildx", "build"]:
+            print("Workstation build phase timed out", file=sys.stderr, flush=True)
+        elif argv[:3] == ["docker", "buildx", "rm"]:
+            print(
+                "Workstation builder cleanup phase timed out",
+                file=sys.stderr,
+                flush=True,
+            )
         failure = ("timeout", exc.timeout)
     except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError):
         failure = ("error", None)
@@ -433,7 +442,7 @@ def remove_builder(path, run_env, builder, expected_identity=None):
         ["docker", "buildx", "rm", "--force", builder],
         env=run_env,
         check=True,
-        timeout=30,
+        timeout=MAX_BUILDER_REMOVAL_SECONDS,
     )
     if daemon_identity(run_env) != identity:
         raise RuntimeError("docker daemon changed after removal")
@@ -622,6 +631,7 @@ def _export(env, source, state, budget):
             validate_builder(run_env, builder)
             if daemon_identity(run_env) != identity:
                 raise RuntimeError("docker daemon changed before build")
+            print("Workstation build phase", file=sys.stderr, flush=True)
             run_command(
                 [
                     "docker",
@@ -661,6 +671,9 @@ def _export(env, source, state, budget):
             if builder_created:
                 state["cleaning"] = True
                 try:
+                    print(
+                        "Workstation builder cleanup phase", file=sys.stderr, flush=True
+                    )
                     remove_builder(path, run_env, builder, identity)
                 finally:
                     state["cleaning"] = False
