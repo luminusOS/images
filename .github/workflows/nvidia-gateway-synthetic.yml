@@ -1,0 +1,110 @@
+name: Synthetic BuildKit gateway
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run synthetic controls
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          root="$RUNNER_TEMP/gateway-synthetic-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          name="gateway-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          image='moby/buildkit@sha256:7583a0667093d941826bcd1d2878d6a360dfd08a82c93e6d6a6f6cce78801e12'
+          mkdir -m 700 "$root"
+          printf '%s' "$name" > "$root/owner"
+          cleanup() {
+            status=$?
+            trap - EXIT
+            set +e
+            PYTHONDONTWRITEBYTECODE=1 python3 "$GITHUB_WORKSPACE/tools/nvidia-gateway-synthetic/cleanup.py"
+            cleanup_status=$?
+            if (( status != 0 )); then exit "$status"; fi
+            if (( cleanup_status != 0 )); then exit 1; fi
+            exit 0
+          }
+          trap cleanup EXIT
+
+          export HOME="$root/home" GOTOOLCHAIN=local GOWORK=off
+          export GOMODCACHE="$root/go-mod" GOCACHE="$root/go-cache"
+          mkdir -p "$HOME" "$root/socket"
+          cd tools/nvidia-gateway-synthetic
+          curl --fail --location --silent --show-error \
+            --output "$root/go.tar.gz" https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
+          echo "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  $root/go.tar.gz" | sha256sum --check
+          tar -xzf "$root/go.tar.gz" -C "$root"
+          export PATH="$root/go/bin:$PATH"
+          go version
+          export GOFLAGS=-mod=readonly
+          go mod download
+          go mod verify
+          go test -race -cover ./...
+          go vet ./...
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_verify test_controls test_cleanup
+          go build -o "$root/synthetic-gateway" .
+
+          if ! docker info > /dev/null 2>&1 ||
+             ! docker container ls -a --format '{{.Names}}' > "$root/names-before" 2>/dev/null ||
+             ! docker volume ls -q > "$root/volumes-before" 2>/dev/null; then
+            echo 'Synthetic setup failed: Docker inventory unavailable.' >&2
+            exit 1
+          fi
+          if grep -Fxq "$name" "$root/names-before" || grep -Fxq "$name" "$root/volumes-before"; then
+            echo 'Synthetic resource name collision.' >&2
+            exit 1
+          fi
+          if ! docker pull "$image" > /dev/null 2>&1; then
+            echo 'Synthetic setup failed: pinned BuildKit image pull failed.' >&2
+            exit 1
+          fi
+          : > "$root/active"
+          if ! docker volume create --label "io.luminus.synthetic.owner=$name" "$name" > /dev/null 2>&1; then
+            echo 'Synthetic setup failed: volume creation failed.' >&2
+            exit 1
+          fi
+          if ! docker run -d --name "$name" --label "io.luminus.synthetic.owner=$name" --privileged --network none \
+            --mount "type=volume,src=$name,dst=/var/lib/buildkit" \
+            --mount "type=bind,src=$root/socket,dst=/run/buildkit" \
+            "$image" --addr unix:///run/buildkit/buildkitd.sock > /dev/null 2>&1; then
+            echo 'Synthetic setup failed: BuildKit container creation failed.' >&2
+            exit 1
+          fi
+          ready=0
+          for attempt in {1..60}; do
+            if docker exec "$name" buildctl --addr unix:///run/buildkit/buildkitd.sock debug workers > /dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if (( ! ready )); then
+            echo 'Synthetic BuildKit setup failed readiness check.' >&2
+            exit 1
+          fi
+          if ! docker exec "$name" chmod 666 /run/buildkit/buildkitd.sock > /dev/null 2>&1; then
+            echo 'Synthetic setup failed: socket access failed.' >&2
+            exit 1
+          fi
+          if ! PYTHONDONTWRITEBYTECODE=1 python3 controls.py \
+            --binary "$root/synthetic-gateway" \
+            --address "unix://$root/socket/buildkitd.sock" --scratch "$root" 2>/dev/null; then
+            echo 'Synthetic accept, swap or reject control failed.' >&2
+            exit 1
+          fi
+          echo 'Synthetic accept, swap and reject controls passed.'
+      - name: Retry synthetic cleanup
+        if: ${{ always() }}
+        shell: bash
+        run: PYTHONDONTWRITEBYTECODE=1 python3 tools/nvidia-gateway-synthetic/cleanup.py
