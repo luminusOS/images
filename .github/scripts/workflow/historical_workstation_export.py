@@ -642,7 +642,7 @@ def _export(env, source, state, budget):
                     "--platform",
                     "linux/amd64",
                     "--no-cache",
-                    f"--output=type=oci,tar=false,name=workstation,dest={destination}",
+                    f"--output=type=oci,tar=false,name=workstation:workstation,dest={destination}",
                     "--provenance=false",
                     "--sbom=false",
                     "--build-context",

@@ -1808,6 +1808,32 @@ class OciLayoutTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             oci.manifest_digest(self.root, "core")
 
+    def test_missing_ref_annotation_has_distinct_error(self):
+        index = self.index()
+        del index["manifests"][0]["annotations"][REF]
+        self.write_index(index)
+        with self.assertRaisesRegex(ValueError, "^OCI ref annotation missing$"):
+            oci.manifest_digest(self.root, "core")
+
+    def test_mismatched_ref_reports_only_safe_public_tag(self):
+        for observed, displayed in (
+            ("latest", "latest"),
+            ("a" * 32, "a" * 32),
+            ("a" * 33, "<redacted>"),
+            ("private/secret:tag", "<redacted>"),
+            ("", "<redacted>"),
+            ("secret\n", "<redacted>"),
+        ):
+            with self.subTest(observed=observed):
+                index = self.index()
+                index["manifests"][0]["annotations"][REF] = observed
+                self.write_index(index)
+                with self.assertRaises(ValueError) as raised:
+                    oci.manifest_digest(self.root, "core")
+                self.assertEqual(
+                    str(raised.exception), f"OCI ref mismatch: {displayed}"
+                )
+
     def test_descriptor_sizes_digests_and_external_urls(self):
         for location in ("manifest", "config", "layer"):
             for field, value in (
