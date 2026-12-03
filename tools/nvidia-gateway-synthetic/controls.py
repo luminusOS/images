@@ -1,8 +1,8 @@
 import argparse
-from pathlib import Path
 import re
 import subprocess
 import tempfile
+from pathlib import Path
 
 import verify
 
@@ -14,14 +14,22 @@ def check(binary, address, scratch):
             archive = Path(work) / f"{mode}.oci"
             result = subprocess.run(
                 [binary, "-addr", address, "-output", str(archive), "-mode", mode],
-                text=True, capture_output=True, timeout=180,
+                text=True,
+                capture_output=True,
+                timeout=180,
+                check=False,
             )
             if mode == "reject":
-                if (result.returncode == 0 or not result.stderr.rstrip().endswith("nonce measurement mismatch")
-                        or archive.exists()):
+                if (
+                    result.returncode == 0
+                    or not result.stderr.rstrip().endswith("nonce measurement mismatch")
+                    or archive.exists()
+                ):
                     raise ValueError(f"reject control failed: {result.stderr}")
                 continue
-            hashes = re.findall(r"^measured sha256:([0-9a-f]{64})$", result.stderr, re.MULTILINE)
+            hashes = re.findall(
+                r"^measured sha256:([0-9a-f]{64})$", result.stderr, re.MULTILINE
+            )
             if result.returncode != 0 or len(hashes) != 1 or not archive.is_file():
                 raise ValueError(f"{mode} build failed: {result.stderr}")
             if mode == "accept":
@@ -32,7 +40,9 @@ def check(binary, address, scratch):
                 except verify.NonceMismatch:
                     pass
                 except ValueError as exc:
-                    raise ValueError(f"swap verification failed for another reason: {exc}") from exc
+                    raise ValueError(
+                        f"swap verification failed for another reason: {exc}"
+                    ) from exc
                 else:
                     raise ValueError("swap control unexpectedly verified")
 

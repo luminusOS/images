@@ -18,6 +18,7 @@ def check_blob(data, descriptor):
 
 def verify(path, expected):
     with tarfile.open(path, "r:*") as archive:
+
         def read(name):
             member = archive.getmember(name)
             if not member.isfile():
@@ -45,17 +46,25 @@ def verify(path, expected):
             if platform.get("os") != "linux" or platform.get("architecture") != "amd64":
                 raise ValueError("unexpected manifest platform")
         manifest = json.loads(blob(descriptor))
-        if manifest["schemaVersion"] != 2 or manifest.get("mediaType") != "application/vnd.oci.image.manifest.v1+json":
+        if (
+            manifest["schemaVersion"] != 2
+            or manifest.get("mediaType") != "application/vnd.oci.image.manifest.v1+json"
+        ):
             raise ValueError("invalid image manifest")
-        if manifest["config"].get("mediaType") != "application/vnd.oci.image.config.v1+json":
+        if (
+            manifest["config"].get("mediaType")
+            != "application/vnd.oci.image.config.v1+json"
+        ):
             raise ValueError("invalid config media type")
         config = json.loads(blob(manifest["config"]))
         if config.get("os") != "linux" or config.get("architecture") != "amd64":
             raise ValueError("unexpected image configuration platform")
         found = []
         for layer in manifest["layers"]:
-            if layer.get("mediaType") not in ("application/vnd.oci.image.layer.v1.tar",
-                                               "application/vnd.oci.image.layer.v1.tar+gzip"):
+            if layer.get("mediaType") not in (
+                "application/vnd.oci.image.layer.v1.tar",
+                "application/vnd.oci.image.layer.v1.tar+gzip",
+            ):
                 raise ValueError("unsupported layer media type")
             data = blob(layer)
             with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as content:

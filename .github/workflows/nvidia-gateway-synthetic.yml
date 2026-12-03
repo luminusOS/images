@@ -82,7 +82,7 @@ jobs:
             exit 1
           fi
           ready=0
-          for attempt in {1..60}; do
+          for (( attempt=1; attempt<=60; attempt++ )); do
             if docker exec "$name" buildctl --addr unix:///run/buildkit/buildkitd.sock debug workers > /dev/null 2>&1; then
               ready=1
               break
