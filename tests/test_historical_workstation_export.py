@@ -607,7 +607,9 @@ class ExportTests(ExecutorTests):
             if argv[:3] == ["docker", "buildx", "build"]:
                 output = next(x for x in argv if x.startswith("--output="))
                 self.assertNotIn("cacheonly", output)
-                self.assertIn("type=oci,tar=false,name=workstation,dest=", output)
+                self.assertIn(
+                    "type=oci,tar=false,name=workstation:workstation,dest=", output
+                )
                 dest = Path(output.split("dest=", 1)[1])
                 manifest, digest = sample(dest)
                 if unrelated:
@@ -632,6 +634,9 @@ class ExportTests(ExecutorTests):
                     digest = store_manifest(dest, manifest)
                 index = json.loads((dest / "index.json").read_text())
                 index["manifests"][0]["annotations"][REF] = "workstation"
+                index["manifests"][0]["annotations"]["io.containerd.image.name"] = (
+                    "docker.io/library/workstation:workstation"
+                )
                 (dest / "index.json").write_text(json.dumps(index))
                 if corrupt:
                     (dest / "blobs/sha256" / digest[7:]).write_bytes(b"bad")

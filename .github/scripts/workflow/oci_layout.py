@@ -226,7 +226,16 @@ def checked_image(root, ref, *, deadline=None):
     )
     descriptor = index["manifests"][0]
     manifest = blob(root, descriptor, {MANIFEST}, json_blob=True, deadline=deadline)
-    require(descriptor.get("annotations", {}).get(REF) == ref, "OCI ref mismatch")
+    annotations = descriptor.get("annotations", {})
+    require(REF in annotations, "OCI ref annotation missing")
+    observed = annotations[REF]
+    if observed != ref:
+        displayed = (
+            observed
+            if re.fullmatch(r"[A-Za-z0-9._-]{1,32}", observed)
+            else "<redacted>"
+        )
+        raise ValueError(f"OCI ref mismatch: {displayed}")
     fields(
         manifest,
         {"schemaVersion", "mediaType", "config", "layers"},
