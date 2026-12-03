@@ -20,7 +20,7 @@ def docker(*args):
             timeout=45,
             check=True,
         )
-    except (OSError, subprocess.SubprocessError) as exc:
+    except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
         raise CleanupError("Docker operation failed") from exc
     return result.stdout
 
@@ -29,41 +29,55 @@ def clean(root, name):
     if not root.exists():
         return
     if root.is_symlink() or not root.is_dir():
-        raise CleanupError("invalid workspace")
+        raise CleanupError("workspace_identity")
     try:
         owner = (root / "owner").read_text()
-    except OSError as exc:
-        raise CleanupError("missing workspace identity") from exc
+    except (OSError, UnicodeError) as exc:
+        raise CleanupError("workspace_identity") from exc
     if owner != name:
-        raise CleanupError("workspace identity mismatch")
+        raise CleanupError("workspace_identity")
     if (root / "active").exists():
         for kind, listing in (
             ("container", ("container", "ls", "-a", "--format", "{{.Names}}")),
             ("volume", ("volume", "ls", "-q")),
         ):
-            if name not in docker(*listing).splitlines():
+            try:
+                names = docker(*listing).splitlines()
+            except CleanupError as exc:
+                raise CleanupError(f"{kind}_list") from exc
+            if name not in names:
                 continue
-            label = docker(
-                kind,
-                "inspect",
-                "--format",
-                '{{index .Config.Labels "io.luminus.synthetic.owner"}}'
-                if kind == "container"
-                else '{{index .Labels "io.luminus.synthetic.owner"}}',
-                name,
-            ).strip()
+            try:
+                label = docker(
+                    kind,
+                    "inspect",
+                    "--format",
+                    '{{index .Config.Labels "io.luminus.synthetic.owner"}}'
+                    if kind == "container"
+                    else '{{index .Labels "io.luminus.synthetic.owner"}}',
+                    name,
+                ).strip()
+            except CleanupError as exc:
+                raise CleanupError(f"{kind}_inspect") from exc
             if label != name:
-                raise CleanupError("resource identity mismatch")
-            if kind == "container":
-                docker("container", "rm", "-f", name)
-            else:
-                docker("volume", "rm", name)
-            if name in docker(*listing).splitlines():
-                raise CleanupError("resource remains")
+                raise CleanupError(f"{kind}_label")
+            try:
+                if kind == "container":
+                    docker("container", "rm", "-f", name)
+                else:
+                    docker("volume", "rm", name)
+            except CleanupError as exc:
+                raise CleanupError(f"{kind}_remove") from exc
+            try:
+                names = docker(*listing).splitlines()
+            except CleanupError as exc:
+                raise CleanupError(f"{kind}_confirm") from exc
+            if name in names:
+                raise CleanupError(f"{kind}_confirm")
     try:
         shutil.rmtree(root)
     except OSError as exc:
-        raise CleanupError("workspace removal failed") from exc
+        raise CleanupError("workspace_remove") from exc
 
 
 def main():
@@ -75,18 +89,30 @@ def main():
         or not re.fullmatch(r"[0-9]+", attempt)
         or not runner_temp
     ):
-        raise CleanupError("invalid runner identity")
+        raise CleanupError("runner_identity")
     name = f"gateway-{run_id}-{attempt}"
     clean(Path(runner_temp) / f"gateway-synthetic-{run_id}-{attempt}", name)
+
+
+def report_error(exc):
+    codes = {
+        "runner_identity",
+        "workspace_identity",
+        "workspace_remove",
+        *(
+            f"{kind}_{stage}"
+            for kind in ("container", "volume")
+            for stage in ("list", "inspect", "label", "remove", "confirm")
+        ),
+    }
+    code = str(exc) if str(exc) in codes else "unknown"
+    print(f"Synthetic cleanup failed: {code}.", file=sys.stderr)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except CleanupError:
-        print(
-            "Synthetic cleanup failed; resource ownership or removal could not be confirmed.",
-            file=sys.stderr,
-        )
+    except CleanupError as exc:
+        report_error(exc)
         sys.exit(1)
     print("Synthetic cleanup completed or no workspace was created.")
