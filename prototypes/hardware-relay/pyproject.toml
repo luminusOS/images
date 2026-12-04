@@ -1,0 +1,8 @@
+[project]
+name = "hardware-relay-oidc-prototype"
+version = "0.0.0"
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = ["PyJWT==2.15.1", "cryptography==50.0.2"]
