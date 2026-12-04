@@ -12,7 +12,7 @@ The module pins Go 1.27.4 as its minimum in `go.mod` and [BuildKit v0.35.1](http
 go mod verify
 go test -race -cover ./...
 go vet ./...
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_verify test_controls
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_verify test_controls test_cleanup
 ```
 
 Unit tests use fakes and generated OCI fixtures. They do not demonstrate BuildKit runtime behavior.
@@ -20,6 +20,8 @@ Unit tests use fakes and generated OCI fixtures. They do not demonstrate BuildKi
 ## Automated hosted runtime controls
 
 `.github/workflows/nvidia-gateway-synthetic.yml` provides a manually dispatched, GitHub-hosted synthetic run. It verifies the Go archive checksum, runs the unit tests, starts a digest-pinned BuildKit daemon without network access, and executes the controls below. It does not publish the OCI archives or use secrets. The workflow fails if setup, a control, or resource cleanup verification fails. An EXIT trap and an `always()` step independently attempt cleanup of the run-labelled container and volume; forced termination can prevent both from running. The daemon image remains in the runner's shared image cache until the ephemeral runner is destroyed. A workflow definition alone is not evidence that the hosted run succeeded.
+
+Cleanup failures report only an allowlisted operation and error code. Object and parent metadata are unavailable: the removal callback does not expose verified descriptors for the failed object and its parent, and reopening a reported path could inspect a replacement or follow a symlink. An owner-read failure on retry can follow partial removal; it does not establish the original failure's cause.
 
 The CI-callable harness below requires an already provisioned, trusted, isolated BuildKit daemon and a Go toolchain. It does not provision infrastructure or dispatch a workflow. Set `BUILDKIT_ADDR` to that daemon and `SCRATCH` to a disposable directory:
 
