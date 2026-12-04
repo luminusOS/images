@@ -1,5 +1,8 @@
+import contextlib
+import io
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +12,148 @@ import cleanup
 
 
 class CleanupTest(unittest.TestCase):
+    def test_fixed_stage_diagnostics(self):
+        name = "gateway-123-2"
+        scenarios = (
+            ("container_list", [cleanup.CleanupError("secret /path")]),
+            ("container_inspect", [name, cleanup.CleanupError("secret /path")]),
+            ("container_label", [name, "foreign"]),
+            ("container_remove", [name, name, cleanup.CleanupError("secret /path")]),
+            (
+                "container_confirm",
+                [name, name, "", cleanup.CleanupError("secret /path")],
+            ),
+            ("container_confirm", [name, name, "", name]),
+            ("volume_list", ["", cleanup.CleanupError("secret /path")]),
+            ("volume_inspect", ["", name, cleanup.CleanupError("secret /path")]),
+            ("volume_label", ["", name, "foreign"]),
+            ("volume_remove", ["", name, name, cleanup.CleanupError("secret /path")]),
+            (
+                "volume_confirm",
+                ["", name, name, "", cleanup.CleanupError("secret /path")],
+            ),
+            ("volume_confirm", ["", name, name, "", name]),
+        )
+        for code, responses in scenarios:
+            with (
+                self.subTest(code=code, responses=responses),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                root = Path(directory) / "work"
+                root.mkdir()
+                (root / "owner").write_text(name)
+                (root / "active").touch()
+                with (
+                    mock.patch.object(
+                        cleanup, "docker", side_effect=responses
+                    ) as docker,
+                    self.assertRaises(cleanup.CleanupError) as error,
+                ):
+                    cleanup.clean(root, name)
+                self.assertEqual(str(error.exception), code)
+                self.assertTrue((root / "owner").exists())
+                if code.endswith("_label"):
+                    self.assertFalse(
+                        any(call.args[1:2] == ("rm",) for call in docker.call_args_list)
+                    )
+
+    def test_identity_diagnostics_and_no_foreign_removal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "work"
+            root.mkdir()
+            for owner in (None, "foreign", "\udcff"):
+                with (
+                    self.subTest(owner=owner),
+                    mock.patch.object(cleanup, "docker") as docker,
+                ):
+                    marker = root / "owner"
+                    if owner is not None:
+                        marker.write_bytes(
+                            owner.encode("utf-8", errors="surrogateescape")
+                        )
+                    with self.assertRaises(cleanup.CleanupError) as error:
+                        cleanup.clean(root, "gateway-123-2")
+                    self.assertEqual(str(error.exception), "workspace_identity")
+                    docker.assert_not_called()
+                    marker.unlink(missing_ok=True)
+
+    def test_workspace_removal_failure_has_fixed_code(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "work"
+            root.mkdir()
+            (root / "owner").write_text("gateway-123-2")
+            with (
+                mock.patch.object(
+                    cleanup.shutil,
+                    "rmtree",
+                    side_effect=PermissionError("private /path"),
+                ) as removal,
+                self.assertRaises(cleanup.CleanupError) as error,
+            ):
+                cleanup.clean(root, "gateway-123-2")
+            self.assertEqual(str(error.exception), "workspace_remove")
+            removal.assert_called_once_with(root)
+
+    def test_main_emits_only_fixed_code(self):
+        output = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"GITHUB_RUN_ID": "bad"}, clear=True),
+            contextlib.redirect_stderr(output),
+            self.assertRaises(cleanup.CleanupError) as error,
+        ):
+            cleanup.main()
+        self.assertEqual(str(error.exception), "runner_identity")
+        for code in (
+            "runner_identity",
+            "workspace_identity",
+            "workspace_remove",
+            *(
+                f"{kind}_{stage}"
+                for kind in ("container", "volume")
+                for stage in ("list", "inspect", "label", "remove", "confirm")
+            ),
+            "secret /path",
+        ):
+            with self.subTest(code=code):
+                output = io.StringIO()
+                with contextlib.redirect_stderr(output):
+                    cleanup.report_error(cleanup.CleanupError(code))
+                expected = "unknown" if code == "secret /path" else code
+                self.assertEqual(
+                    output.getvalue(), f"Synthetic cleanup failed: {expected}.\n"
+                )
+
+    def test_cli_hides_docker_stderr_and_exits_nonzero(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "gateway-synthetic-123-2"
+            root.mkdir()
+            (root / "owner").write_text("gateway-123-2")
+            (root / "active").touch()
+            stub = Path(directory) / "docker"
+            stub.write_text("#!/bin/sh\necho 'private /path exception' >&2\nexit 1\n")
+            stub.chmod(0o700)
+            env = dict(
+                os.environ,
+                PATH=directory,
+                RUNNER_TEMP=directory,
+                GITHUB_RUN_ID="123",
+                GITHUB_RUN_ATTEMPT="2",
+                PYTHONDONTWRITEBYTECODE="1",
+            )
+            result = subprocess.run(
+                [sys.executable, str(Path(cleanup.__file__))],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertEqual(
+                result.stderr, "Synthetic cleanup failed: container_list.\n"
+            )
+            self.assertTrue(root.exists())
+
     def test_workflow_trap_preserves_failure_and_cleanup_failure(self):
         workflow = (
             Path(__file__).resolve().parents[2]
