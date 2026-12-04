@@ -413,7 +413,10 @@ test("the replay guard shard is derived from the jti hash and retention outlives
   const claims = claimsAt({ jti: "shard-me" });
   await h.send({ claims });
   const hash = sha256Hex("shard-me");
-  assert.deepEqual(h.replay.names, [`jti-shard-${hash[0]}`]);
+  assert.deepEqual(h.replay.names, [
+    `jti-shard-${hash[0]}`,
+    `attempt-${claims.repository_id}-${claims.run_id}-${claims.run_attempt}`,
+  ]);
   const { state } = [...h.replay.guards.values()][0];
   const row = state.db.prepare("SELECT jti_sha256, retain_until FROM consumed_jti").get();
   assert.equal(row.jti_sha256, hash);

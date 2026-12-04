@@ -15,7 +15,7 @@ release, or replace the admission checks in `images`.
 ## Request contract
 
 `PUT /v1/candidates` (any other path or a query string is `404`, any other
-method is `405` with `Allow: PUT`).
+method is `405` with `Allow: PUT`). Multipart routes are described below.
 
 | Header | Requirement |
 | --- | --- |
@@ -66,6 +66,71 @@ both objects exist, the receipt hash and size equal the hash and size of the
 archive bytes that `images` reads itself, and the receipt identity equals the
 expected producer. The receipt is the commit marker. The manifest SHA-256 is
 not known to the relay and must still be supplied to `images` independently.
+
+## Multipart upload
+
+Archives larger than the zone's request body limit are sent in parts through
+R2 Multipart Upload. Every request below carries a fresh GitHub OIDC bearer
+token; each token is spent exactly once (`token_replayed` 409 on reuse), so
+`init`, each part and `complete` need their own token. The object keys are
+still derived only from the authenticated claims.
+
+| Route | Purpose |
+| --- | --- |
+| `POST /v1/candidates/multipart/init` | JSON body `{"archive_sha256","total_bytes","part_size"}` (exactly these members, at most 1 KiB). `total_bytes` must be a positive multiple of 10240 and at most `MAX_ARCHIVE_BYTES`. `part_size` is 5 MiB to `MAX_PART_BYTES`, at most 1000 parts. `201` returns `upload_id`, `part_size`, `part_count` and `max_part_bytes`. |
+| `PUT /v1/candidates/multipart/<upload_id>/parts/<part_number>` | Raw part body. `Content-Length` must equal `part_size` (the remainder for the last part, never above `MAX_PART_BYTES`) and `X-Part-Sha256` (lowercase hex) must match the body. `201` returns `part_sha256` and `byte_length`. |
+| `POST /v1/candidates/multipart/<upload_id>/complete` | No body. Assembles the parts, reads the object back and writes the receipt. `201` has the same body as the single `PUT`. |
+
+Any other method on these paths is `405` with the matching `Allow`. Extra codes:
+`invalid_multipart_init` 400, `invalid_part_number` 400, `part_exists` 409 (the
+part is uploading or uploaded), `parts_missing` 409, `upload_not_found` 404
+(unknown, expired, finished, or a token for another attempt or commit),
+`digest_mismatch` 400 (`X-Part-Sha256` on a part, `archive_sha256` on
+`complete`).
+
+Sequence and invariants:
+
+1. `init` checks that neither the archive nor the receipt exists, creates the R2
+   upload and then reserves the attempt in the Durable Object. If the
+   reservation is refused the R2 upload is aborted and the answer is `409
+   object_exists`.
+2. A part is reserved in the Durable Object (`uploading`) before any byte is
+   sent to R2, so two requests for one part number never race: the second is
+   `409 part_exists` without touching R2. After the streamed `uploadPart` and
+   the `X-Part-Sha256` check the part becomes `uploaded` with its ETag. A size,
+   digest or clean R2 failure releases the reservation so the part can be
+   retried; a part that was never confirmed is never passed to `complete`.
+3. `complete` requires every part `1..part_count` to be `uploaded` and to add up
+   to `total_bytes`, then moves the session to `completing` in one step. After
+   R2 `complete` it reads the object back as a stream (constant memory) and
+   compares the byte count and SHA-256 with the `init` values. On any
+   difference it deletes the archive, marks the attempt `aborted`, and returns
+   `400 digest_mismatch` without writing `receipt.json`. Otherwise it writes
+   the receipt with the same `onlyIf` and reconciliation table as the single
+   `PUT` and marks the session `committed`.
+4. R2 `complete` cannot be made conditional, so exclusivity comes from the
+   attempt lock below. A lock that cannot be confirmed released stays held.
+5. Sessions expire after 6 hours. The Durable Object alarm aborts expired
+   `active` sessions in R2 and marks them `aborted`; it never touches
+   `committed` rows or unexpired `jti` entries. When `complete` fails and the
+   archive is absent, the session remains `completing` with a persistent abort
+   retry until R2 confirms the upload was aborted. If abort fails, the alarm
+   retries after 60 seconds and keeps the attempt locked on further failures.
+
+### Attempt lock shared with the single `PUT`
+
+`JtiReplayGuard` also stores `attempt_locks` (primary key `repository_id,
+run_id, run_attempt`; one Durable Object per attempt, named from the
+authenticated claims) and `multipart_parts`. Both the single `PUT` and
+multipart `init` reserve the attempt atomically, and a reservation fails with
+`409 object_exists` when the row is `active`, `completing` or `committed`. A
+single `PUT` can therefore never run beside a multipart `complete`, and the
+reverse. A row returns to `aborted` (and the attempt can be reserved again) only
+when the relay knows nothing remains in R2: a digest or length rejection before
+a commit, a rollback whose `delete` succeeded, a missing archive after a failed
+`complete` followed by a confirmed multipart abort, or an expired session.
+Ambiguous storage failures, failed deletes and receipt
+conflicts leave the lock held for an operator.
 
 ## Authentication
 
@@ -149,10 +214,11 @@ so an unconfigured deployment refuses all uploads.
 | `ALLOWED_SUBJECT`, `ALLOWED_EVENT` | Exact `sub` and `event_name`. |
 | `ALLOWED_WORKFLOW_SHA` | Optional pin of the `workflow_sha` claim. |
 | `MAX_ARCHIVE_BYTES` | At most 536870912 (the contract maximum). |
+| `MAX_PART_BYTES` | Optional multipart part limit, 5 MiB to 95 MiB, default 50 MiB (`wrangler.jsonc` sets 52428800). |
 | `CLOCK_SKEW_SECONDS` | Optional, 0 to 60. |
 
 Bindings: `RELAY_BUCKET` (private R2 bucket) and `JTI_REPLAY_GUARD`
-(`JtiReplayGuard`, migration `v1` with `new_sqlite_classes`).
+(`JtiReplayGuard`, migration `v1` with `new_sqlite_classes`; the multipart tables are created in the same class, so there is no new migration).
 `workers_dev` and preview URLs are off. Attach a route or custom domain at
 deployment. Logs and traces are enabled; log lines are structured JSON and
 contain only identifiers and reason codes, never tokens.
@@ -179,7 +245,11 @@ wrong-`alg`, wrong-repository, wrong-branch and tampered tokens; weak,
 ambiguous and rotated keys; digest, length and size violations (including
 that an oversized `Content-Length` never reads the body); `405` and `404`;
 misconfiguration; R2 and guard failures with rollback; and the Durable Object
-alarm.
+alarm. Multipart tests use a fake R2 with `createMultipartUpload`,
+`resumeMultipartUpload`, `uploadPart`, `complete` and `abort`, and cover the
+three-part flow, mutual exclusion with the single `PUT` in both directions,
+concurrent `init` and parts, digest and size violations, a divergent read-back,
+receipt reconciliation, tokens for another attempt or commit, and alarm expiry.
 
 ## Limitations
 
@@ -206,6 +276,11 @@ alarm.
 - `x5c`, `x5t` and `x5t#S256` JWKS members are ignored, not validated.
 - The Worker does not validate tar content, `candidate.json`, the target or
   the manifest digest; `images` admission does that.
+- Multipart `complete` re-reads the whole archive from R2, so it needs Worker
+  time proportional to the archive size. R2 `complete` is not conditional: an
+  object written to the same key by something other than this Worker between
+  `init` and `complete` would be replaced. The Worker only writes through the
+  attempt lock, and `images` must still verify the archive against the receipt.
 - `JwksCache` and `meterBody` are tested with injected fetch, clock, digest
   and fixed-length stream factories, not with the Workers runtime classes
   (only the local workerd smoke above exercised those).
