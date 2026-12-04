@@ -13,6 +13,103 @@ import cleanup
 
 
 class CleanupTest(unittest.TestCase):
+    def test_removal_reports_closed_operation_without_path_or_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "private-workspace"
+            root.mkdir()
+            (root / "owner").write_text("gateway-123-2")
+
+            def fail(path, *, onerror):
+                try:
+                    raise PermissionError(
+                        errno.EACCES, "private message", "/secret/path"
+                    )
+                except OSError:
+                    onerror(os.unlink, "/secret/path", sys.exc_info())
+
+            with (
+                mock.patch.object(cleanup.shutil, "rmtree", side_effect=fail),
+                self.assertRaises(cleanup.CleanupError) as error,
+            ):
+                cleanup.clean(root, "gateway-123-2")
+            output = io.StringIO()
+            with contextlib.redirect_stderr(output):
+                cleanup.report_error(error.exception)
+            self.assertEqual(
+                output.getvalue(),
+                "Synthetic cleanup failed: workspace_remove "
+                "(errno=EACCES, operation=unlink, object=unavailable, parent=unavailable).\n",
+            )
+
+    def test_identity_distinguishes_marker_missing_from_mismatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "work"
+            root.mkdir()
+            for owner, operation in (
+                (None, "read_owner"),
+                ("foreign", "compare_owner"),
+            ):
+                if owner is not None:
+                    (root / "owner").write_text(owner)
+                with self.assertRaises(cleanup.CleanupError) as error:
+                    cleanup.clean(root, "gateway-123-2")
+                output = io.StringIO()
+                with contextlib.redirect_stderr(output):
+                    cleanup.report_error(error.exception)
+                self.assertEqual(
+                    output.getvalue(),
+                    f"Synthetic cleanup failed: workspace_identity (operation={operation}).\n",
+                )
+
+    def test_unrecognized_operation_and_raced_symlink_are_not_inspected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "work"
+            root.mkdir()
+            (root / "owner").write_text("gateway-123-2")
+            outside = Path(directory) / "outside"
+            outside.mkdir()
+            (outside / "secret").write_text("private content")
+            victim = root / "victim"
+            victim.symlink_to(outside, target_is_directory=True)
+
+            def fail(path, *, onerror):
+                try:
+                    raise OSError(errno.ELOOP, "private message", str(victim))
+                except OSError:
+                    onerror(lambda: None, str(victim), sys.exc_info())
+
+            with (
+                mock.patch.object(cleanup.shutil, "rmtree", side_effect=fail),
+                self.assertRaises(cleanup.CleanupError) as error,
+            ):
+                cleanup.clean(root, "gateway-123-2")
+            output = io.StringIO()
+            with (
+                mock.patch.object(cleanup.os, "stat", side_effect=OSError("private")),
+                mock.patch.object(cleanup.os, "open", side_effect=OSError("private")),
+                contextlib.redirect_stderr(output),
+            ):
+                cleanup.report_error(error.exception)
+            self.assertEqual(
+                output.getvalue(),
+                "Synthetic cleanup failed: workspace_remove (errno=ELOOP, "
+                "operation=unavailable, object=unavailable, parent=unavailable).\n",
+            )
+            self.assertEqual((outside / "secret").read_text(), "private content")
+
+    def test_cleanup_does_not_follow_nested_symlink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "work"
+            root.mkdir()
+            (root / "owner").write_text("gateway-123-2")
+            outside = Path(directory) / "outside"
+            outside.mkdir()
+            (outside / "secret").write_text("private content")
+            (root / "link").symlink_to(outside, target_is_directory=True)
+            cleanup.clean(root, "gateway-123-2")
+            self.assertFalse(root.exists())
+            self.assertEqual((outside / "secret").read_text(), "private content")
+
     def test_workspace_removal_errno_diagnostic_is_allowlisted(self):
         for number, expected in (
             (errno.EACCES, "EACCES"),
@@ -45,7 +142,8 @@ class CleanupTest(unittest.TestCase):
                     cleanup.report_error(error.exception)
                 self.assertEqual(
                     output.getvalue(),
-                    f"Synthetic cleanup failed: workspace_remove (errno={expected}).\n",
+                    f"Synthetic cleanup failed: workspace_remove (errno={expected}, "
+                    "operation=unavailable, object=unavailable, parent=unavailable).\n",
                 )
 
     @unittest.skipIf(os.geteuid() == 0, "requires an unprivileged user")
@@ -76,7 +174,8 @@ class CleanupTest(unittest.TestCase):
                 self.assertEqual(result.stdout, "")
                 self.assertEqual(
                     result.stderr,
-                    "Synthetic cleanup failed: workspace_remove (errno=EACCES).\n",
+                    "Synthetic cleanup failed: workspace_remove (errno=EACCES, "
+                    "operation=unlink, object=unavailable, parent=unavailable).\n",
                 )
             finally:
                 nested.chmod(0o700)
@@ -161,7 +260,7 @@ class CleanupTest(unittest.TestCase):
             ):
                 cleanup.clean(root, "gateway-123-2")
             self.assertEqual(str(error.exception), "workspace_remove")
-            removal.assert_called_once_with(root)
+            removal.assert_called_once_with(root, onerror=mock.ANY)
 
     def test_main_emits_only_fixed_code(self):
         output = io.StringIO()

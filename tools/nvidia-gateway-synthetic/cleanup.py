@@ -8,7 +8,9 @@ from pathlib import Path
 
 
 class CleanupError(Exception):
-    pass
+    def __init__(self, code="", operation=None):
+        super().__init__(code)
+        self.operation = operation
 
 
 def docker(*args):
@@ -30,13 +32,13 @@ def clean(root, name):
     if not root.exists():
         return
     if root.is_symlink() or not root.is_dir():
-        raise CleanupError("workspace_identity")
+        raise CleanupError("workspace_identity", "check_workspace")
     try:
         owner = (root / "owner").read_text()
     except (OSError, UnicodeError) as exc:
-        raise CleanupError("workspace_identity") from exc
+        raise CleanupError("workspace_identity", "read_owner") from exc
     if owner != name:
-        raise CleanupError("workspace_identity")
+        raise CleanupError("workspace_identity", "compare_owner")
     if (root / "active").exists():
         for kind, listing in (
             ("container", ("container", "ls", "-a", "--format", "{{.Names}}")),
@@ -75,10 +77,33 @@ def clean(root, name):
                 raise CleanupError(f"{kind}_confirm") from exc
             if name in names:
                 raise CleanupError(f"{kind}_confirm")
+    operation = None
+
+    def removal_error(function, _path, error):
+        nonlocal operation
+        if operation is None:
+            operation = next(
+                (
+                    name
+                    for candidate, name in (
+                        (os.open, "open"),
+                        (os.scandir, "scandir"),
+                        (os.stat, "stat"),
+                        (os.lstat, "lstat"),
+                        (os.unlink, "unlink"),
+                        (os.rmdir, "rmdir"),
+                        (os.close, "close"),
+                    )
+                    if function is candidate
+                ),
+                "unavailable",
+            )
+        raise error[1]
+
     try:
-        shutil.rmtree(root)
+        shutil.rmtree(root, onerror=removal_error)
     except OSError as exc:
-        raise CleanupError("workspace_remove") from exc
+        raise CleanupError("workspace_remove", operation or "unavailable") from exc
 
 
 def main():
@@ -107,7 +132,7 @@ def report_error(exc):
         ),
     }
     code = str(exc) if str(exc) in codes else "unknown"
-    detail = ""
+    details = []
     if code == "workspace_remove" and isinstance(exc.__cause__, OSError):
         number = exc.__cause__.errno
         known = {
@@ -123,7 +148,28 @@ def report_error(exc):
             errno.ESTALE: "ESTALE",
         }
         reason = known.get(number, "other") if type(number) is int else "other"
-        detail = f" (errno={reason})"
+        details.append(f"errno={reason}")
+    operations = {
+        "check_workspace",
+        "read_owner",
+        "compare_owner",
+        "open",
+        "scandir",
+        "stat",
+        "lstat",
+        "unlink",
+        "rmdir",
+        "close",
+        "unavailable",
+    }
+    if (
+        code in {"workspace_remove", "workspace_identity"}
+        and exc.operation in operations
+    ):
+        details.append(f"operation={exc.operation}")
+    if code == "workspace_remove" and isinstance(exc.__cause__, OSError):
+        details.extend(("object=unavailable", "parent=unavailable"))
+    detail = f" ({', '.join(details)})" if details else ""
     print(f"Synthetic cleanup failed: {code}{detail}.", file=sys.stderr)
 
 
