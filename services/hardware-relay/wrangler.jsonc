@@ -1,0 +1,30 @@
+{
+  "name": "luminusos-hardware-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-04",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true }
+  },
+  "r2_buckets": [
+    {
+      "binding": "RELAY_BUCKET",
+      "bucket_name": "replace-with-private-bucket-name"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "JTI_REPLAY_GUARD", "class_name": "JtiReplayGuard" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["JtiReplayGuard"] }],
+  "vars": {
+    "OIDC_AUDIENCE": "REPLACE_WITH_RELAY_AUDIENCE",
+    "ALLOWED_REPOSITORY": "REPLACE_WITH_OWNER_AND_REPOSITORY",
+    "ALLOWED_REPOSITORY_ID": "REPLACE_WITH_NUMERIC_REPOSITORY_ID",
+    "ALLOWED_WORKFLOW": "REPLACE_WITH_WORKFLOW_PATH",
+    "ALLOWED_SUBJECT": "REPLACE_WITH_OIDC_SUBJECT",
+    "ALLOWED_EVENT": "workflow_dispatch",
+    "MAX_ARCHIVE_BYTES": "536870912"
+  }
+}

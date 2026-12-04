@@ -1,0 +1,13 @@
+{
+  "name": "luminusos-hardware-relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Private insert-only candidate relay Worker for hardware-support to images handoff.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --disable-warning=ExperimentalWarning --import ./test/register-stubs.mjs --test 'test/*.test.mjs'"
+  }
+}
