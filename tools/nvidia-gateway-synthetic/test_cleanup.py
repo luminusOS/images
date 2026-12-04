@@ -1,4 +1,5 @@
 import contextlib
+import errno
 import io
 import os
 import subprocess
@@ -12,6 +13,74 @@ import cleanup
 
 
 class CleanupTest(unittest.TestCase):
+    def test_workspace_removal_errno_diagnostic_is_allowlisted(self):
+        for number, expected in (
+            (errno.EACCES, "EACCES"),
+            (errno.EPERM, "EPERM"),
+            (errno.ENOTEMPTY, "ENOTEMPTY"),
+            (errno.EBUSY, "EBUSY"),
+            (errno.EROFS, "EROFS"),
+            (errno.ENOENT, "ENOENT"),
+            (123456, "other"),
+            (None, "other"),
+        ):
+            with (
+                self.subTest(number=number),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                root = Path(directory) / "work"
+                root.mkdir()
+                (root / "owner").write_text("gateway-123-2")
+                with (
+                    mock.patch.object(
+                        cleanup.shutil,
+                        "rmtree",
+                        side_effect=OSError(number, "secret", "/private/path"),
+                    ),
+                    self.assertRaises(cleanup.CleanupError) as error,
+                ):
+                    cleanup.clean(root, "gateway-123-2")
+                output = io.StringIO()
+                with contextlib.redirect_stderr(output):
+                    cleanup.report_error(error.exception)
+                self.assertEqual(
+                    output.getvalue(),
+                    f"Synthetic cleanup failed: workspace_remove (errno={expected}).\n",
+                )
+
+    @unittest.skipIf(os.geteuid() == 0, "requires an unprivileged user")
+    def test_real_readonly_directory_reports_permission_denied(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "gateway-synthetic-123-2"
+            root.mkdir()
+            (root / "owner").write_text("gateway-123-2")
+            nested = root / "private"
+            nested.mkdir()
+            (nested / "secret").write_text("do not log")
+            nested.chmod(0o555)
+            try:
+                result = subprocess.run(
+                    [sys.executable, str(Path(cleanup.__file__))],
+                    env=dict(
+                        os.environ,
+                        RUNNER_TEMP=directory,
+                        GITHUB_RUN_ID="123",
+                        GITHUB_RUN_ATTEMPT="2",
+                        PYTHONDONTWRITEBYTECODE="1",
+                    ),
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(
+                    result.stderr,
+                    "Synthetic cleanup failed: workspace_remove (errno=EACCES).\n",
+                )
+            finally:
+                nested.chmod(0o700)
+
     def test_fixed_stage_diagnostics(self):
         name = "gateway-123-2"
         scenarios = (

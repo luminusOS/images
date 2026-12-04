@@ -1,3 +1,4 @@
+import errno
 import os
 import re
 import shutil
@@ -106,7 +107,24 @@ def report_error(exc):
         ),
     }
     code = str(exc) if str(exc) in codes else "unknown"
-    print(f"Synthetic cleanup failed: {code}.", file=sys.stderr)
+    detail = ""
+    if code == "workspace_remove" and isinstance(exc.__cause__, OSError):
+        number = exc.__cause__.errno
+        known = {
+            errno.EACCES: "EACCES",
+            errno.EPERM: "EPERM",
+            errno.ENOTEMPTY: "ENOTEMPTY",
+            errno.EBUSY: "EBUSY",
+            errno.EROFS: "EROFS",
+            errno.ENOENT: "ENOENT",
+            errno.EIO: "EIO",
+            errno.ELOOP: "ELOOP",
+            errno.ENOSPC: "ENOSPC",
+            errno.ESTALE: "ESTALE",
+        }
+        reason = known.get(number, "other") if type(number) is int else "other"
+        detail = f" (errno={reason})"
+    print(f"Synthetic cleanup failed: {code}{detail}.", file=sys.stderr)
 
 
 if __name__ == "__main__":
