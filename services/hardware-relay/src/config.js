@@ -5,6 +5,9 @@ export const JWKS_URL = `${ISSUER}/.well-known/jwks`;
 export const REQUIRED_REF = "refs/heads/main";
 export const TAR_RECORD_BYTES = 10240;
 export const CONTRACT_MAX_ARCHIVE_BYTES = 512 << 20;
+export const MIN_PART_BYTES = 5 * 1024 * 1024;
+export const CONTRACT_MAX_PART_BYTES = 95 * 1024 * 1024;
+export const MULTIPART_SESSION_TTL_SECONDS = 6 * 60 * 60;
 export const MAX_GITHUB_ID = 2n ** 63n - 1n;
 
 const NAME = "[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}";
@@ -70,6 +73,11 @@ export function parseConfig(env) {
     minimum: TAR_RECORD_BYTES,
     maximum: CONTRACT_MAX_ARCHIVE_BYTES,
   });
+  const maxPartBytes = integer(env, "MAX_PART_BYTES", {
+    fallback: 50 * 1024 * 1024,
+    minimum: MIN_PART_BYTES,
+    maximum: CONTRACT_MAX_PART_BYTES,
+  });
   const clockSkewSeconds = integer(env, "CLOCK_SKEW_SECONDS", {
     fallback: 30,
     minimum: 0,
@@ -91,6 +99,7 @@ export function parseConfig(env) {
     event,
     workflowSha,
     maxArchiveBytes,
+    maxPartBytes,
     clockSkewSeconds,
   });
 }

@@ -98,11 +98,102 @@ export function createFakeBucket() {
   const objects = new Map();
   const calls = [];
   const failures = [];
+  const opFailures = [];
+  const uploads = new Map();
+  const aborted = [];
+  const holds = [];
+  let uploadCounter = 0;
+  let corruptNextComplete = false;
+
+  function failOnce(op, key = "") {
+    const index = opFailures.findIndex((entry) => entry.op === op && key.endsWith(entry.matcher));
+    if (index < 0) return;
+    const [{ error }] = opFailures.splice(index, 1);
+    throw error;
+  }
+
+  function multipartHandle(key, uploadId) {
+    return {
+      key,
+      uploadId,
+      async uploadPart(partNumber, value) {
+        calls.push({ op: "uploadPart", key, uploadId, partNumber });
+        const upload = uploads.get(uploadId);
+        if (!upload || upload.key !== key) throw new Error("uploadPart: upload does not exist");
+        const hold = holds.shift();
+        if (hold) {
+          hold.started();
+          await hold.gate;
+        }
+        if (value instanceof ReadableStream) {
+          try {
+            failOnce("uploadPart", key);
+          } catch (error) {
+            await value.cancel(error).catch(() => {});
+            throw error;
+          }
+        }
+        const bytes = await readAll(value);
+        const etag = `${etagOf(bytes)}-${uploadId}-${partNumber}-${upload.parts.size}`;
+        upload.parts.set(partNumber, { bytes, etag });
+        return { partNumber, etag };
+      },
+      async complete(parts) {
+        calls.push({ op: "complete", key, uploadId, parts });
+        const upload = uploads.get(uploadId);
+        if (!upload || upload.key !== key) throw new Error("complete: upload does not exist");
+        failOnce("complete", key);
+        const chunks = parts.map(({ partNumber, etag }) => {
+          const part = upload.parts.get(partNumber);
+          if (!part || part.etag !== etag) throw new Error("complete: part etag mismatch");
+          return part.bytes;
+        });
+        const bytes = Buffer.concat(chunks);
+        if (corruptNextComplete) {
+          corruptNextComplete = false;
+          bytes[0] ^= 0xff;
+        }
+        objects.set(key, {
+          key,
+          bytes,
+          etag: `${etagOf(bytes)}-${parts.length}`,
+          size: bytes.length,
+          customMetadata: upload.options.customMetadata,
+          httpMetadata: upload.options.httpMetadata,
+        });
+        uploads.delete(uploadId);
+        return objects.get(key);
+      },
+      async abort() {
+        calls.push({ op: "abort", key, uploadId });
+        failOnce("abort", key);
+        uploads.delete(uploadId);
+        aborted.push(uploadId);
+      },
+    };
+  }
+
   return {
     objects,
     calls,
+    uploads,
+    aborted,
     failNextPut(matcher, error = new Error("injected R2 failure")) {
       failures.push({ matcher, error });
+    },
+    failNext(op, matcher = "", error = new Error("injected R2 failure")) {
+      opFailures.push({ op, matcher, error });
+    },
+    corruptNextComplete() {
+      corruptNextComplete = true;
+    },
+    holdNextUploadPart() {
+      let release;
+      let started;
+      const startedPromise = new Promise((resolve) => (started = resolve));
+      const gate = new Promise((resolve) => (release = resolve));
+      holds.push({ gate, started });
+      return { release, started: startedPromise };
     },
     async put(key, value, options = {}) {
       calls.push({ op: "put", key, options });
@@ -130,14 +221,31 @@ export function createFakeBucket() {
     },
     async delete(key) {
       calls.push({ op: "delete", key });
+      failOnce("delete", key);
       objects.delete(key);
     },
     async head(key) {
+      calls.push({ op: "head", key });
+      failOnce("head", key);
       return objects.get(key) ?? null;
     },
     async get(key) {
+      calls.push({ op: "get", key });
+      failOnce("get", key);
       const object = objects.get(key);
-      return object ? { ...object, text: async () => object.bytes.toString() } : null;
+      return object
+        ? { ...object, body: new Response(object.bytes).body, text: async () => object.bytes.toString() }
+        : null;
+    },
+    async createMultipartUpload(key, options = {}) {
+      calls.push({ op: "createMultipartUpload", key, options });
+      failOnce("createMultipartUpload", key);
+      const uploadId = `upload-${++uploadCounter}`;
+      uploads.set(uploadId, { key, options, parts: new Map() });
+      return multipartHandle(key, uploadId);
+    },
+    resumeMultipartUpload(key, uploadId) {
+      return multipartHandle(key, uploadId);
     },
   };
 }
@@ -178,13 +286,26 @@ export function createFakeDurableObjectState(db = new DatabaseSync(":memory:")) 
   };
 }
 
-export function createFakeReplayNamespace({ nowSeconds = () => NOW_S, failWith = null } = {}) {
+const GUARD_METHODS = [
+  "consume",
+  "beginSingleAttempt",
+  "finishSingleAttempt",
+  "initMultipartSession",
+  "beginMultipartPart",
+  "commitMultipartPart",
+  "releaseMultipartPart",
+  "beginMultipartComplete",
+  "scheduleMultipartAbort",
+  "finishMultipartSession",
+];
+
+export function createFakeReplayNamespace({ nowSeconds = () => NOW_S, failWith = null, bucket = null } = {}) {
   const guards = new Map();
   const names = [];
   const getGuard = (name) => {
     if (!guards.has(name)) {
       const state = createFakeDurableObjectState();
-      const guard = new JtiReplayGuard(state, {});
+      const guard = new JtiReplayGuard(state, { RELAY_BUCKET: bucket });
       guard.currentTimeSeconds = nowSeconds;
       guards.set(name, { guard, state });
     }
@@ -193,15 +314,19 @@ export function createFakeReplayNamespace({ nowSeconds = () => NOW_S, failWith =
   return {
     guards,
     names,
+    getGuard,
     getByName(name) {
       names.push(name);
-      return {
-        async consume(...args) {
-          await Promise.resolve();
-          if (failWith) throw failWith;
-          return getGuard(name).guard.consume(...args);
-        },
-      };
+      return Object.fromEntries(
+        GUARD_METHODS.map((method) => [
+          method,
+          async (...args) => {
+            await Promise.resolve();
+            if (failWith) throw failWith;
+            return getGuard(name).guard[method](...args);
+          },
+        ]),
+      );
     },
     consumedCount() {
       let total = 0;
@@ -218,6 +343,7 @@ export function createHarness({ env = {}, deps = {}, issuer = createIssuer(), jw
   const clock = deps.now ?? (() => NOW_MS);
   const replay = createFakeReplayNamespace({
     nowSeconds: () => Math.floor(clock() / 1000),
+    bucket,
   });
   const logs = [];
   const jwksFetches = [];
