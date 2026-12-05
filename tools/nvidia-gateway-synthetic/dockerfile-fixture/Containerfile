@@ -1,0 +1,8 @@
+FROM scratch
+ARG INPUT=original
+COPY ${INPUT} /nonce
+ENV PATH=/fixture/bin M20_FIXTURE=public
+ENTRYPOINT ["/fixture-entrypoint", "--synthetic"]
+LABEL org.luminusos.fixture="gateway-dockerfile"
+WORKDIR /fixture-work
+USER 12345:12345

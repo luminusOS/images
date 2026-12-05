@@ -111,12 +111,28 @@ func main() {
 	address := flag.String("addr", "", "BuildKit address")
 	output := flag.String("output", "", "new OCI archive path")
 	mode := flag.String("mode", "accept", "accept, swap, or reject")
+	scenario := flag.String("scenario", "scratch", "scratch or dockerfile")
+	fixture := flag.String("fixture", "", "Dockerfile fixture directory")
 	flag.Parse()
 	if *address == "" || *output == "" || flag.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "addr and output are required")
 		os.Exit(2)
 	}
-	if err := run(context.Background(), *address, *output, *mode); err != nil {
+	var err error
+	switch *scenario {
+	case "scratch":
+		err = run(context.Background(), *address, *output, *mode)
+	case "dockerfile":
+		if *fixture == "" {
+			fmt.Fprintln(os.Stderr, "fixture is required")
+			os.Exit(2)
+		}
+		err = runDockerfile(context.Background(), *address, *output, *fixture, *mode)
+	default:
+		fmt.Fprintln(os.Stderr, "invalid scenario")
+		os.Exit(2)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

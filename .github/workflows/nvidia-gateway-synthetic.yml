@@ -53,7 +53,7 @@ jobs:
           go mod verify
           go test -race -cover ./...
           go vet ./...
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_verify test_controls test_cleanup
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_verify test_controls test_cleanup test_dockerfile_verify test_dockerfile_controls
           go build -o "$root/synthetic-gateway" .
 
           if ! docker info > /dev/null 2>&1 ||
@@ -105,6 +105,14 @@ jobs:
             exit 1
           fi
           echo 'Synthetic accept, swap and reject controls passed.'
+          if ! PYTHONDONTWRITEBYTECODE=1 python3 controls.py \
+            --binary "$root/synthetic-gateway" --scenario dockerfile \
+            --fixture "$PWD/dockerfile-fixture" \
+            --address "unix://$root/socket/buildkitd.sock" --scratch "$root" 2>/dev/null; then
+            echo 'Synthetic Dockerfile controls failed.' >&2
+            exit 1
+          fi
+          echo 'Synthetic Dockerfile accept, swap and reject controls passed.'
       - name: Retry synthetic cleanup
         if: ${{ always() }}
         shell: bash
