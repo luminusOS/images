@@ -4,16 +4,30 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import dockerfile_verify
 import verify
 
 
-def check(binary, address, scratch):
+def check(binary, address, scratch, *, scenario="scratch", fixture=None):
+    if scenario not in ("scratch", "dockerfile"):
+        raise ValueError("invalid scenario")
+    verifier = (
+        dockerfile_verify.verify_image if scenario == "dockerfile" else verify.verify
+    )
     with tempfile.TemporaryDirectory(dir=scratch, prefix="synthetic-controls-") as work:
         for mode in ("accept", "swap", "reject"):
             print(f"synthetic {mode} control started", flush=True)
             archive = Path(work) / f"{mode}.oci"
+            command = [binary, "-addr", address, "-output", str(archive), "-mode", mode]
+            if scenario == "dockerfile":
+                command += [
+                    "-scenario",
+                    scenario,
+                    "-fixture",
+                    str(fixture or "dockerfile-fixture"),
+                ]
             result = subprocess.run(
-                [binary, "-addr", address, "-output", str(archive), "-mode", mode],
+                command,
                 text=True,
                 capture_output=True,
                 timeout=180,
@@ -33,10 +47,10 @@ def check(binary, address, scratch):
             if result.returncode != 0 or len(hashes) != 1 or not archive.is_file():
                 raise ValueError(f"{mode} build failed: {result.stderr}")
             if mode == "accept":
-                verify.verify(archive, hashes[0])
+                verifier(archive, hashes[0])
             else:
                 try:
-                    verify.verify(archive, hashes[0])
+                    verifier(archive, hashes[0])
                 except verify.NonceMismatch:
                     pass
                 except ValueError as exc:
@@ -52,6 +66,16 @@ if __name__ == "__main__":
     parser.add_argument("--binary", required=True)
     parser.add_argument("--address", required=True)
     parser.add_argument("--scratch", required=True)
+    parser.add_argument(
+        "--scenario", choices=("scratch", "dockerfile"), default="scratch"
+    )
+    parser.add_argument("--fixture")
     args = parser.parse_args()
-    check(args.binary, args.address, args.scratch)
+    check(
+        args.binary,
+        args.address,
+        args.scratch,
+        scenario=args.scenario,
+        fixture=args.fixture,
+    )
     print("synthetic accept, swap and reject controls passed")

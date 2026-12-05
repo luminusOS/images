@@ -36,3 +36,19 @@ rm "$SCRATCH/synthetic-gateway"
 The harness creates and removes its own temporary directory. It requires a successful `accept` archive verified against the measured nonce; a successful `swap` archive with exactly one nonce rejected specifically for nonce mismatch; and a failed `reject` build with the expected error and no archive. A connection failure, zero or multiple nonces, other verifier error, missing archive or wrong exit status fails the harness. The mismatched swap archive is never promoted and is removed with the temporary directory.
 
 The verifier checks descriptor media types, sizes and SHA-256 digests, the image config `os` and `architecture`, any manifest descriptor platform, and the synthetic layer nonce. OCI makes descriptor platform optional; when present it must match `linux/amd64`. This verifier is deliberately restricted to the synthetic scratch image and is not a general OCI compliance or hostile-archive validator. A successful hosted run would prove only the tested synthetic scenario on that daemon; it would not qualify the production NVIDIA build or establish source trust.
+
+The hosted workflow also runs `--scenario dockerfile` against the public
+`dockerfile-fixture/Containerfile`. It uses the daemon's built-in
+`dockerfile.v0` frontend and a scratch base, without a syntax directive or
+network-dependent build inputs. The callback reads `/nonce` from the frontend
+result and returns that same result without replacing its metadata. The
+verifier checks the fixture's Env, Entrypoint, Labels, WorkingDir and User,
+plus each layer digest and uncompressed diff ID. Swap and reject are negative
+controls, not production behavior.
+
+The [v0.35.1 daemon source](https://github.com/moby/buildkit/blob/v0.35.1/cmd/buildkitd/main.go)
+registers `dockerfile.v0` by default; the pinned image's effective frontend
+availability is not established until the hosted control runs. No local
+rootless runtime result or hosted result is implied. This fixture does not
+measure a Workstation kernel, verify an RPM, create an attestation, or
+authorize publication.

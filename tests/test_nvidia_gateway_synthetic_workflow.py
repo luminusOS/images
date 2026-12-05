@@ -11,6 +11,23 @@ WORKFLOW = (
 
 
 class NvidiaGatewaySyntheticWorkflowTests(unittest.TestCase):
+    def test_dockerfile_controls_run_with_networkless_daemon(self):
+        workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
+        step = next(
+            step
+            for step in workflow["jobs"]["synthetic"]["steps"]
+            if step.get("name") == "Run synthetic controls"
+        )
+        script = step["run"]
+        self.assertIn("--privileged --network none", script)
+        self.assertIn("--scenario dockerfile", script)
+        self.assertIn("test_dockerfile_verify test_dockerfile_controls", script)
+        fixture = (
+            WORKFLOW.parents[2]
+            / "tools/nvidia-gateway-synthetic/dockerfile-fixture/Containerfile"
+        )
+        self.assertNotIn("# syntax=", fixture.read_text().lower())
+
     def test_go_flags_apply_from_job_start_through_download_and_tests(self):
         workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
         job = workflow["jobs"]["synthetic"]
