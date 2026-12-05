@@ -8,10 +8,11 @@ import subprocess
 import sys
 import threading
 import time
+import unittest
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import pytest
 import test_nvidia_testing_pipeline as pipeline_tests
 
 sys.path.insert(
@@ -21,17 +22,7 @@ sys.path.insert(
 import nvidia_relay_consume as consumer
 
 
-@pytest.mark.parametrize("value", ["0", "01", "-1", "../1", "١", str(2**63)])
-def test_identifier_rejects_noncanonical_values(value):
-    with pytest.raises(ValueError):
-        consumer.identifier(value)
-
-
-def test_identifier_accepts_canonical_value():
-    assert consumer.identifier("123") == 123
-
-
-@pytest.fixture
+@contextmanager
 def relay():
     pipeline_tests.PipelineTests.setUpClass()
     fixture = pipeline_tests.PipelineTests("runTest")
@@ -183,13 +174,15 @@ def relay():
     command = [sys.executable, str(Path(consumer.__file__))]
     for name, value in args.items():
         command.extend(["--" + name, str(value)])
-    yield state, args, command, env, root
-    state.get("release", threading.Event()).set()
-    server.shutdown()
-    server.server_close()
-    thread.join()
-    fixture.doCleanups()
-    pipeline_tests.PipelineTests.tearDownClass()
+    try:
+        yield state, args, command, env, root
+    finally:
+        state.get("release", threading.Event()).set()
+        server.shutdown()
+        server.server_close()
+        thread.join()
+        fixture.doCleanups()
+        pipeline_tests.PipelineTests.tearDownClass()
 
 
 def assert_clean(root):
@@ -208,7 +201,7 @@ def worker_python_shim(root):
     return shim
 
 
-def test_happy_path_real_pipeline_and_signed_http(relay):
+def _case_happy_path_real_pipeline_and_signed_http(relay):
     state, _args, command, env, root = relay
     result = subprocess.run(
         command, env=env, capture_output=True, text=True, timeout=30, check=False
@@ -224,21 +217,7 @@ def test_happy_path_real_pipeline_and_signed_http(relay):
     assert len(state["paths"]) == 2
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("archive_key", "wrong"),
-        ("repository_id", "8"),
-        ("workflow_ref", "wrong"),
-        ("sha", "a" * 40),
-        ("run_id", "13"),
-        ("run_attempt", "2"),
-        ("archive_sha256", "a" * 64),
-        ("archive_size", 1),
-        ("archive_size", 99999999),
-    ],
-)
-def test_rejects_invalid_receipt_or_archive(relay, field, value):
+def _case_rejects_invalid_receipt_or_archive(relay, field, value):
     state, _args, command, env, root = relay
     state["receipt"][field] = value
     result = subprocess.run(
@@ -249,8 +228,7 @@ def test_rejects_invalid_receipt_or_archive(relay, field, value):
     assert_clean(root)
 
 
-@pytest.mark.parametrize("missing", ["receipt", "archive"])
-def test_missing_objects(relay, missing):
+def _case_missing_objects(relay, missing):
     state, _args, command, env, root = relay
     state[missing] = None
     result = subprocess.run(
@@ -260,7 +238,7 @@ def test_missing_objects(relay, missing):
     assert_clean(root)
 
 
-def test_wrong_manifest_fails_before_publication(relay):
+def _case_wrong_manifest_fails_before_publication(relay):
     _state, _args, command, env, root = relay
     command[command.index("--expected-manifest-sha256") + 1] = "a" * 64
     result = subprocess.run(
@@ -270,27 +248,7 @@ def test_wrong_manifest_fails_before_publication(relay):
     assert_clean(root)
 
 
-def test_credentials_and_insecure_endpoint_rejected():
-    with pytest.raises(ValueError):
-        consumer.R2({})
-    with pytest.raises(ValueError):
-        consumer.R2(
-            {
-                "NVIDIA_RELAY_R2_ENDPOINT": "http://example.com",
-                "NVIDIA_RELAY_R2_BUCKET": "test-bucket",
-                "AWS_ACCESS_KEY_ID": "test",
-                "AWS_SECRET_ACCESS_KEY": "test",
-            }
-        )
-
-
-@pytest.mark.parametrize("raw", [b'{"a":1,"a":2}', b'{"a":NaN}', b"[]"])
-def test_strict_json_rejects_ambiguous_documents(raw):
-    with pytest.raises(ValueError):
-        consumer.strict_json(raw)
-
-
-def test_independent_archive_hash_is_enforced(relay):
+def _case_independent_archive_hash_is_enforced(relay):
     _state, _args, command, env, root = relay
     command.extend(["--expected-archive-sha256", "a" * 64])
     result = subprocess.run(
@@ -300,7 +258,7 @@ def test_independent_archive_hash_is_enforced(relay):
     assert_clean(root)
 
 
-def test_existing_output_is_never_replaced(relay):
+def _case_existing_output_is_never_replaced(relay):
     _state, _args, command, env, root = relay
     output = root / "bundle"
     output.mkdir()
@@ -313,7 +271,7 @@ def test_existing_output_is_never_replaced(relay):
     assert not list(root.glob(".nvidia-*"))
 
 
-def test_sigterm_cleans_interrupted_download(relay):
+def _case_sigterm_cleans_interrupted_download(relay):
     state, _args, command, env, root = relay
     state.update(stall=True, started=threading.Event(), release=threading.Event())
     process = subprocess.Popen(
@@ -332,8 +290,7 @@ def test_sigterm_cleans_interrupted_download(relay):
             process.wait()
 
 
-@pytest.mark.parametrize("variant", ["order", "indent", "no-newline"])
-def test_rejects_noncanonical_receipt(relay, variant):
+def _case_rejects_noncanonical_receipt(relay, variant):
     state, _args, command, env, root = relay
     receipt = state["receipt"]
     if variant == "order":
@@ -350,7 +307,7 @@ def test_rejects_noncanonical_receipt(relay, variant):
     assert_clean(root)
 
 
-def test_slow_trickle_exceeds_total_deadline(relay):
+def _case_slow_trickle_exceeds_total_deadline(relay):
     state, _args, command, env, root = relay
     state["receipt_raw"] = (
         json.dumps(state["receipt"], sort_keys=True, separators=(",", ":")) + "\n"
@@ -367,7 +324,7 @@ def test_slow_trickle_exceeds_total_deadline(relay):
     assert_clean(root)
 
 
-def test_slow_receipt_exceeds_total_deadline(relay):
+def _case_slow_receipt_exceeds_total_deadline(relay):
     state, _args, command, env, root = relay
     state["trickle"] = "receipt.json"
     command.extend(["--download-timeout", "0.3"])
@@ -381,7 +338,7 @@ def test_slow_receipt_exceeds_total_deadline(relay):
     assert_clean(root)
 
 
-def test_slow_headers_exceed_total_deadline(relay):
+def _case_slow_headers_exceed_total_deadline(relay):
     state, _args, command, env, root = relay
     state["slow_headers"] = True
     command.extend(["--download-timeout", "0.3"])
@@ -395,7 +352,7 @@ def test_slow_headers_exceed_total_deadline(relay):
     assert_clean(root)
 
 
-def test_signing_tool_does_not_inherit_r2_credentials(relay):
+def _case_signing_tool_does_not_inherit_r2_credentials(relay):
     _state, args, command, env, root = relay
     sign = Path(args["sign-file"])
     script = sign.read_text()
@@ -450,7 +407,7 @@ def test_signing_tool_does_not_inherit_r2_credentials(relay):
     }
 
 
-def test_sigterm_during_pipeline_publication_restores_handler(relay):
+def _case_sigterm_during_pipeline_publication_restores_handler(relay):
     state, _args, command, env, root = relay
     state["receipt_raw"] = (
         json.dumps(state["receipt"], sort_keys=True, separators=(",", ":")) + "\n"
@@ -512,7 +469,7 @@ def test_sigterm_during_pipeline_publication_restores_handler(relay):
             process.wait()
 
 
-def test_sigterm_kills_ignoring_worker_and_descendant(relay):
+def _case_sigterm_kills_ignoring_worker_and_descendant(relay):
     _state, _args, command, env, root = relay
     marker = root / "worker-pids"
     (root / "sitecustomize.py").write_text(
@@ -573,7 +530,7 @@ def test_sigterm_kills_ignoring_worker_and_descendant(relay):
             process.wait()
 
 
-def test_failed_worker_does_not_leave_descendant(relay):
+def _case_failed_worker_does_not_leave_descendant(relay):
     _state, _args, command, env, root = relay
     marker = root / "orphan-pid"
     (root / "sitecustomize.py").write_text(
@@ -616,7 +573,7 @@ def test_failed_worker_does_not_leave_descendant(relay):
             process.wait()
 
 
-def test_sigterm_after_final_rename_rolls_back(relay):
+def _case_sigterm_after_final_rename_rolls_back(relay):
     _state, _args, command, env, root = relay
     wrapper = root / "run-rename.py"
     wrapper.write_text(
@@ -644,3 +601,103 @@ def test_sigterm_after_final_rename_rolls_back(relay):
     assert result.returncode != 0
     assert "handler-restored=True" in result.stderr
     assert_clean(root)
+
+
+class RelayInputTests(unittest.TestCase):
+    def test_identifier_rejects_noncanonical_values(self):
+        for value in ("0", "01", "-1", "../1", "١", str(2**63)):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                consumer.identifier(value)
+
+    def test_identifier_accepts_canonical_value(self):
+        self.assertEqual(consumer.identifier("123"), 123)
+
+    def test_credentials_and_insecure_endpoint_rejected(self):
+        with self.assertRaises(ValueError):
+            consumer.R2({})
+        with self.assertRaises(ValueError):
+            consumer.R2(
+                {
+                    "NVIDIA_RELAY_R2_ENDPOINT": "http://example.com",
+                    "NVIDIA_RELAY_R2_BUCKET": "test-bucket",
+                    "AWS_ACCESS_KEY_ID": "test",
+                    "AWS_SECRET_ACCESS_KEY": "test",
+                }
+            )
+
+    def test_strict_json_rejects_ambiguous_documents(self):
+        for raw in (b'{"a":1,"a":2}', b'{"a":NaN}', b"[]"):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                consumer.strict_json(raw)
+
+
+class RelayConsumerTests(unittest.TestCase):
+    def setUp(self):
+        self.relay = self.enterContext(relay())
+
+    def test_happy_path_real_pipeline_and_signed_http(self):
+        _case_happy_path_real_pipeline_and_signed_http(self.relay)
+
+    def test_wrong_manifest_fails_before_publication(self):
+        _case_wrong_manifest_fails_before_publication(self.relay)
+
+    def test_independent_archive_hash_is_enforced(self):
+        _case_independent_archive_hash_is_enforced(self.relay)
+
+    def test_existing_output_is_never_replaced(self):
+        _case_existing_output_is_never_replaced(self.relay)
+
+    def test_sigterm_cleans_interrupted_download(self):
+        _case_sigterm_cleans_interrupted_download(self.relay)
+
+    def test_slow_trickle_exceeds_total_deadline(self):
+        _case_slow_trickle_exceeds_total_deadline(self.relay)
+
+    def test_slow_receipt_exceeds_total_deadline(self):
+        _case_slow_receipt_exceeds_total_deadline(self.relay)
+
+    def test_slow_headers_exceed_total_deadline(self):
+        _case_slow_headers_exceed_total_deadline(self.relay)
+
+    def test_signing_tool_does_not_inherit_r2_credentials(self):
+        _case_signing_tool_does_not_inherit_r2_credentials(self.relay)
+
+    def test_sigterm_during_pipeline_publication_restores_handler(self):
+        _case_sigterm_during_pipeline_publication_restores_handler(self.relay)
+
+    def test_sigterm_kills_ignoring_worker_and_descendant(self):
+        _case_sigterm_kills_ignoring_worker_and_descendant(self.relay)
+
+    def test_failed_worker_does_not_leave_descendant(self):
+        _case_failed_worker_does_not_leave_descendant(self.relay)
+
+    def test_sigterm_after_final_rename_rolls_back(self):
+        _case_sigterm_after_final_rename_rolls_back(self.relay)
+
+
+class RelayParameterizedTests(unittest.TestCase):
+    def test_rejects_invalid_receipt_or_archive(self):
+        cases = (
+            ("archive_key", "wrong"),
+            ("repository_id", "8"),
+            ("workflow_ref", "wrong"),
+            ("sha", "a" * 40),
+            ("run_id", "13"),
+            ("run_attempt", "2"),
+            ("archive_sha256", "a" * 64),
+            ("archive_size", 1),
+            ("archive_size", 99999999),
+        )
+        for field, value in cases:
+            with self.subTest(field=field, value=value), relay() as fixture:
+                _case_rejects_invalid_receipt_or_archive(fixture, field, value)
+
+    def test_missing_objects(self):
+        for missing in ("receipt", "archive"):
+            with self.subTest(missing=missing), relay() as fixture:
+                _case_missing_objects(fixture, missing)
+
+    def test_rejects_noncanonical_receipt(self):
+        for variant in ("order", "indent", "no-newline"):
+            with self.subTest(variant=variant), relay() as fixture:
+                _case_rejects_noncanonical_receipt(fixture, variant)
