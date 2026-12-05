@@ -1,0 +1,593 @@
+#!/usr/bin/python3
+import argparse
+import ctypes
+import fcntl
+import gzip
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+MAX_CERTIFICATE_SIZE = 1024 * 1024
+MOK_TIMEOUT = 10
+LIMITS = {
+    "early.cpio.gz": 768 << 20,
+    "runtime.raw": 2 << 30,
+    "source-and-notices.tar.gz": 1 << 30,
+    "pair-manifest.json": 64 << 10,
+    "snapshot.json": 1 << 20,
+    "SHA256SUMS": 1 << 20,
+    "SHA256SUMS.gpg": 1 << 20,
+    "binding.json": 1 << 20,
+    "binding.json.gpg": 1 << 20,
+}
+ARTIFACTS = (
+    "early.cpio.gz",
+    "runtime.raw",
+    "source-and-notices.tar.gz",
+    "pair-manifest.json",
+)
+SNAPSHOT_NAMES = frozenset(
+    (*ARTIFACTS, "snapshot.json", "SHA256SUMS", "SHA256SUMS.gpg")
+)
+HEX = re.compile(r"[0-9a-f]{64}")
+SAFE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
+
+
+def fail(message: str) -> None:
+    raise ValueError(message)
+
+
+def unique_json(data: bytes) -> object:
+    def unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result: dict[str, object] = {}
+        for key, value in pairs:
+            if key in result:
+                fail("duplicate JSON key")
+            result[key] = value
+        return result
+
+    return json.loads(
+        data, object_pairs_hook=unique, parse_constant=lambda _: fail("invalid JSON")
+    )
+
+
+def copy_regular(
+    path: Path, target: Path, limit: int, dir_fd: int | None = None
+) -> dict[str, object]:
+    fd = os.open(
+        path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=dir_fd
+    )
+    with os.fdopen(fd, "rb") as source:
+        info = os.fstat(source.fileno())
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1
+            or not 0 < info.st_size <= limit
+        ):
+            fail(f"invalid file: {path}")
+        digest = hashlib.sha256()
+        size = 0
+        with target.open("xb") as destination:
+            while chunk := source.read(1 << 20):
+                size += len(chunk)
+                if size > limit:
+                    fail("file exceeds limit")
+                digest.update(chunk)
+                destination.write(chunk)
+            destination.flush()
+            os.fsync(destination.fileno())
+        if size != info.st_size:
+            fail("file changed while copying")
+    return {"filename": target.name, "size": size, "sha256": digest.hexdigest()}
+
+
+def sync_dir(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def rename_noreplace(
+    source_fd: int, source: str, destination_fd: int, destination: str
+) -> None:
+    libc = ctypes.CDLL(None, use_errno=True)
+    rename = libc.renameat2
+    rename.argtypes = (
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_uint,
+    )
+    rename.restype = ctypes.c_int
+    if rename(
+        source_fd, os.fsencode(source), destination_fd, os.fsencode(destination), 1
+    ):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), destination)
+
+
+def gpg_verify(stage: Path, keyring: Path) -> tuple[tuple[str, str], tuple[str, str]]:
+    with tempfile.TemporaryDirectory(prefix=".gpg-", dir=stage) as home:
+        env = {
+            "PATH": os.environ.get("PATH", os.defpath),
+            "GNUPGHOME": home,
+            "HOME": home,
+            "LC_ALL": "C",
+        }
+        try:
+            key = Path(home) / "key"
+            copy_regular(keyring, key, 4 << 20)
+            imported = subprocess.run(
+                ["gpg", "--batch", "--no-tty", "--import", str(key)],
+                env=env,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+            if imported.returncode:
+                fail("keyring import failed")
+            fingerprints = []
+            for name, signature in (
+                ("SHA256SUMS", "SHA256SUMS.gpg"),
+                ("binding.json", "binding.json.gpg"),
+            ):
+                process = subprocess.run(
+                    [
+                        "gpg",
+                        "--batch",
+                        "--no-tty",
+                        "--status-fd",
+                        "1",
+                        "--verify",
+                        str(stage / signature),
+                        str(stage / name),
+                    ],
+                    env=env,
+                    capture_output=True,
+                    timeout=30,
+                    check=False,
+                )
+                lines = [
+                    line.split()
+                    for line in process.stdout.decode("ascii", "strict").splitlines()
+                    if line.startswith("[GNUPG:] ")
+                ]
+                bad = {
+                    "EXPKEYSIG",
+                    "EXPSIG",
+                    "REVKEYSIG",
+                    "KEYEXPIRED",
+                    "SIGEXPIRED",
+                    "BADSIG",
+                    "ERRSIG",
+                    "NO_PUBKEY",
+                }
+                valid = [
+                    line for line in lines if len(line) > 2 and line[1] == "VALIDSIG"
+                ]
+                if (
+                    process.returncode
+                    or len(valid) != 1
+                    or any(len(line) > 1 and line[1] in bad for line in lines)
+                ):
+                    fail("signature invalid or expired")
+                fingerprints.append((valid[0][2], valid[0][-1]))
+            return fingerprints[0], fingerprints[1]
+        finally:
+            oldmask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+            try:
+                subprocess.run(
+                    ["gpgconf", "--kill", "gpg-agent"],
+                    env=env,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
+
+
+def validate(
+    stage: Path,
+    records: dict[str, dict[str, object]],
+    args: argparse.Namespace,
+    signers: tuple[tuple[str, str], tuple[str, str]],
+) -> None:
+    binding = unique_json((stage / "binding.json").read_bytes())
+    snapshot = unique_json((stage / "snapshot.json").read_bytes())
+    manifest = unique_json((stage / "pair-manifest.json").read_bytes())
+    if not all(isinstance(item, dict) for item in (binding, snapshot, manifest)):
+        fail("invalid metadata")
+    required = {
+        "schema",
+        "image_digest",
+        "architecture",
+        "version",
+        "kernel",
+        "snapshot_sha256",
+        "pair_manifest_sha256",
+    }
+    if (
+        set(binding) not in (required, required | {"sha256sums_sha256"})
+        or type(binding["schema"]) is not int
+        or binding["schema"] != 1
+    ):
+        fail("invalid binding")
+    for field, expected in (
+        ("image_digest", args.expected_image_digest),
+        ("architecture", args.expected_architecture),
+        ("version", args.expected_version),
+        ("kernel", args.expected_kernel),
+    ):
+        if binding[field] != expected:
+            fail("binding identity mismatch")
+    for field, name in (
+        ("snapshot_sha256", "snapshot.json"),
+        ("pair_manifest_sha256", "pair-manifest.json"),
+        ("sha256sums_sha256", "SHA256SUMS"),
+    ):
+        if field in binding and binding[field] != records[name]["sha256"]:
+            fail("binding hash mismatch")
+    sums = "".join(
+        f"{records[name]['sha256']}  {name}\n"
+        for name in sorted((*ARTIFACTS, "snapshot.json"))
+    ).encode("ascii")
+    if (stage / "SHA256SUMS").read_bytes() != sums:
+        fail("checksum mismatch")
+    snapkeys = {
+        "schema_version",
+        "channel",
+        "feature",
+        "version",
+        "kernel_release",
+        "driver_version",
+        "artifacts",
+        "gpg_key_fingerprint",
+        "repository",
+        "workflow",
+        "sha",
+        "run_id",
+        "run_attempt",
+    }
+    if (
+        set(snapshot) != snapkeys
+        or type(snapshot["schema_version"]) is not int
+        or snapshot["schema_version"] != 1
+        or snapshot["channel"] != "testing-feature-staging"
+        or snapshot["feature"] != "nvidia"
+        or snapshot["version"] != args.expected_version
+        or snapshot["kernel_release"] != args.expected_kernel
+        or snapshot["driver_version"] != "620.70.06"
+        or snapshot["artifacts"] != [records[name] for name in sorted(ARTIFACTS)]
+        or snapshot["gpg_key_fingerprint"] not in signers[0]
+        or not all(
+            isinstance(snapshot[k], str) and 0 < len(snapshot[k]) <= 512
+            for k in ("repository", "workflow", "sha")
+        )
+        or not re.fullmatch(r"[0-9a-f]{40}", snapshot["sha"])
+        or not all(
+            type(snapshot[k]) is int and snapshot[k] > 0
+            for k in ("run_id", "run_attempt")
+        )
+    ):
+        fail("snapshot metadata mismatch")
+    manifest_keys = {
+        "schema_version",
+        "feature",
+        "version",
+        "kernel_release",
+        "driver_version",
+        "early_cpio_gz",
+        "runtime_raw",
+        "source_and_notices_tar_gz",
+    }
+    if (
+        set(manifest) != manifest_keys
+        or type(manifest["schema_version"]) is not int
+        or manifest["schema_version"] != 1
+        or manifest["feature"] != "nvidia"
+        or manifest["version"] != args.expected_version
+        or manifest["kernel_release"] != args.expected_kernel
+        or manifest["driver_version"] != snapshot["driver_version"]
+    ):
+        fail("manifest identity mismatch")
+    for key, name in (
+        ("early_cpio_gz", "early.cpio.gz"),
+        ("runtime_raw", "runtime.raw"),
+        ("source_and_notices_tar_gz", "source-and-notices.tar.gz"),
+    ):
+        if (
+            not isinstance(manifest[key], dict)
+            or type(manifest[key].get("size")) is not int
+            or manifest[key] != records[name]
+        ):
+            fail("manifest artifact mismatch")
+    if any(type(item.get("size")) is not int for item in snapshot["artifacts"]):
+        fail("invalid snapshot artifact size")
+    with (stage / "runtime.raw").open("rb") as runtime:
+        runtime.seek(1024)
+        if records["runtime.raw"]["size"] < 1152 or runtime.read(4) != bytes.fromhex(
+            "e2e1f5e0"
+        ):
+            fail("invalid EROFS image")
+    with gzip.open(stage / "early.cpio.gz", "rb") as early:
+        header = early.read(110)
+        if (
+            len(header) != 110
+            or header[:6] != b"070701"
+            or not re.fullmatch(b"[0-9a-fA-F]{104}", header[6:])
+        ):
+            fail("invalid CPIO header")
+        namesize = int(header[94:102], 16)
+        if not 1 <= namesize <= 4096:
+            fail("invalid CPIO name length")
+        name = early.read(namesize)
+        if len(name) != namesize or not name.endswith(b"\0") or b"\0" in name[:-1]:
+            fail("invalid CPIO name")
+        total = 110 + namesize
+        while chunk := early.read(1 << 20):
+            total += len(chunk)
+            if total > 1280 << 20:
+                fail("early archive exceeds unpacked limit")
+
+
+def publish(args: argparse.Namespace) -> None:
+    if (
+        not re.fullmatch(r"sha256:[0-9a-f]{64}", args.expected_image_digest)
+        or not SAFE.fullmatch(args.expected_kernel)
+        or ".." in args.expected_kernel
+        or not SAFE.fullmatch(args.expected_architecture)
+        or not re.fullmatch(r"45\.[0-9a-f]{12}", args.expected_version)
+    ):
+        fail("invalid expected identity")
+    store = Path(args.store)
+    store_fd = os.open(
+        store, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    )
+    source_fd = None
+    stage = None
+    previous = signal.getsignal(signal.SIGTERM)
+
+    def interrupted(signum: int, frame: object) -> None:
+        raise InterruptedError("SIGTERM")
+
+    signal.signal(signal.SIGTERM, interrupted)
+    try:
+        source_fd = os.open(
+            args.source, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+        )
+        if set(os.listdir(source_fd)) != SNAPSHOT_NAMES:
+            fail("unexpected snapshot contents")
+        oldmask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+        try:
+            stage = Path(tempfile.mkdtemp(prefix=".nvidia-pair-", dir=store))
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
+        records = {}
+        for name in sorted(SNAPSHOT_NAMES):
+            records[name] = copy_regular(
+                Path(name), stage / name, LIMITS[name], source_fd
+            )
+        if set(os.listdir(source_fd)) != SNAPSHOT_NAMES:
+            fail("snapshot contents changed")
+        for source, name in (
+            (args.binding, "binding.json"),
+            (args.binding_sig, "binding.json.gpg"),
+        ):
+            copy_regular(Path(source), stage / name, LIMITS[name])
+        signers = gpg_verify(stage, Path(args.keyring))
+        validate(stage, records, args, signers)
+        sync_dir(stage)
+        lock_fd = os.open(
+            ".nvidia-pair.lock",
+            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+            0o600,
+            dir_fd=store_fd,
+        )
+        try:
+            if (
+                not stat.S_ISREG(os.fstat(lock_fd).st_mode)
+                or os.fstat(lock_fd).st_nlink != 1
+            ):
+                fail("invalid lock")
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            parent = store / args.expected_image_digest[7:]
+            parent.mkdir(mode=0o700, exist_ok=True)
+            parent_fd = os.open(
+                parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+            )
+            try:
+                sync_dir(store)
+                oldmask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+                published = False
+                stage_name = stage.name
+                try:
+                    rename_noreplace(
+                        store_fd, stage_name, parent_fd, args.expected_kernel
+                    )
+                    published = True
+                    os.fsync(parent_fd)
+                    if signal.SIGTERM in signal.sigpending():
+                        signal.sigwait({signal.SIGTERM})
+                        raise InterruptedError("SIGTERM during publication")
+                    signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
+                    stage = None
+                except BaseException as error:
+                    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+                    if published:
+                        stage = store / stage_name
+                        try:
+                            os.rename(
+                                args.expected_kernel,
+                                stage_name,
+                                src_dir_fd=parent_fd,
+                                dst_dir_fd=store_fd,
+                            )
+                            os.fsync(parent_fd)
+                        except OSError as rollback_error:
+                            if not stage.exists():
+                                stage = None
+                            if signal.SIGTERM in signal.sigpending():
+                                signal.sigwait({signal.SIGTERM})
+                            raise RuntimeError(
+                                f"publication failed: {error}; rollback failed: {rollback_error}"
+                            ) from error
+                    if signal.SIGTERM in signal.sigpending():
+                        signal.sigwait({signal.SIGTERM})
+                    raise
+                finally:
+                    signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
+            finally:
+                os.close(parent_fd)
+        finally:
+            os.close(lock_fd)
+    finally:
+        primary_error = sys.exception()
+        cleanup_errors = []
+        oldmask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+        try:
+            try:
+                if stage is not None:
+                    shutil.rmtree(stage)
+            except Exception as error:  # noqa: BLE001
+                cleanup_errors.append(f"stage cleanup failed: {error}")
+            finally:
+                try:
+                    if source_fd is not None:
+                        os.close(source_fd)
+                except OSError as error:
+                    cleanup_errors.append(f"source close failed: {error}")
+                finally:
+                    try:
+                        os.close(store_fd)
+                    except OSError as error:
+                        cleanup_errors.append(f"store close failed: {error}")
+                    finally:
+                        signal.signal(signal.SIGTERM, previous)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
+        if cleanup_errors:
+            detail = "; ".join(cleanup_errors)
+            if primary_error is not None:
+                raise RuntimeError(f"{primary_error}; {detail}") from primary_error
+            raise RuntimeError(detail)
+
+
+def check_mok(certificate: Path) -> dict[str, object]:
+    result: dict[str, object] = {
+        "status": "error",
+        "fingerprint_sha256": None,
+        "allow_activation": False,
+        "instructions": "",
+    }
+    try:
+        fd = os.open(
+            certificate, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+        )
+        with os.fdopen(fd, "rb") as source:
+            info = os.fstat(source.fileno())
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or not 0 < info.st_size <= MAX_CERTIFICATE_SIZE
+            ):
+                return result
+            data = source.read(MAX_CERTIFICATE_SIZE + 1)
+            if len(data) != info.st_size:
+                return result
+        result["fingerprint_sha256"] = hashlib.sha256(data).hexdigest()
+        with tempfile.TemporaryDirectory(prefix="nvidia-mok-") as directory:
+            cert = Path(directory) / "certificate.der"
+            cert.write_bytes(data)
+            env = {**os.environ, "LC_ALL": "C"}
+            state = subprocess.run(
+                ["mokutil", "--sb-state"],
+                capture_output=True,
+                text=True,
+                timeout=MOK_TIMEOUT,
+                env=env,
+                check=False,
+            )
+            output = state.stdout.strip()
+            if state.returncode != 0:
+                return result
+            if output == "SecureBoot disabled":
+                result["status"] = "secure_boot_disabled"
+                return result
+            if output != "SecureBoot enabled":
+                return result
+            key = subprocess.run(
+                ["mokutil", "--test-key", str(cert)],
+                capture_output=True,
+                text=True,
+                timeout=MOK_TIMEOUT,
+                env=env,
+                check=False,
+            )
+            if key.returncode == 0 and key.stdout.strip().endswith(
+                "is already enrolled"
+            ):
+                result["status"] = "enrolled"
+                result["allow_activation"] = True
+            elif key.returncode in (0, 1) and key.stdout.strip().endswith(
+                "is not enrolled"
+            ):
+                result["status"] = "not_enrolled"
+                result["instructions"] = (
+                    "Have the owner perform MOK enrollment manually under supervision."
+                )
+    except FileNotFoundError:
+        if result["fingerprint_sha256"] is not None:
+            result["status"] = "unavailable"
+    except (OSError, subprocess.TimeoutExpired, UnicodeError):
+        pass
+    return result
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest="command", required=True)
+    mok = commands.add_parser("check-mok")
+    mok.add_argument("--certificate", type=Path, required=True)
+    publication = commands.add_parser("publish")
+    for name in (
+        "source",
+        "binding",
+        "binding-sig",
+        "keyring",
+        "store",
+        "expected-image-digest",
+        "expected-architecture",
+        "expected-kernel",
+        "expected-version",
+    ):
+        publication.add_argument(f"--{name}", required=True)
+    args = parser.parse_args()
+    if args.command == "check-mok":
+        print(json.dumps(check_mok(args.certificate), sort_keys=True))
+    else:
+        try:
+            publish(args)
+        except (
+            ValueError,
+            OSError,
+            RuntimeError,
+            subprocess.SubprocessError,
+            UnicodeError,
+        ) as error:
+            print(f"nvidia-pair: {error}", file=sys.stderr)
+            raise SystemExit(1) from error
+
+
+if __name__ == "__main__":
+    main()
