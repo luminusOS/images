@@ -183,7 +183,7 @@ class VerifyPairTests(unittest.TestCase):
             (bundle / name).write_text(json.dumps(data))
 
         artifacts = ("early.cpio.gz", "runtime.raw", "source-and-notices.tar.gz")
-        version = "45.0123456789ab"
+        version = "45.20261125.1"
         write_json(
             "pair-manifest.json",
             {
@@ -324,7 +324,7 @@ class VerifyPairTests(unittest.TestCase):
                 "--expected-kernel",
                 self.kernel,
                 "--expected-version",
-                "45.0123456789ab",
+                "45.20261125.1",
             ],
             text=True,
             capture_output=True,

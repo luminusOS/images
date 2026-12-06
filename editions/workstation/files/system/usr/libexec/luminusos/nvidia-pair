@@ -348,7 +348,9 @@ def publish(args: argparse.Namespace) -> None:
         or not SAFE.fullmatch(args.expected_kernel)
         or ".." in args.expected_kernel
         or not SAFE.fullmatch(args.expected_architecture)
-        or not re.fullmatch(r"45\.[0-9a-f]{12}", args.expected_version)
+        or not re.fullmatch(
+            r"(?:[0-9]+\.[0-9]{8}\.[0-9]+|45\.[0-9a-f]{12})", args.expected_version
+        )
     ):
         fail("invalid expected identity")
     store = Path(args.store)

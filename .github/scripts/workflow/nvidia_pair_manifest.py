@@ -38,7 +38,7 @@ import nvidia_early as early
 SCHEMA_VERSION = 1
 FEATURE = "nvidia"
 DRIVER = early.DRIVER
-VERSION_RE = re.compile(r"45\.[0-9a-f]{12}")
+VERSION_RE = re.compile(r"(?:[0-9]+\.[0-9]{8}\.[0-9]+|45\.[0-9a-f]{12})")
 FILENAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
 EROFS_MAGIC = 0xE0F5E1E2
 EROFS_MAGIC_OFFSET = 1024
@@ -88,7 +88,7 @@ def _check_filename(key, name):
 
 def _check_identity(version, kernel_release, driver_version):
     if not isinstance(version, str) or not VERSION_RE.fullmatch(version):
-        _fail("version must match 45.<12 lowercase hex digits>")
+        _fail("version must be a release version or 45.<12 lowercase hex digits>")
     if not isinstance(kernel_release, str) or not early.KERNEL_RE.fullmatch(
         kernel_release
     ):

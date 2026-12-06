@@ -312,7 +312,9 @@ def validate(
         or manifest.get("kernel_release") != kernel
         or snapshot.get("kernel_release") != kernel
         or not isinstance(binding["version"], str)
-        or not re.fullmatch(r"45\.[0-9a-f]{12}", binding["version"])
+        or not re.fullmatch(
+            r"(?:[0-9]+\.[0-9]{8}\.[0-9]+|45\.[0-9a-f]{12})", binding["version"]
+        )
     ):
         fail("manifest identity mismatch")
     for key, name in (

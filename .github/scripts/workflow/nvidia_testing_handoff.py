@@ -581,7 +581,7 @@ def cmd_snapshot_and_bundle(args: argparse.Namespace) -> None:
     import nvidia_testing_snapshot as snapshot
 
     if (
-        not re.fullmatch(r"45\.[0-9a-f]{12}", args.version)
+        not re.fullmatch(r"(?:[0-9]+\.[0-9]{8}\.[0-9]+|45\.[0-9a-f]{12})", args.version)
         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", args.kernel)
         or ".." in args.kernel
         or args.run_id < 1

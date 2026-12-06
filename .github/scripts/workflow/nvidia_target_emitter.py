@@ -53,7 +53,10 @@ def validate_url(url, core):
 def validate_identity(version, manifest, core, kernel):
     validate_core(core)
     if (
-        re.fullmatch(r"45\.[0-9a-f]{12}", version, re.ASCII) is None
+        re.fullmatch(
+            r"(?:[0-9]+\.[0-9]{8}\.[0-9]+|45\.[0-9a-f]{12})", version, re.ASCII
+        )
+        is None
         or re.fullmatch(r"sha256:[0-9a-f]{64}", manifest, re.ASCII) is None
         or kernel != f"{core['version']}-{core['release']}.x86_64"
     ):
