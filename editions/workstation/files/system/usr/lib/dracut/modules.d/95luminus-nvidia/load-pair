@@ -1,0 +1,530 @@
+#!/usr/bin/python3
+import argparse
+import contextlib
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import zlib
+from pathlib import Path
+
+DRIVER = "620.70.06"
+MODULES = ("nvidia.ko", "nvidia-modeset.ko", "nvidia-drm.ko", "nvidia-uvm.ko")
+FIRMWARE = ("gsp_ga10x.bin", "ucodes_ga10x.bin")
+SIGNATURE = b"~Module signature appended~\n"
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+CHUNK = 1 << 20
+UNCOMPRESSED_LIMIT = 1280 << 20
+INSMOD_TIMEOUT = 30
+
+
+@contextlib.contextmanager
+def sigterm_blocked():
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
+class IndeterminateLoad(Exception):
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def close_fd(fd):
+    primary = sys.exc_info()[1]
+    try:
+        with sigterm_blocked():
+            os.close(fd)
+    except Exception as failure:
+        if primary is None:
+            raise
+        print(f"load-pair: cannot close fd: {failure}", file=sys.stderr)
+
+
+def prepare_insmod_child():
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
+
+
+def run_insmod(command, in_flight):
+    process = None
+    try:
+        if threading.active_count() != 1:
+            raise RuntimeError("insmod spawn requires a single-threaded process")
+        with sigterm_blocked():
+            process = subprocess.Popen(
+                command,
+                env=ENV,
+                stdout=subprocess.DEVNULL,
+                start_new_session=True,
+                preexec_fn=prepare_insmod_child,  # noqa: PLW1509
+            )
+            in_flight[0] = True
+        code = process.wait(timeout=INSMOD_TIMEOUT)
+        if code < 0:
+            raise InterruptedError(f"insmod terminated by signal {-code}")
+        if code:
+            raise subprocess.CalledProcessError(code, command)
+    except (subprocess.TimeoutExpired, InterruptedError) as exc:
+        if process is None:
+            raise
+        with sigterm_blocked():
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            except Exception as failure:  # noqa: BLE001
+                print(
+                    f"load-pair: cannot terminate insmod group: {failure}",
+                    file=sys.stderr,
+                )
+            try:
+                process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass
+            except Exception as failure:  # noqa: BLE001
+                print(f"load-pair: cannot wait for insmod: {failure}", file=sys.stderr)
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except Exception as failure:  # noqa: BLE001
+                print(
+                    f"load-pair: cannot kill insmod group: {failure}", file=sys.stderr
+                )
+            try:
+                process.wait(timeout=1)
+            except Exception as failure:  # noqa: BLE001
+                print(f"load-pair: cannot reap insmod: {failure}", file=sys.stderr)
+        reason = (
+            "timeout" if isinstance(exc, subprocess.TimeoutExpired) else "interrupted"
+        )
+        raise IndeterminateLoad(reason) from exc
+
+
+def read_file(dfd, name, limit, keep=True):
+    fd = None
+    try:
+        with sigterm_blocked():
+            fd = os.open(name, FLAGS, dir_fd=dfd)
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(f"unsafe file: {name}")
+        if not 0 < info.st_size <= limit:
+            raise ValueError(f"invalid file size: {name}")
+        digest = hashlib.sha256()
+        data = bytearray()
+        head = b""
+        total = 0
+        while chunk := os.read(fd, min(CHUNK, limit + 1 - total)):
+            total += len(chunk)
+            if total > limit:
+                raise ValueError(f"file exceeds limit: {name}")
+            digest.update(chunk)
+            if keep:
+                data.extend(chunk)
+            elif len(head) < 1152:
+                head += chunk[: 1152 - len(head)]
+        if total != info.st_size:
+            raise ValueError(f"file changed while reading: {name}")
+        return bytes(data) if keep else head, total, digest.hexdigest()
+    finally:
+        if fd is not None:
+            close_fd(fd)
+
+
+def unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def snapshot(args):
+    if not re.fullmatch(r"[0-9a-f]{64}", args.digest):
+        raise ValueError("invalid manifest digest")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", args.kernel):
+        raise ValueError("invalid kernel")
+    dfd = None
+    try:
+        with sigterm_blocked():
+            dfd = os.open(args.snapshot_dir, FLAGS | os.O_DIRECTORY)
+        if os.fstat(dfd).st_mode & 0o022:
+            raise ValueError("snapshot directory is writable by group or others")
+        raw, _, digest = read_file(dfd, "pair-manifest.json", 64 << 10)
+        if digest != args.digest:
+            raise ValueError("manifest digest mismatch")
+        manifest = json.loads(raw, object_pairs_hook=unique_pairs)
+        if not isinstance(manifest, dict):
+            raise TypeError("invalid manifest")
+        if manifest.get("kernel_release") != args.kernel:
+            raise ValueError("manifest kernel mismatch")
+        if manifest.get("driver_version") != DRIVER:
+            raise ValueError("manifest driver mismatch")
+        if manifest.get("schema_version") != 1 or manifest.get("feature") != "nvidia":
+            raise ValueError("invalid manifest identity")
+        early, size, sha = read_file(dfd, "early.cpio.gz", 768 << 20)
+        head, runtime_size, runtime_sha = read_file(dfd, "runtime.raw", 2 << 30, False)
+        for key, name, actual_size, actual_sha in (
+            ("early_cpio_gz", "early.cpio.gz", size, sha),
+            ("runtime_raw", "runtime.raw", runtime_size, runtime_sha),
+        ):
+            expected = manifest.get(key)
+            if expected != {
+                "filename": name,
+                "size": actual_size,
+                "sha256": actual_sha,
+            }:
+                raise ValueError(f"{key} mismatch")
+        if runtime_size < 1152 or head[1024:1028] != b"\xe2\xe1\xf5\xe0":
+            raise ValueError("runtime lacks EROFS magic")
+        return early, sha, runtime_sha
+    finally:
+        if dfd is not None:
+            close_fd(dfd)
+
+
+def unpack(compressed, kernel):
+    inflater = zlib.decompressobj(31)
+    data = bytearray()
+    offset = 0
+    while not inflater.eof:
+        chunk = inflater.unconsumed_tail
+        if not chunk:
+            chunk = compressed[offset : offset + 65536]
+            offset += len(chunk)
+        if not chunk:
+            raise ValueError("truncated gzip")
+        data.extend(
+            inflater.decompress(chunk, min(CHUNK, UNCOMPRESSED_LIMIT + 1 - len(data)))
+        )
+        if len(data) > UNCOMPRESSED_LIMIT:
+            raise ValueError("gzip uncompressed size exceeds limit")
+    if inflater.unused_data or offset != len(compressed):
+        raise ValueError("trailing gzip data")
+    modules = f"usr/lib/modules/{kernel}/extra/nvidia"
+    firmware = f"usr/lib/firmware/nvidia/{DRIVER}"
+    files = {f"{modules}/{name}": name for name in MODULES}
+    files.update({f"{firmware}/{name}": name for name in FIRMWARE})
+    directories = set()
+    for name in files:
+        parent = Path(name).parent
+        while str(parent) != ".":
+            directories.add(str(parent))
+            parent = parent.parent
+    pos = 0
+    seen = set()
+    result = {}
+
+    def take(count):
+        nonlocal pos
+        if count < 0 or pos + count > len(data):
+            raise ValueError("truncated cpio")
+        value = bytes(data[pos : pos + count])
+        pos += count
+        return value
+
+    def padding(count):
+        if any(take(count)):
+            raise ValueError("nonzero cpio padding")
+
+    while True:
+        header = take(110)
+        if header[:6] != b"070701" or not re.fullmatch(
+            rb"[0-9a-fA-F]{104}", header[6:]
+        ):
+            raise ValueError("invalid cpio header")
+        fields = [int(header[i : i + 8], 16) for i in range(6, 110, 8)]
+        (
+            _,
+            mode,
+            uid,
+            gid,
+            nlink,
+            mtime,
+            size,
+            dev,
+            minor,
+            rdev,
+            rminor,
+            namesize,
+            check,
+        ) = fields
+        if not 0 < namesize <= 1024:
+            raise ValueError("invalid cpio name size")
+        name_bytes = take(namesize)
+        if name_bytes[-1:] != b"\0" or b"\0" in name_bytes[:-1]:
+            raise ValueError("invalid cpio name")
+        name = name_bytes[:-1].decode("ascii")
+        padding(-(110 + namesize) % 4)
+        if name == "TRAILER!!!":
+            if size or mode:
+                raise ValueError("invalid cpio trailer")
+            break
+        if "\\" in name or any(part in ("", ".", "..") for part in name.split("/")):
+            raise ValueError(f"unsafe cpio path: {name}")
+        if name in seen:
+            raise ValueError(f"duplicate cpio entry: {name}")
+        seen.add(name)
+        expected_mode = (
+            (stat.S_IFDIR | 0o755)
+            if name in directories
+            else ((stat.S_IFREG | 0o644) if name in files else None)
+        )
+        if expected_mode is None:
+            raise ValueError(f"unexpected cpio entry: {name}")
+        if mode != expected_mode:
+            raise ValueError(f"invalid cpio mode {mode:o}: {name}")
+        if nlink != 1:
+            raise ValueError(f"invalid cpio nlink {nlink}: {name}")
+        if any((uid, gid, mtime, dev, minor, rdev, rminor, check)):
+            raise ValueError(f"invalid cpio metadata: {name}")
+        if name in directories:
+            if size:
+                raise ValueError("directory has data")
+            continue
+        limit = 128 << 20 if files[name] in MODULES else 256 << 20
+        if not 0 < size <= limit:
+            raise ValueError(f"invalid cpio size: {name}")
+        content = take(size)
+        padding(-size % 4)
+        if files[name] in MODULES and not content.endswith(SIGNATURE):
+            raise ValueError(f"unsigned module: {name}")
+        result[files[name]] = content
+    if seen != directories | set(files) or any(data[pos:]):
+        raise ValueError("incomplete cpio or data after trailer")
+    return result
+
+
+@sigterm_blocked()
+def atomic_json(directory, name, value, on_replace=None):
+    fd, path = tempfile.mkstemp(prefix=".load-pair-", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(value, stream, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(path, directory / name)
+        if on_replace is not None:
+            on_replace()
+        dfd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    finally:
+        if os.path.exists(path):
+            os.unlink(path)
+
+
+def terminated(_signum, _frame):
+    raise InterruptedError("SIGTERM received")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    for option in (
+        "snapshot-dir",
+        "digest",
+        "kernel",
+        "handoff-dir",
+        "firmware-dir",
+        "insmod",
+    ):
+        parser.add_argument(f"--{option}", required=True)
+    parser.add_argument("--probe-gate", required=True)
+    for option in (
+        "sysfs",
+        "state-dir",
+        "inert-store",
+        "opt-in",
+        "release-retries",
+        "retry-delay",
+    ):
+        parser.add_argument(f"--{option}")
+    args = parser.parse_args()
+    entry_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try:
+        previous = signal.signal(signal.SIGTERM, terminated)
+    except Exception:
+        signal.pthread_sigmask(signal.SIG_SETMASK, entry_mask)
+        raise
+    loaded = []
+    in_flight = [False]
+    indeterminate = False
+    failed_module = None
+    scratch = None
+    firmware_path = None
+    handoff = Path(args.handoff_dir)
+    handoff_written = False
+    error = None
+    marker = None
+    result = 1
+
+    def mark_handoff_written():
+        nonlocal handoff_written
+        handoff_written = True
+
+    try:
+        signal.pthread_sigmask(signal.SIG_SETMASK, entry_mask)
+        early, early_sha, runtime_sha = snapshot(args)
+        contents = unpack(early, args.kernel)
+        firmware_root = Path(args.firmware_dir)
+        with sigterm_blocked():
+            scratch = Path(tempfile.mkdtemp(prefix=".load-pair-", dir=firmware_root))
+        for name in MODULES:
+            (scratch / name).write_bytes(contents[name])
+        parent = firmware_root / "nvidia"
+        parent.mkdir(mode=0o700, exist_ok=True)
+        if parent.is_symlink() or not parent.is_dir() or parent.stat().st_mode & 0o022:
+            raise ValueError("unsafe firmware parent")
+        candidate = parent / DRIVER
+        with sigterm_blocked():
+            candidate.mkdir(mode=0o700)
+            firmware_path = candidate
+        for name in FIRMWARE:
+            path = firmware_path / name
+            path.write_bytes(contents[name])
+            path.chmod(0o644)
+        marker = {
+            "digest": args.digest,
+            "kernel": args.kernel,
+            "driver": DRIVER,
+            "runtime_sha256": runtime_sha,
+            "early_sha256": early_sha,
+            "status": "loading",
+        }
+        with sigterm_blocked():
+            atomic_json(handoff, "handoff.json", marker, mark_handoff_written)
+        for name in MODULES:
+            failed_module = name
+            run_insmod([args.insmod, str(scratch / name)], in_flight)
+            with sigterm_blocked():
+                loaded.append(name)
+                in_flight[0] = False
+        marker["status"] = "loaded"
+        atomic_json(handoff, "handoff.json", marker)
+        result = 0
+    except Exception as exc:  # noqa: BLE001
+        error = exc
+        print(f"load-pair: {exc}", file=sys.stderr)
+        indeterminate = isinstance(exc, IndeterminateLoad) or (
+            in_flight[0] and isinstance(exc, InterruptedError)
+        )
+        if loaded or indeterminate:
+            result = 2
+            try:
+                atomic_json(
+                    handoff,
+                    "partial-load-failed.json",
+                    {
+                        "digest": args.digest,
+                        "kernel": args.kernel,
+                        "loaded_modules": loaded,
+                        "failed_module": failed_module,
+                        "error": str(exc),
+                        "reason": (
+                            exc.reason
+                            if isinstance(exc, IndeterminateLoad)
+                            else "interrupted"
+                            if indeterminate
+                            else "load-failed"
+                        ),
+                    },
+                )
+            except Exception as failure:  # noqa: BLE001
+                print(
+                    f"load-pair: cannot record partial load: {failure}", file=sys.stderr
+                )
+    finally:
+        cleanup_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+        try:
+            for path in (
+                scratch,
+                firmware_path if not loaded and not indeterminate else None,
+            ):
+                if path is None:
+                    continue
+                try:
+                    shutil.rmtree(path)
+                except Exception as failure:  # noqa: BLE001
+                    print(f"load-pair: cleanup failed: {failure}", file=sys.stderr)
+                    if not error:
+                        result = 2 if loaded else 1
+            if not loaded and not indeterminate and handoff_written:
+                try:
+                    (handoff / "handoff.json").unlink(missing_ok=True)
+                except Exception as failure:  # noqa: BLE001
+                    print(
+                        f"load-pair: handoff cleanup failed: {failure}", file=sys.stderr
+                    )
+            if not loaded and not indeterminate and error:
+                command = [args.probe_gate, "release"]
+                for option in (
+                    "sysfs",
+                    "state-dir",
+                    "inert-store",
+                    "opt-in",
+                    "release-retries",
+                    "retry-delay",
+                ):
+                    value = getattr(args, option.replace("-", "_"))
+                    if value is not None:
+                        command.extend((f"--{option}", value))
+                try:
+                    subprocess.run(command, env=ENV, timeout=30, check=True)
+                except Exception as failure:  # noqa: BLE001
+                    print(
+                        f"load-pair: probe-gate release failed: {failure}",
+                        file=sys.stderr,
+                    )
+        finally:
+            try:
+                try:
+                    if signal.SIGTERM not in cleanup_mask:
+                        pending = signal.sigtimedwait({signal.SIGTERM}, 0)
+                        if pending is not None and error is None and loaded:
+                            result = 2
+                            try:
+                                atomic_json(
+                                    handoff,
+                                    "partial-load-failed.json",
+                                    {
+                                        "digest": args.digest,
+                                        "kernel": args.kernel,
+                                        "loaded_modules": loaded,
+                                        "failed_module": failed_module,
+                                        "error": "SIGTERM during cleanup",
+                                        "reason": "interrupted",
+                                    },
+                                )
+                            except Exception as failure:  # noqa: BLE001
+                                print(
+                                    f"load-pair: cannot record interruption: {failure}",
+                                    file=sys.stderr,
+                                )
+                finally:
+                    signal.signal(signal.SIGTERM, previous)
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, cleanup_mask)
+    if result == 0:
+        print(json.dumps(marker, sort_keys=True))
+    return result
+
+
+if __name__ == "__main__":
+    sys.exit(main())
