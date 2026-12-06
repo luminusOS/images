@@ -17,6 +17,7 @@ import os
 import re
 import resource
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,13 @@ DISCOVERY = "/usr/lib/luminusos/sysupdate-discovery"
 PROBE = "luminusos-discovery-probe"
 KEYRING = "/usr/share/luminusos/sysupdate/luminusos.pgp"
 SYSUPDATE = "/usr/lib/systemd/systemd-sysupdate"
+NVIDIA_STORE = os.environ.get("LUMINUSOS_NVIDIA_STORE", "/var/lib/luminusos/nvidia")
+NVIDIA_PAIR = os.environ.get("LUMINUSOS_NVIDIA_PAIR", "/usr/libexec/luminusos/nvidia-pair")
+NVIDIA_VERIFY = os.environ.get(
+    "LUMINUSOS_NVIDIA_VERIFY",
+    "/usr/lib/dracut/modules.d/95luminus-nvidia/verify-pair",
+)
+NVIDIA_CERT = "/usr/share/luminusos/secureboot/nvidia-module-signing.der"
 DEFAULTS = {
     "base_url": "https://download.luminusos.org/sysext",
     "store_cap_mib": 1024,
@@ -1002,6 +1010,147 @@ def discovery():
     return feats
 
 
+def _open_nvidia_store_dir(create: bool) -> int | None:
+    if not os.path.isabs(NVIDIA_STORE):
+        raise ValueError("NVIDIA store path must be absolute")
+    parts = [part for part in NVIDIA_STORE.split("/") if part]
+    if any(part in (".", "..") for part in parts):
+        raise ValueError("invalid NVIDIA store path")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    current = os.open("/", flags)
+    try:
+        for part in parts:
+            try:
+                child = os.open(part, flags, dir_fd=current)
+            except FileNotFoundError:
+                if not create:
+                    return None
+                try:
+                    os.mkdir(part, 0o755, dir_fd=current)
+                except FileExistsError:
+                    pass
+                child = os.open(part, flags, dir_fd=current)
+            os.close(current)
+            current = child
+        result = current
+        current = None
+        return result
+    finally:
+        if current is not None:
+            os.close(current)
+
+
+def nvidia_enabled():
+    directory = _open_nvidia_store_dir(False)
+    if directory is None:
+        return False
+    try:
+        info = os.stat("enabled", dir_fd=directory, follow_symlinks=False)
+        return stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+    except FileNotFoundError:
+        return False
+    finally:
+        os.close(directory)
+
+
+def nvidia_mok_allowed():
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate key")
+            result[key] = value
+        return result
+
+    try:
+        result = subprocess.run(
+            [NVIDIA_PAIR, "check-mok", "--certificate", NVIDIA_CERT],
+            check=True, capture_output=True, text=True, timeout=30,
+        )
+        data = json.loads(
+            result.stdout, object_pairs_hook=unique,
+            parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)),
+        )
+        return isinstance(data, dict) and data.get("allow_activation") is True
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+
+
+def nvidia_pair_valid():
+    try:
+        ident = target_identity(bootc_status(timeout=8), "booted")
+        if not ident or not DIGEST_RE.fullmatch(ident["digest"]) \
+                or ident["version"] != os_release_image_version():
+            return False
+        with tempfile.TemporaryDirectory(prefix="luminus-nvidia-") as work:
+            snapshot = os.path.join(work, "verified")
+            subprocess.run(
+                [NVIDIA_VERIFY, "--store", NVIDIA_STORE, "--digest", ident["digest"],
+                 "--kernel", os.uname().release, "--arch", os.uname().machine,
+                 "--keyring", KEYRING, "--snapshot-dir", snapshot],
+                check=True, capture_output=True, timeout=600,
+            )
+            with open(os.path.join(snapshot, "binding.json")) as f:
+                return json.load(f)["version"] == ident["version"]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return False
+
+
+def nvidia_set_enabled(enabled):
+    directory = _open_nvidia_store_dir(enabled)
+    if directory is None:
+        return
+    try:
+        if not enabled:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink("enabled", dir_fd=directory)
+            os.fsync(directory)
+            return
+        try:
+            info = os.stat("enabled", dir_fd=directory, follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ValueError("invalid NVIDIA opt-in marker")
+        except FileNotFoundError:
+            pass
+        name = f".enabled-{uuid.uuid4().hex}"
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     0o600, dir_fd=directory)
+        try:
+            os.fchmod(fd, 0o644)
+            os.fsync(fd)
+            os.rename(name, "enabled", src_dir_fd=directory, dst_dir_fd=directory)
+            os.fsync(directory)
+        finally:
+            os.close(fd)
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(name, dir_fd=directory)
+    finally:
+        os.close(directory)
+
+
+def nvidia_cli(cmd):
+    if cmd == "enable":
+        if not nvidia_mok_allowed():
+            print(f"NVIDIA activation denied: enroll {NVIDIA_CERT} using mokutil "
+                  "under owner supervision.", file=sys.stderr)
+            return 1
+        if not nvidia_pair_valid():
+            print("NVIDIA activation denied: no valid published pair for the current "
+                  "deployment and kernel; publish one using nvidia-pair publish.",
+                  file=sys.stderr)
+            return 1
+    try:
+        nvidia_set_enabled(cmd == "enable")
+    except (OSError, ValueError) as e:
+        print(f"NVIDIA opt-in failed: {e}", file=sys.stderr)
+        return 1
+    if cmd == "enable":
+        print("NVIDIA enabled; activation occurs on the next boot.")
+    else:
+        print("NVIDIA disabled; Nouveau fallback returns on the next boot.")
+    return 0
+
+
 def features_cli(argv):
     cmd = argv[0] if argv else "list"
     if cmd == "list":
@@ -1012,12 +1161,22 @@ def features_cli(argv):
                 merged = {NAME_RE.match(l.strip()).group(1) for l in f if l.strip()}
         for feat in discovery():
             fid = feat.get("id")
+            if fid == "nvidia":
+                continue
             state = ("merged" if fid in merged else "pending") if fid in sel else "disabled"
             sug = " suggested" if feat.get("suggested") else ""
             print(f"{fid}\t{state}{sug}\t{feat.get('description', '')}")
+        try:
+            nvidia_state = "enabled" if nvidia_enabled() else "disabled"
+        except (OSError, ValueError) as e:
+            print(f"NVIDIA opt-in status failed: {e}", file=sys.stderr)
+            return 1
+        print(f"nvidia\t{nvidia_state}\tNVIDIA")
         return 0
     if cmd in ("enable", "disable") and len(argv) == 2:
         fid = argv[1]
+        if fid == "nvidia":
+            return nvidia_cli(cmd)
         known = {f.get("id") for f in discovery()}
         if fid not in known:
             print(f"unknown feature {fid}", file=sys.stderr)
