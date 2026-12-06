@@ -88,6 +88,10 @@ class TargetEmitterTests(unittest.TestCase):
     def test_reject_invalid_identity(self):
         for version, digest in (
             ("45.A" + "1" * 11, "sha256:" + "2" * 64),
+            ("45.latest", "sha256:" + "2" * 64),
+            ("45.20261125", "sha256:" + "2" * 64),
+            ("45.20261125.1/../x", "sha256:" + "2" * 64),
+            ("45.20261125.1\n", "sha256:" + "2" * 64),
             ("45." + "1" * 12, "sha256:bad"),
         ):
             with self.subTest(version=version), self.assertRaises(ValueError):
@@ -98,6 +102,11 @@ class TargetEmitterTests(unittest.TestCase):
             emitter.validate_identity(
                 "45." + "1" * 12, "sha256:" + "2" * 64, self.core, "different"
             )
+
+    def test_accepts_release_version(self):
+        emitter.validate_identity(
+            "45.20261125.1", "sha256:" + "2" * 64, self.core, "7.3.6-300.fc45.x86_64"
+        )
 
     def test_redirect_cross_origin_rejected(self):
         handler = emitter.SameOriginRedirect()

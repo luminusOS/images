@@ -109,12 +109,24 @@ def sha(data):
 def signing(tmp_path, expired=False):
     home = tmp_path / "gpg"
     home.mkdir(mode=0o700)
-    env = {**os.environ, "GNUPGHOME": str(home)}
+    (home / "gpg-agent.conf").write_text(
+        "allow-loopback-pinentry\npinentry-program /bin/false\n"
+    )
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key
+        not in {"DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "GPG_TTY"}
+    }
+    env["GNUPGHOME"] = str(home)
     subprocess.run(
         [
             "gpg",
             *(["--faked-system-time", "20200101T000000"] if expired else []),
             "--batch",
+            "--no-tty",
+            "--pinentry-mode",
+            "loopback",
             "--passphrase",
             "",
             "--quick-generate-key",
@@ -193,7 +205,7 @@ def bundle(tmp_path, signing):
     manifest = {
         "schema_version": 1,
         "feature": "nvidia",
-        "version": "45.123456789abc",
+        "version": "45.20261125.1",
         "kernel_release": "6.12.0-test",
         "driver_version": "620.70.06",
         "early_cpio_gz": entries["early.cpio.gz"],

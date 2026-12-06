@@ -20,7 +20,7 @@ import nvidia_early as early
 import nvidia_pair_manifest as pair
 
 KERNEL = "6.12.1-200.fc43.x86_64"
-VERSION = "45.0123456789ab"
+VERSION = "45.20261125.1"
 EROFS_MAGIC = struct.pack("<I", 0xE0F5E1E2)
 SOURCE = "source-and-notices.tar.gz"
 ARTIFACTS = ("early_cpio_gz", "runtime_raw", "source_and_notices_tar_gz")
@@ -448,6 +448,10 @@ class ManifestRejectionTest(PairTestCase):
     def test_invalid_versions_rejected_at_build(self):
         for version in (
             "45.ABCDEF012345",
+            "45.latest",
+            "45.20261125",
+            "45.20261125.1/../x",
+            " 45.20261125.1",
             "45.0123456789a",
             "45.0123456789abc",
             "46.0123456789ab",

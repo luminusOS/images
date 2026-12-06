@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
-from test_nvidia_pair_manifest import KERNEL, PairTestCase
+from test_nvidia_pair_manifest import KERNEL, VERSION, PairTestCase
 
 snapshot = importlib.import_module("nvidia_testing_snapshot")
 ROOT = Path(__file__).resolve().parents[1]
@@ -183,7 +183,7 @@ class BindingTests(PairTestCase):
                 "--expected-kernel",
                 KERNEL,
                 "--expected-version",
-                "45.0123456789ab",
+                VERSION,
             ],
             capture_output=True,
             text=True,
