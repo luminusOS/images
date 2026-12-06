@@ -1,0 +1,443 @@
+#!/usr/bin/python3
+import argparse
+import hashlib
+import json
+import os
+import re
+import secrets
+import signal
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+SAFE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
+HASH = re.compile(r"[0-9a-f]{64}")
+LIMIT = 2 << 30
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+EXTENSION = "luminus-nvidia.raw"
+
+
+def interrupted(_signum: int, _frame: object) -> None:
+    raise InterruptedError("SIGTERM")
+
+
+def directory_path(path: str) -> int:
+    fd = os.open("/" if os.path.isabs(path) else ".", DIR_FLAGS)
+    try:
+        for part in Path(path).parts:
+            if part in ("/", "."):
+                continue
+            if part == "..":
+                raise ValueError("invalid directory path")
+            child = os.open(part, DIR_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def read_handoff(directory: int) -> dict[str, str] | None:
+    try:
+        os.stat("partial-load-failed.json", dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        pass
+    else:
+        raise PartialLoad("partial module load failed")
+    try:
+        fd = os.open("handoff.json", FILE_FLAGS, dir_fd=directory)
+    except FileNotFoundError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 65536:
+            raise ValueError("invalid handoff file")
+        with os.fdopen(os.dup(fd), "rb") as source:
+            data = source.read(65537)
+        if len(data) > 65536:
+            raise ValueError("invalid handoff file")
+    finally:
+        os.close(fd)
+    record = json.loads(
+        data,
+        object_pairs_hook=unique_object,
+        parse_constant=lambda _: (_ for _ in ()).throw(ValueError("invalid JSON")),
+    )
+    keys = {"digest", "kernel", "driver", "runtime_sha256", "early_sha256", "status"}
+    if not isinstance(record, dict) or set(record) != keys:
+        raise ValueError("invalid handoff schema")
+    if record["status"] != "loaded":
+        raise ValueError("handoff status is not loaded")
+    if not all(isinstance(record[key], str) for key in keys):
+        raise ValueError("invalid handoff schema")
+    if (
+        not re.fullmatch(r"sha256:[0-9a-f]{64}", record["digest"])
+        or not SAFE.fullmatch(record["kernel"])
+        or not SAFE.fullmatch(record["driver"])
+        or not HASH.fullmatch(record["runtime_sha256"])
+        or not HASH.fullmatch(record["early_sha256"])
+    ):
+        raise ValueError("invalid handoff identity")
+    return record
+
+
+class PartialLoad(ValueError):
+    pass
+
+
+def run_child(command: list[str], timeout: float, *, cancellation: bool = True) -> None:
+    def child_setup() -> None:
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
+
+    oldmask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try:
+        process = subprocess.Popen(
+            command,
+            env=ENV,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            preexec_fn=child_setup,  # noqa: PLW1509
+        )
+    except BaseException:
+        signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
+        raise
+    try:
+        signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
+        deadline = time.monotonic() + timeout
+        while True:
+            if cancellation and signal.SIGTERM in signal.sigpending():
+                signal.sigwait({signal.SIGTERM})
+                raise InterruptedError("SIGTERM")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(command[0], timeout)
+            try:
+                result = process.wait(timeout=min(0.1, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                continue
+        if result:
+            raise RuntimeError("systemd-sysext refresh failed")
+    except BaseException:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
+        raise
+
+
+def booted_digest(command: str) -> str:
+    result = subprocess.run(
+        [command, "status", "--json"],
+        env=ENV,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        timeout=30,
+        check=True,
+    )
+    try:
+        digest = json.loads(result.stdout)["status"]["booted"]["image"]["imageDigest"]
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("invalid bootc status") from error
+    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise ValueError("invalid bootc digest")
+    return digest
+
+
+def temporary(directory: int) -> tuple[str, int]:
+    for _ in range(10):
+        name = ".nvidia-handoff-" + secrets.token_hex(16)
+        try:
+            fd = os.open(
+                name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC,
+                0o600,
+                dir_fd=directory,
+            )
+            return name, fd
+        except FileExistsError:
+            continue
+    raise FileExistsError("cannot create temporary file")
+
+
+def atomic_json(directory: int, name: str, value: dict[str, str]) -> None:
+    temp, fd = temporary(directory)
+    try:
+        with os.fdopen(fd, "wb") as output:
+            output.write((json.dumps(value, sort_keys=True) + "\n").encode())
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temp, name, src_dir_fd=directory, dst_dir_fd=directory)
+        os.fsync(directory)
+    finally:
+        try:
+            os.unlink(temp, dir_fd=directory)
+        except FileNotFoundError:
+            pass
+
+
+def copy_runtime(source: int, output: int, expected: str) -> None:
+    info = os.fstat(source)
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_nlink != 1
+        or not 1152 <= info.st_size <= LIMIT
+    ):
+        raise ValueError("invalid runtime.raw file")
+    digest = hashlib.sha256()
+    length = 0
+    magic = b""
+    with os.fdopen(os.dup(source), "rb") as src, os.fdopen(os.dup(output), "wb") as dst:
+        while chunk := src.read(1 << 20):
+            if length < 1028 and length + len(chunk) > 1024:
+                magic += chunk[max(0, 1024 - length) : 1028 - length]
+            length += len(chunk)
+            if length > LIMIT:
+                raise ValueError("runtime.raw exceeds size limit")
+            digest.update(chunk)
+            dst.write(chunk)
+        if length != info.st_size:
+            raise ValueError("runtime.raw size changed")
+        if magic != bytes.fromhex("e2e1f5e0"):
+            raise ValueError("invalid EROFS image")
+        if digest.hexdigest() != expected:
+            raise ValueError("runtime.raw hash mismatch")
+        dst.flush()
+        os.fchmod(dst.fileno(), 0o644)
+        os.fsync(dst.fileno())
+
+
+def activate(
+    args: argparse.Namespace,
+    handoff_fd: int,
+    record: dict[str, str],
+    previous_handler: object,
+) -> dict[str, str]:
+    fds: list[int] = []
+    temp: str | None = None
+    extensions_fd: int | None = None
+    extension_identity: os.stat_result | None = None
+    published = False
+    sysext_attempted = False
+    primary: BaseException | None = None
+    result: dict[str, str] = {}
+    oldmask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try:
+        if record["digest"] != (args.booted_digest or booted_digest(args.bootc_cmd)):
+            raise ValueError("booted digest mismatch")
+        if record["kernel"] != args.booted_kernel:
+            raise ValueError("booted kernel mismatch")
+        store = directory_path(args.store)
+        fds.append(store)
+        for part in (record["digest"][7:], record["kernel"]):
+            try:
+                store = os.open(part, DIR_FLAGS, dir_fd=store)
+            except OSError as error:
+                raise ValueError("invalid runtime directory") from error
+            fds.append(store)
+        try:
+            source = os.open("runtime.raw", FILE_FLAGS, dir_fd=store)
+        except OSError as error:
+            raise ValueError("cannot open runtime.raw") from error
+        fds.append(source)
+        extensions_fd = directory_path(args.extensions_dir)
+        fds.append(extensions_fd)
+        extension_identity = os.fstat(extensions_fd)
+        temp, target = temporary(extensions_fd)
+        fds.append(target)
+        copy_runtime(source, target, record["runtime_sha256"])
+        if signal.SIGTERM in signal.sigpending():
+            signal.sigwait({signal.SIGTERM})
+            raise InterruptedError("SIGTERM")
+        os.replace(temp, EXTENSION, src_dir_fd=extensions_fd, dst_dir_fd=extensions_fd)
+        published = True
+        temp = None
+        os.fsync(extensions_fd)
+        if signal.SIGTERM in signal.sigpending():
+            signal.sigwait({signal.SIGTERM})
+            raise InterruptedError("SIGTERM")
+        sysext_attempted = True
+        run_child([args.sysext_cmd, "refresh"], args.timeout)
+        result = {
+            key: record[key] for key in ("digest", "kernel", "driver", "runtime_sha256")
+        }
+        result["extension_path"] = str(Path(args.extensions_dir) / EXTENSION)
+        atomic_json(handoff_fd, "runtime-activated.json", result)
+    except BaseException as error:  # noqa: BLE001
+        primary = error
+
+    errors: list[str] = []
+    if temp is not None and extensions_fd is not None:
+        try:
+            os.unlink(temp, dir_fd=extensions_fd)
+        except Exception as error:  # noqa: BLE001
+            errors.append(f"temporary cleanup failed: {error}")
+    for fd in reversed(fds):
+        if fd == extensions_fd:
+            continue
+        try:
+            os.close(fd)
+        except Exception as error:  # noqa: BLE001
+            errors.append(f"close failed: {error}")
+    if primary is None and errors:
+        primary = RuntimeError("; ".join(errors))
+        errors.clear()
+
+    def rollback(error: BaseException) -> None:
+        nonlocal extensions_fd
+        targets = []
+        if extensions_fd is not None and (published or isinstance(error, OSError)):
+            targets.append((extensions_fd, EXTENSION))
+        if published:
+            targets.append((handoff_fd, "runtime-activated.json"))
+        for directory, name in targets:
+            try:
+                os.unlink(name, dir_fd=directory)
+            except FileNotFoundError:
+                pass
+            except Exception as cleanup_error:  # noqa: BLE001
+                errors.append(f"extension cleanup failed: {cleanup_error}")
+            try:
+                os.fsync(directory)
+            except Exception as cleanup_error:  # noqa: BLE001
+                errors.append(f"extension fsync failed: {cleanup_error}")
+        cleanup_refresh_error = None
+        if sysext_attempted:
+            try:
+                run_child(
+                    [args.sysext_cmd, "refresh"], args.timeout, cancellation=False
+                )
+            except Exception as cleanup_error:  # noqa: BLE001
+                cleanup_refresh_error = str(cleanup_error)
+                errors.append(f"cleanup refresh failed: {cleanup_refresh_error}")
+        if extensions_fd is not None:
+            fd = extensions_fd
+            extensions_fd = None
+            try:
+                os.close(fd)
+            except OSError as close_error:
+                errors.append(f"rollback directory close failed: {close_error}")
+        failure = {"cause": str(error)}
+        if cleanup_refresh_error is not None:
+            failure["cleanup_refresh_error"] = cleanup_refresh_error
+        if errors:
+            failure["rollback_errors"] = "; ".join(errors)
+        try:
+            atomic_json(handoff_fd, "runtime-handoff-failed.json", failure)
+        except Exception as cleanup_error:  # noqa: BLE001
+            errors.append(f"failure record failed: {cleanup_error}")
+
+    try:
+        if signal.SIGTERM in signal.sigpending():
+            signal.sigwait({signal.SIGTERM})
+            if primary is None:
+                primary = InterruptedError("SIGTERM")
+        if primary is not None:
+            rollback(primary)
+        if extensions_fd is not None:
+            try:
+                os.close(extensions_fd)
+            except OSError as error:
+                extensions_fd = None
+                if primary is None:
+                    primary = error
+                    try:
+                        reopened = directory_path(args.extensions_dir)
+                        try:
+                            current = os.fstat(reopened)
+                            if extension_identity is None or (
+                                current.st_dev,
+                                current.st_ino,
+                            ) != (extension_identity.st_dev, extension_identity.st_ino):
+                                raise OSError("extension directory changed")
+                        except OSError:
+                            os.close(reopened)
+                            raise
+                        extensions_fd = reopened
+                    except OSError as reopen_error:
+                        errors.append(f"extension reopen failed: {reopen_error}")
+                    rollback(primary)
+                else:
+                    errors.append(f"close failed: {error}")
+        signal.signal(signal.SIGTERM, previous_handler)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
+    if errors:
+        detail = "; ".join(errors)
+        if primary is not None:
+            raise RuntimeError(f"{primary}; {detail}") from primary
+        raise RuntimeError(detail)
+    if primary is not None:
+        raise primary
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--handoff-dir", default="/run/luminusos-nvidia-handoff")
+    parser.add_argument("--extensions-dir", default="/run/extensions")
+    parser.add_argument("--store", default="/var/lib/luminusos/nvidia")
+    parser.add_argument("--booted-digest")
+    parser.add_argument("--booted-kernel", default=os.uname().release)
+    parser.add_argument("--bootc-cmd", default="bootc")
+    parser.add_argument("--sysext-cmd", default="systemd-sysext")
+    parser.add_argument("--timeout", type=float, default=30)
+    args = parser.parse_args()
+    previous = signal.getsignal(signal.SIGTERM)
+    try:
+        signal.signal(signal.SIGTERM, interrupted)
+        if not 0 < args.timeout <= 300:
+            raise ValueError("invalid timeout")
+        try:
+            handoff_fd = os.open(args.handoff_dir, DIR_FLAGS)
+        except FileNotFoundError:
+            print(json.dumps({"status": "inactive"}))
+            return 0
+        try:
+            record = read_handoff(handoff_fd)
+            if record is None:
+                print(json.dumps({"status": "inactive"}))
+                return 0
+            result = activate(args, handoff_fd, record, previous)
+            print(json.dumps({"status": "activated", **result}, sort_keys=True))
+            return 0
+        finally:
+            os.close(handoff_fd)
+    except PartialLoad as error:
+        print(f"nvidia-handoff-activate: {error}", file=sys.stderr)
+        return 2
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f"nvidia-handoff-activate: {error}", file=sys.stderr)
+        return 1
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
