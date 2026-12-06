@@ -54,7 +54,7 @@ class LoaderTests(unittest.TestCase):
         ]
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(dir="/tmp/opencode")
+        self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.snapshot = self.root / "snapshot"
