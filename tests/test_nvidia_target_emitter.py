@@ -218,11 +218,46 @@ class WorkflowTests(unittest.TestCase):
         attest = text.split("uses: actions/attest@", 1)[1].split("      - ", 1)[0]
         self.assertIn("push-to-registry: false", attest)
         self.assertIn("create-storage-record: false", attest)
-        self.assertIn(r"^ghcr\.io/luminusos/workstation@sha256:[0-9a-f]{64}$", text)
         blocks = re.findall(r"(?ms)^        run: \|\n(.*?)(?=^      - |\Z)", text)
         self.assertTrue(blocks)
         for block in blocks:
             self.assertNotIn("${{ inputs.", block)
+
+    def test_workstation_reference_validation_and_repository_preservation(self):
+        text = (ROOT / ".github/workflows/nvidia-testing-target.yml").read_text()
+        block = text.split("          root=", 1)[0]
+        validation = next(
+            line.strip()
+            for line in block.splitlines()
+            if '[[ "$WORKSTATION_REF" =~' in line
+        )
+        digest = "a" * 64
+        for repository in ("luminusos-workstation", "luminusos-candidates"):
+            ref = f"ghcr.io/luminusos/{repository}@sha256:{digest}"
+            result = subprocess.run(
+                ["bash", "-c", validation],
+                env={**os.environ, "WORKSTATION_REF": ref},
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, ref)
+        for ref in (
+            "ghcr.io/luminusos/luminusos-workstation:testing",
+            f"ghcr.io/luminusos/workstation@sha256:{digest}",
+            f"ghcr.io/other/luminusos-workstation@sha256:{digest}",
+            f"ghcr.io/luminusos/luminusos-candidates@sha256:{digest[:-1]}",
+            f"ghcr.io/luminusos/luminusos-candidates@sha256:{digest.upper()}",
+            f"ghcr.io/luminusos/luminusos-workstation@sha256:{digest}\n",
+        ):
+            with self.subTest(ref=ref):
+                result = subprocess.run(
+                    ["bash", "-c", validation],
+                    env={**os.environ, "WORKSTATION_REF": ref},
+                    check=False,
+                )
+                self.assertNotEqual(result.returncode, 0)
+        self.assertIn('image="${WORKSTATION_REF%@*}@$manifest"', text)
+        self.assertIn("shared/release/candidate.pub", text)
+        self.assertIn("--authfile", text)
 
     def test_unsigned_signature_tags_rejected(self):
         with self.assertRaises(ValueError):
