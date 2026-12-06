@@ -2,6 +2,7 @@ import contextlib
 import importlib.machinery
 import importlib.util
 import io
+import json
 import stat
 import tempfile
 import unittest
@@ -145,15 +146,16 @@ class NvidiaFeaturesTests(unittest.TestCase):
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
         bundle, _ = fixture.make_bundle()
+        version = json.loads((bundle / "binding.json").read_text())["version"]
         self.valid.stop()
         self.module.NVIDIA_STORE = str(fixture.store)
         self.module.NVIDIA_VERIFY = str(pair_fixture.VERIFY)
         self.module.KEYRING = str(fixture.keyring)
         self.module.target_identity = lambda status, which: {
             "digest": fixture.digest,
-            "version": "45.0123456789ab",
+            "version": version,
         }
-        self.module.os_release_image_version = lambda: "45.0123456789ab"
+        self.module.os_release_image_version = lambda: version
         with mock.patch.object(
             self.module.os,
             "uname",
