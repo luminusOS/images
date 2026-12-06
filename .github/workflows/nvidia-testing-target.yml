@@ -44,16 +44,26 @@ jobs:
         id: workstation
         env:
           WORKSTATION_REF: ${{ inputs.workstation_ref }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -Eeuo pipefail
           umask 077
           [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
-          [[ "$WORKSTATION_REF" =~ ^ghcr\.io/luminusos/workstation@sha256:[0-9a-f]{64}$ ]]
+          [[ "$WORKSTATION_REF" =~ ^ghcr\.io/luminusos/luminusos-(workstation|candidates)@sha256:[0-9a-f]{64}$ ]]
           root="$RUNNER_TEMP/nvidia-target-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           mkdir -m 700 "$root"
-          cosign verify --key shared/trust/etc/pki/containers/luminusos.pub "$WORKSTATION_REF" > /dev/null
-          skopeo inspect --raw "docker://$WORKSTATION_REF" > "$root/index.json"
+          export DOCKER_CONFIG="$root/docker"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin > /dev/null
+          unset GH_TOKEN
+          auth="$DOCKER_CONFIG/config.json"
+          key=shared/trust/etc/pki/containers/luminusos.pub
+          if [[ "${WORKSTATION_REF%@*}" == ghcr.io/luminusos/luminusos-candidates ]]; then
+            key=shared/release/candidate.pub
+          fi
+          cosign verify --key "$key" "$WORKSTATION_REF" > /dev/null
+          skopeo inspect --authfile "$auth" --raw "docker://$WORKSTATION_REF" > "$root/index.json"
           export ROOT="$root"
           manifest="$(python3 - <<'PY'
           import hashlib, json, os, re
@@ -72,9 +82,9 @@ jobs:
           print(matches[0]["digest"])
           PY
           )"
-          image="ghcr.io/luminusos/workstation@$manifest"
-          skopeo inspect --raw "docker://$image" > "$root/manifest.json"
-          skopeo copy "docker://$image" "oci:$root/oci:target" > /dev/null
+          image="${WORKSTATION_REF%@*}@$manifest"
+          skopeo inspect --authfile "$auth" --raw "docker://$image" > "$root/manifest.json"
+          skopeo copy --authfile "$auth" "docker://$image" "oci:$root/oci:target" > /dev/null
           export MANIFEST="$manifest"
           version="$(python3 - <<'PY'
           import hashlib, json, os, re
@@ -99,7 +109,7 @@ jobs:
           print(version)
           PY
           )"
-          sudo podman pull "$image" > /dev/null
+          sudo podman pull --authfile "$auth" "$image" > /dev/null
           printf '%s' "$image" > "$root/image"
           sudo podman image mount "$image" | tee "$root/mount" > /dev/null
           mount="$(cat "$root/mount")"
