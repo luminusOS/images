@@ -145,7 +145,25 @@ jobs:
             rpm_args+=(--define '_db_backend sqlite')
           fi
           sudo rpm "${rpm_args[@]}" -q kernel-core --qf '%{NAME}\n%{EPOCH}\n%{VERSION}\n%{RELEASE}\n%{ARCH}\n' | tee "$root/core" > /dev/null
-          sudo install -m 600 -o "$(id -u)" -g "$(id -g)" "$mount/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-45-primary" "$root/key"
+          key_file="$(sudo python3 - "$mount" <<'PY'
+          import sys
+          from pathlib import Path
+
+          mount = Path(sys.argv[1]).resolve(strict=True)
+          for name in ("usr/share/pki/rpm-gpg/RPM-GPG-KEY-fedora-45-primary", "etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-45-primary", "usr/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-45-primary"):
+              try:
+                  key = (mount / name).resolve(strict=True)
+              except FileNotFoundError:
+                  continue
+              if not key.is_relative_to(mount):
+                  raise SystemExit("Fedora key escapes mounted workstation")
+              if key.is_file():
+                  print(key)
+                  sys.exit(0)
+          raise SystemExit("No Fedora key found in mounted workstation")
+          PY
+          )"
+          sudo install -m 600 -o "$(id -u)" -g "$(id -g)" "$key_file" "$root/key"
           core="$(python3 - <<'PY'
           import json, os
           from pathlib import Path
