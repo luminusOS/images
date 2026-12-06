@@ -210,11 +210,100 @@ class TargetEmitterTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_bootc_key_resolution(self):
+        text = (ROOT / ".github/workflows/nvidia-testing-target.yml").read_text()
+        script = text.split("          key_file=", 1)[1].split("          core=", 1)[0]
+        for scenario in (
+            "usr-share",
+            "usr-share-precedence",
+            "etc",
+            "usr-etc",
+            "internal",
+            "absolute",
+            "relative",
+            "missing",
+        ):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                mount = root / "mount"
+                mount.mkdir()
+                candidate = (
+                    mount
+                    / (
+                        "usr/share"
+                        if scenario.startswith("usr-share")
+                        else "usr/etc"
+                        if scenario == "usr-etc"
+                        else "etc"
+                    )
+                    / "pki/rpm-gpg/RPM-GPG-KEY-fedora-45-primary"
+                )
+                candidate.parent.mkdir(parents=True)
+                if scenario in ("usr-share", "usr-share-precedence", "etc", "usr-etc"):
+                    candidate.write_text(scenario)
+                    if scenario == "usr-share-precedence":
+                        for prefix in ("etc", "usr/etc"):
+                            fallback = mount / prefix / "pki/rpm-gpg" / candidate.name
+                            fallback.parent.mkdir(parents=True)
+                            fallback.write_text("fallback")
+                    if scenario == "etc":
+                        fallback = mount / "usr/etc/pki/rpm-gpg" / candidate.name
+                        fallback.parent.mkdir(parents=True)
+                        fallback.write_text("fallback")
+                elif scenario != "missing":
+                    target = (
+                        mount / "usr/share/key"
+                        if scenario == "internal"
+                        else root / "outside"
+                    )
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text("key")
+                    candidate.symlink_to(
+                        target
+                        if scenario == "absolute"
+                        else os.path.relpath(target, candidate.parent)
+                    )
+                fake = root / "sudo"
+                fake.write_text('#!/bin/bash\n"$@"\n')
+                fake.chmod(0o755)
+                result = subprocess.run(
+                    [
+                        "bash",
+                        "-c",
+                        "set -Eeuo pipefail\n"
+                        + textwrap.dedent("          key_file=" + script),
+                    ],
+                    env={
+                        **os.environ,
+                        "PATH": f"{root}:{os.environ['PATH']}",
+                        "mount": str(mount),
+                        "root": str(root),
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if scenario in (
+                    "usr-share",
+                    "usr-share-precedence",
+                    "etc",
+                    "usr-etc",
+                    "internal",
+                ):
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(
+                        (root / "key").read_text(),
+                        "key" if scenario == "internal" else scenario,
+                    )
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse((root / "key").exists())
+
     def test_bootc_rpmdb_resolution(self):
         text = (ROOT / ".github/workflows/nvidia-testing-target.yml").read_text()
-        script = text.split("          rpmdb=\n", 1)[1].split(
-            "          sudo install -m 600", 1
-        )[0]
+        script = text.split("          rpmdb=\n", 1)[1].split("          key_file=", 1)[
+            0
+        ]
         for path, filename in (
             ("usr/share/rpm", "rpmdb.sqlite"),
             ("usr/lib/sysimage/rpm", "rpmdb.sqlite"),
@@ -262,9 +351,9 @@ class WorkflowTests(unittest.TestCase):
 
     def test_bootc_rpmdb_rejects_symlinks_outside_mount(self):
         text = (ROOT / ".github/workflows/nvidia-testing-target.yml").read_text()
-        script = text.split("          rpmdb=\n", 1)[1].split(
-            "          sudo install -m 600", 1
-        )[0]
+        script = text.split("          rpmdb=\n", 1)[1].split("          key_file=", 1)[
+            0
+        ]
         for link_type in (
             "absolute-directory",
             "relative-directory",
@@ -324,9 +413,9 @@ class WorkflowTests(unittest.TestCase):
 
     def test_bootc_rpmdb_missing_fails_closed(self):
         text = (ROOT / ".github/workflows/nvidia-testing-target.yml").read_text()
-        script = text.split("          rpmdb=\n", 1)[1].split(
-            "          sudo install -m 600", 1
-        )[0]
+        script = text.split("          rpmdb=\n", 1)[1].split("          key_file=", 1)[
+            0
+        ]
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp) / "sudo"
             fake.write_text('#!/bin/bash\n"$@"\n')
