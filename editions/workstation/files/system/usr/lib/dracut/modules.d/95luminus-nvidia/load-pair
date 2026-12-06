@@ -195,7 +195,10 @@ def snapshot(args):
             or binding["architecture"] != "x86_64"
             or binding["kernel"] != args.kernel
             or not isinstance(binding["version"], str)
-            or not re.fullmatch(r"45\.[0-9a-f]{12}", binding["version"])
+            or not re.fullmatch(
+                r"(?:[0-9]+\.[0-9]{8}\.[0-9]+|45\.[0-9a-f]{12})",
+                binding["version"],
+            )
             or not isinstance(binding["snapshot_sha256"], str)
             or not re.fullmatch(r"[0-9a-f]{64}", binding["snapshot_sha256"])
             or binding.get("pair_manifest_sha256") != digest

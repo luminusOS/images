@@ -49,6 +49,15 @@ class LoadActivationTests(unittest.TestCase):
         self.assertIn("invalid image binding", result.stderr)
         self.assertFalse((self.handoff / "handoff.json").exists())
 
+    def test_dated_version_is_accepted(self):
+        binding = self.snapshot / "binding.json"
+        record = json.loads(binding.read_text())
+        record["version"] = "45.20261125.1"
+        binding.write_text(json.dumps(record))
+        result = self.run_loader()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.handoff / "handoff.json").exists())
+
     def test_invalid_bindings_never_load_modules(self):
         binding = self.snapshot / "binding.json"
         original = binding.read_text()
@@ -59,6 +68,7 @@ class LoadActivationTests(unittest.TestCase):
             ("architecture", "arm64"),
             ("schema", True),
             ("version", "invalid"),
+            ("version", "45.latest"),
             ("snapshot_sha256", "bad"),
             ("sha256sums_sha256", "bad"),
             ("extra", "unexpected"),
