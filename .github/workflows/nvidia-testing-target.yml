@@ -113,7 +113,38 @@ jobs:
           printf '%s' "$image" > "$root/image"
           sudo podman image mount "$image" | tee "$root/mount" > /dev/null
           mount="$(cat "$root/mount")"
-          sudo rpm --root "$mount" -q kernel-core --qf '%{NAME}\n%{EPOCH}\n%{VERSION}\n%{RELEASE}\n%{ARCH}\n' | tee "$root/core" > /dev/null
+          rpmdb=
+          rpmdb_file="$(sudo python3 - "$mount" <<'PY'
+          import sys
+          from pathlib import Path
+
+          mount = Path(sys.argv[1]).resolve(strict=True)
+          for name in ("usr/share/rpm", "usr/lib/sysimage/rpm", "var/lib/rpm"):
+              try:
+                  directory = (mount / name).resolve(strict=True)
+              except FileNotFoundError:
+                  continue
+              if not directory.is_relative_to(mount):
+                  raise SystemExit("RPM database directory escapes mounted workstation")
+              for filename in ("rpmdb.sqlite", "Packages"):
+                  try:
+                      database = (directory / filename).resolve(strict=True)
+                  except FileNotFoundError:
+                      continue
+                  if not database.is_relative_to(mount):
+                      raise SystemExit("RPM database file escapes mounted workstation")
+                  if database.is_file():
+                      print(directory / filename)
+                      sys.exit(0)
+          raise SystemExit("No RPM database found in mounted workstation")
+          PY
+          )"
+          rpmdb="${rpmdb_file%/*}"
+          rpm_args=(--dbpath "$rpmdb")
+          if [[ "${rpmdb_file##*/}" == rpmdb.sqlite ]]; then
+            rpm_args+=(--define '_db_backend sqlite')
+          fi
+          sudo rpm "${rpm_args[@]}" -q kernel-core --qf '%{NAME}\n%{EPOCH}\n%{VERSION}\n%{RELEASE}\n%{ARCH}\n' | tee "$root/core" > /dev/null
           sudo install -m 600 -o "$(id -u)" -g "$(id -g)" "$mount/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-45-primary" "$root/key"
           core="$(python3 - <<'PY'
           import json, os

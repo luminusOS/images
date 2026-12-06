@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -209,6 +210,144 @@ class TargetEmitterTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_bootc_rpmdb_resolution(self):
+        text = (ROOT / ".github/workflows/nvidia-testing-target.yml").read_text()
+        script = text.split("          rpmdb=\n", 1)[1].split(
+            "          sudo install -m 600", 1
+        )[0]
+        for path, filename in (
+            ("usr/share/rpm", "rpmdb.sqlite"),
+            ("usr/lib/sysimage/rpm", "rpmdb.sqlite"),
+            ("var/lib/rpm", "Packages"),
+        ):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                db = root / "mount" / path
+                db.mkdir(parents=True)
+                (db / filename).touch()
+                if path == "usr/share/rpm":
+                    fallback = root / "mount/usr/lib/sysimage/rpm"
+                    fallback.mkdir(parents=True)
+                    (fallback / "rpmdb.sqlite").touch()
+                fake = root / "sudo"
+                fake.write_text(
+                    '#!/bin/bash\nif [[ "$1" == rpm ]]; then '
+                    'printf "%s\\n" "$@" > "$ARGS"; else "$@"; fi\n'
+                )
+                fake.chmod(0o755)
+                result = subprocess.run(
+                    [
+                        "bash",
+                        "-c",
+                        "set -Eeuo pipefail\nrpmdb=\n" + textwrap.dedent(script),
+                    ],
+                    env={
+                        **os.environ,
+                        "PATH": f"{root}:{os.environ['PATH']}",
+                        "mount": str(root / "mount"),
+                        "root": str(root),
+                        "ARGS": str(root / "args"),
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                args = (root / "args").read_text().splitlines()
+                self.assertIn(str(db), args)
+                self.assertNotIn("--root", args)
+                self.assertEqual(
+                    "_db_backend sqlite" in args, filename == "rpmdb.sqlite"
+                )
+
+    def test_bootc_rpmdb_rejects_symlinks_outside_mount(self):
+        text = (ROOT / ".github/workflows/nvidia-testing-target.yml").read_text()
+        script = text.split("          rpmdb=\n", 1)[1].split(
+            "          sudo install -m 600", 1
+        )[0]
+        for link_type in (
+            "absolute-directory",
+            "relative-directory",
+            "absolute-file",
+            "relative-file",
+        ):
+            with (
+                self.subTest(link_type=link_type),
+                tempfile.TemporaryDirectory() as tmp,
+            ):
+                root = Path(tmp)
+                mount = root / "mount"
+                outside = root / "outside"
+                outside.mkdir()
+                (outside / "rpmdb.sqlite").touch()
+                candidate = mount / "usr/share/rpm"
+                candidate.parent.mkdir(parents=True)
+                target = (
+                    outside
+                    if link_type.endswith("directory")
+                    else outside / "rpmdb.sqlite"
+                )
+                if link_type.endswith("file"):
+                    candidate.mkdir()
+                    link = candidate / "rpmdb.sqlite"
+                else:
+                    link = candidate
+                link.symlink_to(
+                    target
+                    if link_type.startswith("absolute")
+                    else os.path.relpath(target, link.parent)
+                )
+                fake = root / "sudo"
+                fake.write_text(
+                    '#!/bin/bash\nif [[ "$1" == rpm ]]; then touch "$CALLED"; '
+                    'else "$@"; fi\n'
+                )
+                fake.chmod(0o755)
+                result = subprocess.run(
+                    [
+                        "bash",
+                        "-c",
+                        "set -Eeuo pipefail\nrpmdb=\n" + textwrap.dedent(script),
+                    ],
+                    env={
+                        **os.environ,
+                        "PATH": f"{root}:{os.environ['PATH']}",
+                        "mount": str(mount),
+                        "root": str(root),
+                        "CALLED": str(root / "called"),
+                    },
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((root / "called").exists())
+
+    def test_bootc_rpmdb_missing_fails_closed(self):
+        text = (ROOT / ".github/workflows/nvidia-testing-target.yml").read_text()
+        script = text.split("          rpmdb=\n", 1)[1].split(
+            "          sudo install -m 600", 1
+        )[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "sudo"
+            fake.write_text('#!/bin/bash\n"$@"\n')
+            fake.chmod(0o755)
+            result = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    "set -Eeuo pipefail\nrpmdb=\n" + textwrap.dedent(script),
+                ],
+                env={
+                    **os.environ,
+                    "PATH": f"{tmp}:{os.environ['PATH']}",
+                    "mount": tmp,
+                    "root": tmp,
+                },
+                capture_output=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+
     def test_workflow_hardening(self):
         text = (ROOT / ".github/workflows/nvidia-testing-target.yml").read_text()
         for value in (
@@ -231,6 +370,17 @@ class WorkflowTests(unittest.TestCase):
         self.assertTrue(blocks)
         for block in blocks:
             self.assertNotIn("${{ inputs.", block)
+            for line in block.splitlines():
+                if line.lstrip().startswith("sudo ") and "|" not in line:
+                    self.assertNotRegex(line, r">\s*(?!/dev/null)\S+")
+            result = subprocess.run(
+                ["bash", "-n"],
+                input=textwrap.dedent(block),
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_workstation_reference_validation_and_repository_preservation(self):
         text = (ROOT / ".github/workflows/nvidia-testing-target.yml").read_text()
