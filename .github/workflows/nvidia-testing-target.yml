@@ -1,0 +1,152 @@
+name: NVIDIA testing target
+
+on:
+  workflow_dispatch:
+    inputs:
+      workstation_ref:
+        description: Immutable Workstation OCI reference
+        type: string
+        required: true
+      kernel_devel_url:
+        description: Optional canonical Fedora Koji kernel-devel URL
+        type: string
+        required: false
+
+permissions: {}
+
+jobs:
+  target:
+    if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+      attestations: write
+    outputs:
+      target_id: ${{ steps.target.outputs.target_id }}
+      target_json: ${{ steps.target.outputs.target_json }}
+      kernel_devel_url: ${{ steps.target.outputs.kernel_devel_url }}
+      platform_manifest_digest: ${{ steps.target.outputs.platform_manifest_digest }}
+      kernel: ${{ steps.target.outputs.kernel }}
+      version: ${{ steps.target.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532
+        with:
+          cosign-release: v2.6.5
+      - name: Install inspection tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends skopeo podman rpm gnupg
+      - name: Resolve signed workstation and inspect files without execution
+        id: workstation
+        env:
+          WORKSTATION_REF: ${{ inputs.workstation_ref }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          [[ "$WORKSTATION_REF" =~ ^ghcr\.io/luminusos/workstation@sha256:[0-9a-f]{64}$ ]]
+          root="$RUNNER_TEMP/nvidia-target-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -m 700 "$root"
+          cosign verify --key shared/trust/etc/pki/containers/luminusos.pub "$WORKSTATION_REF" > /dev/null
+          skopeo inspect --raw "docker://$WORKSTATION_REF" > "$root/index.json"
+          export ROOT="$root"
+          manifest="$(python3 - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          raw = (Path(os.environ["ROOT"]) / "index.json").read_bytes()
+          if len(raw) > 1024 * 1024 or "sha256:" + hashlib.sha256(raw).hexdigest() != os.environ["WORKSTATION_REF"].split("@")[1]:
+              raise SystemExit("workstation digest mismatch")
+          index = json.loads(raw)
+          indexes = ("application/vnd.oci.image.index.v1+json", "application/vnd.docker.distribution.manifest.list.v2+json")
+          types = ("application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json")
+          if index.get("schemaVersion") != 2 or index.get("mediaType") not in indexes or not isinstance(index.get("manifests"), list):
+              raise SystemExit("expected OCI index")
+          matches = [m for m in index["manifests"] if isinstance(m, dict) and m.get("platform", {}).get("os") == "linux" and m.get("platform", {}).get("architecture") == "amd64"]
+          if len(matches) != 1 or matches[0].get("mediaType") not in types or not re.fullmatch(r"sha256:[0-9a-f]{64}", matches[0].get("digest", "")):
+              raise SystemExit("expected one linux/amd64 platform manifest")
+          print(matches[0]["digest"])
+          PY
+          )"
+          image="ghcr.io/luminusos/workstation@$manifest"
+          skopeo inspect --raw "docker://$image" > "$root/manifest.json"
+          skopeo copy "docker://$image" "oci:$root/oci:target" > /dev/null
+          export MANIFEST="$manifest"
+          version="$(python3 - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          root = Path(os.environ["ROOT"])
+          raw = (root / "manifest.json").read_bytes()
+          if len(raw) > 1024 * 1024 or "sha256:" + hashlib.sha256(raw).hexdigest() != os.environ["MANIFEST"]:
+              raise SystemExit("platform digest mismatch")
+          manifest = json.loads(raw)
+          if manifest.get("schemaVersion") != 2 or manifest.get("mediaType") not in ("application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json"):
+              raise SystemExit("expected platform manifest, not index")
+          digest = manifest.get("config", {}).get("digest", "")
+          if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+              raise SystemExit("invalid platform config descriptor")
+          config_raw = (root / "oci" / "blobs" / "sha256" / digest[7:]).read_bytes()
+          if len(config_raw) > 1024 * 1024 or "sha256:" + hashlib.sha256(config_raw).hexdigest() != digest:
+              raise SystemExit("platform config digest mismatch")
+          config = json.loads(config_raw)
+          version = config.get("config", {}).get("Labels", {}).get("org.opencontainers.image.version", "")
+          if config.get("os") != "linux" or config.get("architecture") != "amd64" or not re.fullmatch(r"45\.[0-9a-f]{12}", version):
+              raise SystemExit("invalid platform or version")
+          print(version)
+          PY
+          )"
+          sudo podman pull "$image" > /dev/null
+          printf '%s' "$image" > "$root/image"
+          sudo podman image mount "$image" | tee "$root/mount" > /dev/null
+          mount="$(cat "$root/mount")"
+          sudo rpm --root "$mount" -q kernel-core --qf '%{NAME}\n%{EPOCH}\n%{VERSION}\n%{RELEASE}\n%{ARCH}\n' | tee "$root/core" > /dev/null
+          sudo install -m 600 -o "$(id -u)" -g "$(id -g)" "$mount/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-45-primary" "$root/key"
+          core="$(python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          parts = (Path(os.environ["ROOT"]) / "core").read_text().splitlines()
+          if len(parts) != 5:
+              raise SystemExit("expected one kernel-core")
+          parts[1] = "0" if parts[1] in ("(none)", "") else parts[1]
+          print(json.dumps(dict(zip(("name", "epoch", "version", "release", "arch"), parts)), separators=(",", ":")))
+          PY
+          )"
+          kernel="$(python3 -c 'import json,sys; c=json.loads(sys.argv[1]); print(c["version"]+"-"+c["release"]+"."+c["arch"])' "$core")"
+          PYTHONDONTWRITEBYTECODE=1 python3 -c 'import json,sys; sys.path.insert(0, ".github/scripts/workflow"); import nvidia_target_emitter as e; e.validate_identity(sys.argv[1],sys.argv[2],json.loads(sys.argv[3]),sys.argv[4])' "$version" "$manifest" "$core" "$kernel"
+          printf 'manifest=%s\nversion=%s\ncore=%s\nkernel=%s\n' "$manifest" "$version" "$core" "$kernel" >> "$GITHUB_OUTPUT"
+      - name: Verify kernel-devel and emit public target
+        id: target
+        env:
+          VERSION: ${{ steps.workstation.outputs.version }}
+          MANIFEST: ${{ steps.workstation.outputs.manifest }}
+          CORE: ${{ steps.workstation.outputs.core }}
+          KERNEL: ${{ steps.workstation.outputs.kernel }}
+          KERNEL_DEVEL_URL: ${{ inputs.kernel_devel_url }}
+        run: |
+          set -Eeuo pipefail
+          root="$RUNNER_TEMP/nvidia-target-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/workflow/nvidia_target_emitter.py \
+            --version "$VERSION" --manifest "$MANIFEST" --core "$CORE" --kernel "$KERNEL" \
+            --key "$root/key" --url "$KERNEL_DEVEL_URL" --scratch "$root" --output "$root/target.json"
+      - name: Attest public target
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ runner.temp }}/nvidia-target-${{ github.run_id }}-${{ github.run_attempt }}/target.json
+          push-to-registry: false
+          create-storage-record: false
+          show-summary: false
+      - name: Remove scratch files
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          root="$RUNNER_TEMP/nvidia-target-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if [[ -s "$root/mount" && -s "$root/image" ]]; then
+            sudo podman image unmount "$(cat "$root/image")"
+          fi
+          sudo rm -rf -- "$root"
