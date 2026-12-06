@@ -1,0 +1,17 @@
+[Unit]
+Description=Activate the NVIDIA runtime for the initramfs handoff
+After=local-fs.target systemd-sysext.service luminusos-sysext-activate.service
+Before=display-manager.service luminusos-features.target luminusos-sysext-units.service multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+NoNewPrivileges=yes
+RuntimeDirectory=extensions
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=120s
+ExecStart=/usr/libexec/luminusos/nvidia-handoff-activate
+
+[Install]
+WantedBy=multi-user.target
