@@ -1,0 +1,285 @@
+name: NVIDIA Testing Candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_json:
+        description: Trusted target JSON
+        required: true
+        type: string
+      image_receipt_json:
+        description: Candidate image receipt JSON
+        required: true
+        type: string
+      expected_receipt_json:
+        description: Independently verified image receipt JSON
+        required: true
+        type: string
+      producer_workflow_ref:
+        description: Producer workflow ref
+        required: true
+        type: string
+      producer_sha:
+        description: Producer commit SHA
+        required: true
+        type: string
+      producer_run_id:
+        description: Producer run ID
+        required: true
+        type: string
+      producer_run_attempt:
+        description: Producer run attempt
+        required: true
+        type: string
+      manifest_sha256:
+        description: Independently verified candidate manifest SHA-256
+        required: true
+        type: string
+      version:
+        description: Expected candidate version
+        required: true
+        type: string
+      kernel_devel_url:
+        description: HTTPS URL of the matching kernel-devel RPM
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  sign-modules:
+    if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    environment: testing-nvidia-module-signing
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      signed_pair_key: ${{ steps.sign.outputs.signed_pair_key }}
+      signed_pair_sha256: ${{ steps.sign.outputs.signed_pair_sha256 }}
+      signed_pair_size: ${{ steps.sign.outputs.signed_pair_size }}
+      early_sha256: ${{ steps.sign.outputs.early_sha256 }}
+      runtime_sha256: ${{ steps.sign.outputs.runtime_sha256 }}
+      source_sha256: ${{ steps.sign.outputs.source_sha256 }}
+      pair_manifest_sha256: ${{ steps.sign.outputs.pair_manifest_sha256 }}
+      version: ${{ steps.sign.outputs.version }}
+      kernel: ${{ steps.sign.outputs.kernel }}
+      image_digest: ${{ steps.sign.outputs.image_digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install signing tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends erofs-utils rpm rpm2cpio cpio kmod gnupg curl
+      - name: Create private scratch
+        id: scratch
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d "$RUNNER_TEMP/nvidia-sign.XXXXXXXX")"
+          chmod 0700 "$scratch"
+          printf 'path=%s\n' "$scratch" >> "$GITHUB_OUTPUT"
+      - name: Verify kernel tools and sign
+        id: sign
+        env:
+          SCRATCH: ${{ steps.scratch.outputs.path }}
+          TARGET_JSON: ${{ inputs.target_json }}
+          IMAGE_RECEIPT_JSON: ${{ inputs.image_receipt_json }}
+          EXPECTED_RECEIPT_JSON: ${{ inputs.expected_receipt_json }}
+          PRODUCER_WORKFLOW_REF: ${{ inputs.producer_workflow_ref }}
+          PRODUCER_SHA: ${{ inputs.producer_sha }}
+          PRODUCER_RUN_ID: ${{ inputs.producer_run_id }}
+          PRODUCER_RUN_ATTEMPT: ${{ inputs.producer_run_attempt }}
+          MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          KERNEL_DEVEL_URL: ${{ inputs.kernel_devel_url }}
+          KERNEL_RPM_PUBLIC_KEY: ${{ vars.NVIDIA_KERNEL_RPM_PUBLIC_KEY }}
+          NVIDIA_MODULE_SIGNING_PRIVATE_KEY: ${{ secrets.NVIDIA_MODULE_SIGNING_PRIVATE_KEY }}
+          NVIDIA_RELAY_R2_ENDPOINT: ${{ vars.NVIDIA_RELAY_R2_ENDPOINT }}
+          NVIDIA_RELAY_R2_BUCKET: luminusos-hardware-candidates
+          NVIDIA_RELAY_R2_ACCESS_KEY_ID: ${{ secrets.NVIDIA_RELAY_R2_ACCESS_KEY_ID }}
+          NVIDIA_RELAY_R2_SECRET_ACCESS_KEY: ${{ secrets.NVIDIA_RELAY_R2_SECRET_ACCESS_KEY }}
+          NVIDIA_STAGING_R2_ACCOUNT_ID: ${{ vars.TESTING_FEATURE_R2_ACCOUNT_ID }}
+          NVIDIA_STAGING_R2_BUCKET: luminusos-testing-features
+          NVIDIA_STAGING_R2_ACCESS_KEY_ID: ${{ secrets.NVIDIA_STAGING_R2_ACCESS_KEY_ID }}
+          NVIDIA_STAGING_R2_SECRET_ACCESS_KEY: ${{ secrets.NVIDIA_STAGING_R2_SECRET_ACCESS_KEY }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          umask 077
+          export TMPDIR="$SCRATCH"
+          export NVIDIA_STAGING_R2_ENDPOINT="https://${NVIDIA_STAGING_R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          printf '%s' "$NVIDIA_MODULE_SIGNING_PRIVATE_KEY" > "$SCRATCH/signing.key"
+          unset NVIDIA_MODULE_SIGNING_PRIVATE_KEY
+          printf '%s' "$TARGET_JSON" > "$SCRATCH/target.json"
+          printf '%s' "$IMAGE_RECEIPT_JSON" > "$SCRATCH/image-receipt.json"
+          printf '%s' "$EXPECTED_RECEIPT_JSON" > "$SCRATCH/expected-receipt.json"
+          printf '%s' "$KERNEL_RPM_PUBLIC_KEY" > "$SCRATCH/rpm-key.asc"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-filesize 134217728 --output "$SCRATCH/kernel-devel.rpm" "$KERNEL_DEVEL_URL"
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, ".github/scripts/workflow")
+          import m20_candidate_receipt
+          import m20_kernel_devel_rpm
+
+          root = Path(os.environ["SCRATCH"])
+          expected = json.loads((root / "expected-receipt.json").read_bytes())
+          receipt = m20_candidate_receipt.require_receipt(
+              (root / "image-receipt.json").read_bytes(), expected=expected
+          )
+          with m20_kernel_devel_rpm.verified_kernel_devel_rpm(
+              root / "kernel-devel.rpm",
+              key_path=root / "rpm-key.asc",
+              expected_fingerprint=receipt["kernel_devel"]["gpg_fingerprint"],
+              expected_sha256=receipt["kernel_devel"]["sha256"],
+              expected_core=receipt["kernel"]["core"],
+              expected_release=receipt["kernel"]["release"],
+          ) as (_, package):
+              member = "./usr/src/kernels/" + receipt["kernel"]["release"] + "/scripts/sign-file"
+              with (root / "sign-file").open("xb") as output:
+                  rpm = subprocess.Popen(["rpm2cpio", str(package)], stdout=subprocess.PIPE)
+                  try:
+                      subprocess.run(["cpio", "-i", "--to-stdout", member], stdin=rpm.stdout, stdout=output, check=True)
+                  finally:
+                      rpm.stdout.close()
+                  if rpm.wait() != 0:
+                      raise RuntimeError("rpm2cpio failed")
+              if (root / "sign-file").stat().st_size == 0:
+                  raise ValueError("missing sign-file")
+              (root / "sign-file").chmod(0o700)
+          PY
+          python3 .github/scripts/workflow/nvidia_testing_handoff.py sign-and-stage \
+            --target-json "$SCRATCH/target.json" \
+            --image-receipt-json "$SCRATCH/image-receipt.json" \
+            --expected-image-receipt-json "$SCRATCH/expected-receipt.json" \
+            --expected-repository-id 1118572971 \
+            --expected-repository luminusOS/images \
+            --expected-workflow-ref "$PRODUCER_WORKFLOW_REF" \
+            --expected-ref refs/heads/main \
+            --expected-sha "$PRODUCER_SHA" \
+            --expected-run-id "$PRODUCER_RUN_ID" \
+            --expected-run-attempt "$PRODUCER_RUN_ATTEMPT" \
+            --expected-manifest-sha256 "$MANIFEST_SHA256" \
+            --expected-version "$EXPECTED_VERSION" \
+            --sign-file "$SCRATCH/sign-file" \
+            --key-file "$SCRATCH/signing.key" \
+            --cert editions/workstation/files/system/usr/share/luminusos/secureboot/nvidia-module-signing.der \
+            --github-output "$GITHUB_OUTPUT" \
+            --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
+      - name: Remove signing scratch
+        if: always()
+        env:
+          SCRATCH: ${{ steps.scratch.outputs.path }}
+        run: |
+          set -euo pipefail
+          if [ -n "$SCRATCH" ]; then
+            rm -rf -- "$SCRATCH"
+            test ! -e "$SCRATCH"
+          fi
+
+  stage-snapshot:
+    if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    needs: sign-modules
+    runs-on: ubuntu-26.04
+    environment: testing-feature-staging
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      bundle_key: ${{ steps.bundle.outputs.bundle_key }}
+      bundle_sha256: ${{ steps.bundle.outputs.bundle_sha256 }}
+      bundle_size: ${{ steps.bundle.outputs.bundle_size }}
+      snapshot_sha256: ${{ steps.bundle.outputs.snapshot_sha256 }}
+      binding_sha256: ${{ steps.bundle.outputs.binding_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install snapshot tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gnupg
+      - name: Create private scratch
+        id: scratch
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d "$RUNNER_TEMP/nvidia-snapshot.XXXXXXXX")"
+          chmod 0700 "$scratch"
+          printf 'path=%s\n' "$scratch" >> "$GITHUB_OUTPUT"
+      - name: Build public receipt and private bundle
+        id: bundle
+        env:
+          SCRATCH: ${{ steps.scratch.outputs.path }}
+          SIGNED_KEY: ${{ needs.sign-modules.outputs.signed_pair_key }}
+          SIGNED_SHA256: ${{ needs.sign-modules.outputs.signed_pair_sha256 }}
+          SIGNED_SIZE: ${{ needs.sign-modules.outputs.signed_pair_size }}
+          EARLY_SHA256: ${{ needs.sign-modules.outputs.early_sha256 }}
+          RUNTIME_SHA256: ${{ needs.sign-modules.outputs.runtime_sha256 }}
+          SOURCE_SHA256: ${{ needs.sign-modules.outputs.source_sha256 }}
+          MANIFEST_SHA256: ${{ needs.sign-modules.outputs.pair_manifest_sha256 }}
+          IMAGE_DIGEST: ${{ needs.sign-modules.outputs.image_digest }}
+          VERSION: ${{ needs.sign-modules.outputs.version }}
+          KERNEL: ${{ needs.sign-modules.outputs.kernel }}
+          TESTING_FEATURE_OPENPGP_KEY: ${{ secrets.TESTING_FEATURE_OPENPGP_KEY }}
+          TESTING_FEATURE_OPENPGP_PASSPHRASE: ${{ secrets.TESTING_FEATURE_OPENPGP_PASSPHRASE }}
+          TESTING_FEATURE_OPENPGP_FINGERPRINT: ${{ vars.TESTING_FEATURE_OPENPGP_FINGERPRINT }}
+          TESTING_FEATURE_R2_ACCOUNT_ID: ${{ vars.TESTING_FEATURE_R2_ACCOUNT_ID }}
+          TESTING_FEATURE_R2_BUCKET: ${{ vars.TESTING_FEATURE_R2_BUCKET }}
+          TESTING_FEATURE_R2_ACCESS_KEY_ID: ${{ secrets.TESTING_FEATURE_R2_ACCESS_KEY_ID }}
+          TESTING_FEATURE_R2_SECRET_ACCESS_KEY: ${{ secrets.TESTING_FEATURE_R2_SECRET_ACCESS_KEY }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          umask 077
+          export TMPDIR="$SCRATCH"
+          test "$TESTING_FEATURE_R2_BUCKET" = luminusos-testing-features
+          python3 .github/scripts/workflow/nvidia_testing_handoff.py snapshot-and-bundle \
+            --signed-key "$SIGNED_KEY" --signed-sha256 "$SIGNED_SHA256" --signed-size "$SIGNED_SIZE" \
+            --early-sha256 "$EARLY_SHA256" --runtime-sha256 "$RUNTIME_SHA256" \
+            --source-sha256 "$SOURCE_SHA256" --manifest-sha256 "$MANIFEST_SHA256" \
+            --image-digest "$IMAGE_DIGEST" --version "$VERSION" --kernel "$KERNEL" \
+            --repository "$GITHUB_REPOSITORY" --workflow .github/workflows/nvidia-testing-candidate.yml \
+            --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --keyring editions/workstation/sysext/testing-feature-staging.pgp \
+            --receipt-out "$SCRATCH/receipt.json" --github-output "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          receipt = json.loads((Path(os.environ["SCRATCH"]) / "receipt.json").read_text())
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              for name, artifact in (("snapshot_sha256", "snapshot.json"), ("binding_sha256", "binding.json")):
+                  value = receipt["artifacts"][artifact]
+                  if len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
+                      raise ValueError("invalid public digest")
+                  output.write(f"{name}={value}\n")
+          PY
+      - name: Attest public receipt
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ steps.scratch.outputs.path }}/receipt.json
+          push-to-registry: false
+          create-storage-record: false
+          show-summary: false
+      - name: Remove snapshot scratch
+        if: always()
+        env:
+          SCRATCH: ${{ steps.scratch.outputs.path }}
+        run: |
+          set -euo pipefail
+          if [ -n "$SCRATCH" ]; then
+            if [ -d "$SCRATCH" ]; then
+              while IFS= read -r -d '' home; do
+                gpgconf --homedir "$home" --kill gpg-agent || true
+              done < <(find "$SCRATCH" -type d -name gpg -print0)
+            fi
+            rm -rf -- "$SCRATCH"
+            test ! -e "$SCRATCH"
+          fi
