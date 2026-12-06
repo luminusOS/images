@@ -153,9 +153,15 @@ def unique_pairs(pairs):
     return result
 
 
+def reject_constant(value):
+    raise ValueError(f"invalid JSON constant: {value}")
+
+
 def snapshot(args):
     if not re.fullmatch(r"[0-9a-f]{64}", args.digest):
         raise ValueError("invalid manifest digest")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", args.image_digest):
+        raise ValueError("invalid image digest")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", args.kernel):
         raise ValueError("invalid kernel")
     dfd = None
@@ -167,6 +173,41 @@ def snapshot(args):
         raw, _, digest = read_file(dfd, "pair-manifest.json", 64 << 10)
         if digest != args.digest:
             raise ValueError("manifest digest mismatch")
+        binding_raw, _, _ = read_file(dfd, "binding.json", 1 << 20)
+        binding = json.loads(
+            binding_raw, object_pairs_hook=unique_pairs, parse_constant=reject_constant
+        )
+        required = {
+            "schema",
+            "image_digest",
+            "architecture",
+            "version",
+            "kernel",
+            "snapshot_sha256",
+            "pair_manifest_sha256",
+        }
+        if (
+            not isinstance(binding, dict)
+            or set(binding) not in (required, required | {"sha256sums_sha256"})
+            or type(binding["schema"]) is not int
+            or binding["schema"] != 1
+            or binding["image_digest"] != args.image_digest
+            or binding["architecture"] != "x86_64"
+            or binding["kernel"] != args.kernel
+            or not isinstance(binding["version"], str)
+            or not re.fullmatch(r"45\.[0-9a-f]{12}", binding["version"])
+            or not isinstance(binding["snapshot_sha256"], str)
+            or not re.fullmatch(r"[0-9a-f]{64}", binding["snapshot_sha256"])
+            or binding.get("pair_manifest_sha256") != digest
+            or (
+                "sha256sums_sha256" in binding
+                and (
+                    not isinstance(binding["sha256sums_sha256"], str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", binding["sha256sums_sha256"])
+                )
+            )
+        ):
+            raise ValueError("invalid image binding")
         manifest = json.loads(raw, object_pairs_hook=unique_pairs)
         if not isinstance(manifest, dict):
             raise TypeError("invalid manifest")
@@ -340,6 +381,7 @@ def main():
     for option in (
         "snapshot-dir",
         "digest",
+        "image-digest",
         "kernel",
         "handoff-dir",
         "firmware-dir",
@@ -401,7 +443,7 @@ def main():
             path.write_bytes(contents[name])
             path.chmod(0o644)
         marker = {
-            "digest": args.digest,
+            "digest": args.image_digest,
             "kernel": args.kernel,
             "driver": DRIVER,
             "runtime_sha256": runtime_sha,
