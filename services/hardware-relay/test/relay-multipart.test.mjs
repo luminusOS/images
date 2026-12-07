@@ -13,10 +13,19 @@ const RECEIPT_KEY = "candidates/123456789/456/2/receipt.json";
 const PART_SIZE = 5 * MIB;
 
 function newHarness(options = {}) {
-  return createHarness({
-    ...options,
+  const { completionDigest, ...harnessOptions } = options;
+  let h;
+  h = createHarness({
+    ...harnessOptions,
     env: { MAX_ARCHIVE_BYTES: String(64 * MIB), ...options.env },
+    deps: completionDigest ? {
+      ...options.deps,
+      digestStream: (stream) => h.completing
+        ? completionDigest(stream)
+        : new Response(stream).arrayBuffer().then((bytes) => sha256Hex(Buffer.from(bytes))),
+    } : options.deps,
   });
+  return h;
 }
 
 function material(total = 10 * MIB + 1024 * 1020) {
@@ -54,6 +63,7 @@ function putPart(h, uploadId, partNumber, bytes, { sha256, claims, token, header
 }
 
 function complete(h, uploadId, { claims, token } = {}) {
+  h.completing = true;
   return h.send({
     method: "POST",
     url: `${BASE}/multipart/${uploadId}/complete`,
@@ -153,8 +163,9 @@ test("three-part upload assembles the archive and writes the receipt last", asyn
   assert.equal(receiptPuts[0].key, RECEIPT_KEY);
   assert.deepEqual(receiptPuts[0].options.onlyIf, { etagDoesNotMatch: "*" });
   const order = h.bucket.calls.map((call) => call.op);
-  assert.ok(order.lastIndexOf("complete") < order.lastIndexOf("get"));
-  assert.ok(order.lastIndexOf("get") < order.indexOf("put"));
+  assert.ok(order.lastIndexOf("complete") < order.lastIndexOf("head"));
+  assert.ok(order.lastIndexOf("head") < order.indexOf("put"));
+  assert.equal(order.includes("get"), false);
   assert.equal(h.bucket.uploads.size, 0);
   assert.deepEqual(lockState(h), { mode: "multipart", state: "committed" });
   assert.equal(h.replay.consumedCount(), 5);
@@ -167,6 +178,76 @@ test("a single-part upload smaller than the minimum part size completes", async 
   assert.equal((await putPart(h, uploadId, 1, data.archive)).status, 201);
   assert.equal((await complete(h, uploadId)).status, 201);
   assert.ok(h.bucket.objects.get(ARCHIVE_KEY).bytes.equals(data.archive));
+});
+
+test("completion checks metadata without reading the archive", async () => {
+  const h = newHarness();
+  h.bucket.get = async () => { throw new Error("unexpected read"); };
+  const data = material(10240);
+  const uploadId = await startUpload(h, data);
+  await uploadAll(h, uploadId, data);
+  assert.equal((await complete(h, uploadId)).status, 201);
+});
+
+test("completion rejects incorrect or unsafe R2 sizes before digesting", async () => {
+  for (const size of [0, 10241, undefined, Number.MAX_SAFE_INTEGER + 1]) {
+    let digests = 0;
+    const h = newHarness({ completionDigest: async () => { digests++; return ""; } });
+    const data = material(10240);
+    const uploadId = await startUpload(h, data);
+    await uploadAll(h, uploadId, data);
+    const head = h.bucket.head;
+    h.bucket.head = async (key) => ({ ...await head(key), size });
+    const result = await complete(h, uploadId);
+    assert.equal(result.status, 400);
+    assert.equal(result.json.error.code, "digest_mismatch");
+    assert.equal(digests, 0);
+    assert.equal(h.bucket.objects.size, 0);
+    assert.deepEqual(lockState(h), { mode: "multipart", state: "aborted" });
+  }
+});
+
+test("an absent archive after complete aborts the session", async () => {
+  const h = newHarness();
+  const data = material(10240);
+  const uploadId = await startUpload(h, data);
+  await uploadAll(h, uploadId, data);
+  h.bucket.head = async () => null;
+  const result = await complete(h, uploadId);
+  assert.equal(result.status, 502);
+  assert.equal(result.json.error.code, "storage_unavailable");
+  assert.deepEqual(lockState(h), { mode: "multipart", state: "aborted" });
+});
+
+test("a failed rollback after a head failure keeps the session locked", async () => {
+  const h = newHarness();
+  const data = material(10240);
+  const uploadId = await startUpload(h, data);
+  await uploadAll(h, uploadId, data);
+  h.bucket.failNext("head", ARCHIVE_KEY);
+  h.bucket.failNext("delete", ARCHIVE_KEY);
+
+  const result = await complete(h, uploadId);
+  assert.equal(result.status, 502);
+  assert.equal(result.json.error.code, "storage_unavailable");
+  assert.equal(h.bucket.objects.has(ARCHIVE_KEY), true);
+  assert.deepEqual(lockState(h), { mode: "multipart", state: "completing" });
+  assert.ok(h.logs.some((entry) => entry.event === "archive_rollback_failed"));
+  assert.equal((await init(h, { sha256: data.sha256, total: data.archive.length })).status, 409);
+});
+
+test("a failed head rolls back the archive and aborts the session", async () => {
+  const h = newHarness();
+  const data = material(10240);
+  const uploadId = await startUpload(h, data);
+  await uploadAll(h, uploadId, data);
+  h.bucket.failNext("head", ARCHIVE_KEY);
+
+  const result = await complete(h, uploadId);
+  assert.equal(result.status, 502);
+  assert.equal(result.json.error.code, "storage_unavailable");
+  assert.equal(h.bucket.objects.size, 0);
+  assert.deepEqual(lockState(h), { mode: "multipart", state: "aborted" });
 });
 
 test("a single PUT blocks multipart initialization for the same attempt", async () => {
@@ -382,6 +463,175 @@ test("a clean R2 failure while uploading a part releases the reservation", async
   assert.equal((await putPart(h, uploadId, 1, data.archive)).status, 201);
 });
 
+test("R2 cancellation with TypeError is a storage failure", { timeout: 3000 }, async () => {
+  const h = newHarness();
+  const data = material(10240);
+  const uploadId = await startUpload(h, data);
+  h.bucket.failNext("uploadPart", "candidate.tar", new TypeError("R2 failed"));
+  const result = await putPart(h, uploadId, 1, data.archive);
+  assert.equal(result.status, 503, result.text);
+  assert.equal(result.json.error.code, "storage_unavailable");
+  assert.equal((await putPart(h, uploadId, 1, data.archive)).status, 201);
+});
+
+test("R2 reader cancellation with TypeError is a storage failure", { timeout: 3000 }, async () => {
+  const h = newHarness();
+  const data = material(10240);
+  const uploadId = await startUpload(h, data);
+  const resume = h.bucket.resumeMultipartUpload.bind(h.bucket);
+  h.bucket.resumeMultipartUpload = (...args) => {
+    const upload = resume(...args);
+    upload.uploadPart = async (_part, body) => {
+      const reader = body.getReader();
+      const error = new TypeError("R2 failed");
+      await reader.cancel(error);
+      throw error;
+    };
+    return upload;
+  };
+  const result = await putPart(h, uploadId, 1, data.archive);
+  assert.equal(result.status, 503, result.text);
+  assert.equal(result.json.error.code, "storage_unavailable");
+});
+
+test("R2 failure aborts hashing an unfinished input stream", { timeout: 3000 }, async () => {
+  const h = newHarness();
+  const data = material(10240);
+  const uploadId = await startUpload(h, data);
+  let cancelled = false;
+  const body = new ReadableStream({
+    pull() { return new Promise(() => {}); },
+    cancel() { cancelled = true; },
+  });
+  h.bucket.failNext("uploadPart", "candidate.tar", new TypeError("R2 failed"));
+  const result = await h.send({
+    method: "PUT",
+    url: `${BASE}/multipart/${uploadId}/parts/1`,
+    body,
+    digest: null,
+    headers: { "content-length": "10240", "x-part-sha256": data.sha256 },
+  });
+  assert.equal(result.status, 503, result.text);
+  assert.equal(result.json.error.code, "storage_unavailable");
+  assert.equal(cancelled, true);
+});
+
+test("R2 awaiting reader cancellation releases an infinite part upload", { timeout: 3000 }, async () => {
+  const h = newHarness({ deps: {
+    digestStream: async (stream, { signal }) => {
+      const chunks = [];
+      await stream.pipeTo(new WritableStream({ write(chunk) { chunks.push(chunk); } }), { signal });
+      return sha256Hex(Buffer.concat(chunks));
+    },
+  } });
+  const data = material(10240);
+  const uploadId = await startUpload(h, data);
+  const resume = h.bucket.resumeMultipartUpload.bind(h.bucket);
+  let inputCancelled;
+  const cancellation = new Promise((resolve) => { inputCancelled = resolve; });
+  let fail = true;
+  h.bucket.resumeMultipartUpload = (...args) => {
+    const upload = resume(...args);
+    if (fail) {
+      fail = false;
+      upload.uploadPart = async (_part, body) => {
+        const reader = body.getReader();
+        const error = new TypeError("r2 abort");
+        await reader.cancel(error);
+        await cancellation;
+        throw error;
+      };
+    }
+    return upload;
+  };
+  const body = new ReadableStream({
+    pull() { return new Promise(() => {}); },
+    cancel() { inputCancelled(); },
+  });
+  const result = await h.send({
+    method: "PUT", url: `${BASE}/multipart/${uploadId}/parts/1`, body, digest: null,
+    headers: { "content-length": "10240", "x-part-sha256": data.sha256 },
+  });
+  assert.equal(result.status, 503, result.text);
+  assert.equal(result.json.error.code, "storage_unavailable");
+  assert.equal((await putPart(h, uploadId, 1, data.archive)).status, 201);
+});
+
+test("digest failure releases an infinite part upload", { timeout: 3000 }, async () => {
+  let fail = true;
+  const h = newHarness({ deps: {
+    digestStream: async (stream) => {
+      if (fail) {
+        fail = false;
+        throw new Error("digest failed");
+      }
+      return sha256Hex(Buffer.from(await new Response(stream).arrayBuffer()));
+    },
+  } });
+  const data = material(10240);
+  const uploadId = await startUpload(h, data);
+  const body = new ReadableStream({ pull() { return new Promise(() => {}); } });
+  const result = await h.send({
+    method: "PUT", url: `${BASE}/multipart/${uploadId}/parts/1`, body, digest: null,
+    headers: { "content-length": "10240", "x-part-sha256": data.sha256 },
+  });
+  assert.equal(result.status, 503, result.text);
+  assert.equal(result.json.error.code, "storage_unavailable");
+  assert.equal((await putPart(h, uploadId, 1, data.archive)).status, 201);
+});
+
+test("part upload hashes the native tee branch without createDigest", async () => {
+  let digests = 0;
+  const h = newHarness({ deps: {
+    createDigest: () => { throw new Error("unexpected createDigest"); },
+    digestStream: async (stream) => {
+      digests++;
+      return sha256Hex(Buffer.from(await new Response(stream).arrayBuffer()));
+    },
+  } });
+  const data = material(10240);
+  const uploadId = await startUpload(h, data);
+  const result = await putPart(h, uploadId, 1, data.archive);
+  assert.equal(result.status, 201);
+  assert.equal(result.json.part_sha256, data.sha256);
+  assert.equal(digests, 1);
+});
+
+for (const adjustment of [-1, 1]) {
+  test(`part body ${adjustment < 0 ? "shorter" : "longer"} than declared releases reservation`, async () => {
+    const h = newHarness();
+    const data = material(10240);
+    const uploadId = await startUpload(h, data);
+    const body = Buffer.alloc(data.archive.length + adjustment);
+    const result = await putPart(h, uploadId, 1, body, {
+      headers: { "content-length": String(data.archive.length) },
+    });
+    assert.equal(result.status, 400, result.text);
+    assert.equal(result.json.error.code, "length_mismatch");
+    assert.equal((await putPart(h, uploadId, 1, data.archive)).status, 201);
+  });
+}
+
+test("early R2 TypeError without reading releases reservation without hanging", { timeout: 3000 }, async () => {
+  const h = newHarness();
+  const data = material(10240);
+  const uploadId = await startUpload(h, data);
+  const resume = h.bucket.resumeMultipartUpload.bind(h.bucket);
+  let fail = true;
+  h.bucket.resumeMultipartUpload = (...args) => {
+    const upload = resume(...args);
+    if (fail) {
+      fail = false;
+      upload.uploadPart = async () => { throw new TypeError("r2 network error"); };
+    }
+    return upload;
+  };
+  const result = await putPart(h, uploadId, 1, data.archive);
+  assert.equal(result.status, 503, result.text);
+  assert.equal(result.json.error.code, "storage_unavailable");
+  assert.equal((await putPart(h, uploadId, 1, data.archive)).status, 201);
+});
+
 test("complete refuses a missing part and the session stays usable", async () => {
   const h = newHarness();
   const data = material();
@@ -424,27 +674,19 @@ test("a completed upload cannot be completed or extended again", async () => {
   assert.equal(h.bucket.calls.filter((call) => call.op === "complete").length, 1);
 });
 
-test("a divergent linear digest deletes the archive, writes no receipt and frees the attempt", async () => {
+test("the claimed linear digest is recorded for downstream verification", async () => {
   const h = newHarness();
   const data = material();
   const uploadId = await startUpload(h, data, { sha256: "0".repeat(64) });
   await uploadAll(h, uploadId, data);
 
   const result = await complete(h, uploadId);
-  assert.equal(result.status, 400);
-  assert.equal(result.json.error.code, "digest_mismatch");
-  assert.equal(h.bucket.objects.size, 0);
-  assert.ok(h.bucket.calls.some((call) => call.op === "delete" && call.key === ARCHIVE_KEY));
-  assert.equal(h.bucket.calls.some((call) => call.op === "put"), false);
-  assert.deepEqual(lockState(h), { mode: "multipart", state: "aborted" });
-
-  const fresh = material(10240);
-  const retried = await startUpload(h, fresh);
-  await putPart(h, retried, 1, fresh.archive);
-  assert.equal((await complete(h, retried)).status, 201);
+  assert.equal(result.status, 201);
+  assert.equal(result.json.archive_sha256, "0".repeat(64));
+  assert.equal(JSON.parse(h.bucket.objects.get(RECEIPT_KEY).bytes).archive_sha256, "0".repeat(64));
 });
 
-test("bytes corrupted inside R2 are caught by the read-back", async () => {
+test("same-size R2 corruption remains for downstream digest verification", async () => {
   const h = newHarness();
   const data = material(10240);
   const uploadId = await startUpload(h, data);
@@ -452,8 +694,8 @@ test("bytes corrupted inside R2 are caught by the read-back", async () => {
   h.bucket.corruptNextComplete();
 
   const result = await complete(h, uploadId);
-  assert.equal(result.status, 400);
-  assert.equal(h.bucket.objects.size, 0);
+  assert.equal(result.status, 201);
+  assert.notEqual(sha256Hex(h.bucket.objects.get(ARCHIVE_KEY).bytes), result.json.archive_sha256);
 });
 
 test("a failed rollback after a digest mismatch keeps the attempt locked", async () => {
@@ -461,6 +703,8 @@ test("a failed rollback after a digest mismatch keeps the attempt locked", async
   const data = material(10240);
   const uploadId = await startUpload(h, data, { sha256: "0".repeat(64) });
   await putPart(h, uploadId, 1, data.archive);
+  const head = h.bucket.head;
+  h.bucket.head = async (key) => ({ ...await head(key), size: 1 });
   h.bucket.failNext("delete", ARCHIVE_KEY, new Error("delete failed"));
 
   const result = await complete(h, uploadId);

@@ -4,7 +4,7 @@ import { toHex } from "./base64url.js";
 
 export async function fetchGithubJwks() {
   const response = await fetch(JWKS_URL, {
-    redirect: "error",
+    redirect: "manual",
     headers: { accept: "application/json" },
     signal: AbortSignal.timeout(5000),
   });
@@ -35,6 +35,12 @@ export function createWorkerDigest() {
       return toHex(new Uint8Array(await stream.digest));
     },
   };
+}
+
+export async function digestWorkerStream(body, { signal } = {}) {
+  const stream = new crypto.DigestStream("SHA-256");
+  await body.pipeTo(stream, signal ? { signal } : undefined);
+  return toHex(new Uint8Array(await stream.digest));
 }
 
 export function createWorkerFixedLengthStream(length) {
