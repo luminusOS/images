@@ -1,4 +1,5 @@
 import argparse
+import copy
 import datetime
 import hashlib
 import hmac
@@ -214,6 +215,35 @@ def prepare_runtime(archive: Path, tree: Path, output: Path, version: str) -> No
             tarfile.open(fileobj=stream, mode="r:gz") as tar,
         ):
             entries = tar.getmembers()
+            driver = re.fullmatch(
+                r"nvidia-runtime-([0-9]+\.[0-9]+\.[0-9]+)\.tar\.gz", archive.name
+            )
+            wrapper = f"nvidia-runtime-{driver.group(1)}" if driver else None
+            normalized = []
+            wrapper_seen = False
+            metadata_seen = set()
+            for entry in entries:
+                name = entry.name.rstrip("/")
+                if wrapper and name == wrapper:
+                    if wrapper_seen or not entry.isdir():
+                        raise ValueError("invalid runtime wrapper")
+                    wrapper_seen = True
+                    continue
+                if wrapper and name.startswith(wrapper + "/"):
+                    name = name[len(wrapper) + 1 :]
+                    if name in (".build-info", "SHA256SUMS"):
+                        if (
+                            name in metadata_seen
+                            or not entry.isreg()
+                            or entry.size > 16 * 1024 * 1024
+                        ):
+                            raise ValueError("invalid runtime metadata")
+                        metadata_seen.add(name)
+                        continue
+                item = copy.copy(entry)
+                item.name = name
+                normalized.append(item)
+            entries = normalized
             seen = set()
             total = 0
             for entry in entries:
@@ -449,7 +479,9 @@ def cmd_sign_and_stage(args: argparse.Namespace) -> None:
         "run_id": int(ids["run_id"]),
         "attempt": int(ids["run_attempt"]),
     }
-    consume.digest(args.expected_manifest_sha256)
+    consume.require(args.expected_manifest_sha256 or args.expected_archive_sha256)
+    if args.expected_manifest_sha256:
+        consume.digest(args.expected_manifest_sha256)
     if args.expected_archive_sha256:
         consume.digest(args.expected_archive_sha256)
     target = contract.validate_untrusted_target(
@@ -482,6 +514,9 @@ def cmd_sign_and_stage(args: argparse.Namespace) -> None:
         archive_hash = consume.fetch_archive(
             client, archive_key, archive, relay_receipt, args.expected_archive_sha256
         )
+        manifest_hash = consume.authenticated_manifest_hash(
+            archive, args.expected_manifest_sha256, args.expected_archive_sha256
+        )
         record_data = {
             "schema": 1,
             "target_sha256": target.sha256,
@@ -489,7 +524,7 @@ def cmd_sign_and_stage(args: argparse.Namespace) -> None:
             "producer": producer,
             "archive_size": relay_receipt["archive_size"],
             "archive_sha256": archive_hash,
-            "manifest_sha256": args.expected_manifest_sha256,
+            "manifest_sha256": manifest_hash,
         }
         record = contract.validate_untrusted_record(
             json.dumps(record_data, sort_keys=True, separators=(",", ":")).encode(),
@@ -786,7 +821,6 @@ def main(argv: list[str] | None = None) -> None:
         "expected-sha",
         "expected-run-id",
         "expected-run-attempt",
-        "expected-manifest-sha256",
         "expected-version",
         "sign-file",
         "key-file",
@@ -795,6 +829,7 @@ def main(argv: list[str] | None = None) -> None:
     ):
         sign.add_argument("--" + name, required=True)
     sign.add_argument("--expected-archive-sha256")
+    sign.add_argument("--expected-manifest-sha256")
     sign.add_argument("--run-id", type=int, required=True)
     sign.add_argument("--run-attempt", type=int, required=True)
     sign.set_defaults(func=cmd_sign_and_stage)

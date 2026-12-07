@@ -47,7 +47,7 @@ def relay():
         "run_id": "12",
         "run_attempt": "1",
         "jti": "jti",
-        "received_at": "2026-01-01T00:00:00Z",
+        "received_at": 1796604606,
     }
     state = {"receipt": receipt, "archive": fixture.archive.read_bytes(), "paths": []}
 
@@ -643,6 +643,32 @@ class RelayConsumerTests(unittest.TestCase):
 
     def test_independent_archive_hash_is_enforced(self):
         _case_independent_archive_hash_is_enforced(self.relay)
+
+    def test_archive_hash_can_authenticate_manifest(self):
+        state, _args, command, env, root = self.relay
+        index = command.index("--expected-manifest-sha256")
+        del command[index : index + 2]
+        command.extend(
+            ["--expected-archive-sha256", state["receipt"]["archive_sha256"]]
+        )
+        result = subprocess.run(
+            command, env=env, capture_output=True, text=True, timeout=30, check=False
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((root / "bundle/pair-manifest.json").is_file())
+
+    def test_received_at_requires_positive_int64(self):
+        state, _args, _command, _env, _root = self.relay
+        receipt = state["receipt"]
+        for value in (True, 0, -1, 1.0, "", "1796604606", 2**63):
+            receipt["received_at"] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                consumer.validate_receipt(
+                    receipt, {}, receipt["archive_key"], 512 << 20
+                )
+        for value in (1, 1796604606, 2**63 - 1):
+            receipt["received_at"] = value
+            consumer.validate_receipt(receipt, {}, receipt["archive_key"], 512 << 20)
 
     def test_existing_output_is_never_replaced(self):
         _case_existing_output_is_never_replaced(self.relay)

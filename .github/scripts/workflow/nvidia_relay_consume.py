@@ -14,6 +14,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from contextlib import contextmanager
@@ -245,7 +246,10 @@ def validate_receipt(receipt, expected, archive_key, maximum):
         require(type(receipt[name]) is str and receipt[name] == value)
     require(type(receipt["jti"]) is str and 0 < len(receipt["jti"]) <= 256)
     require(all(32 <= ord(c) <= 126 for c in receipt["jti"]))
-    require(type(receipt["received_at"]) is str and bool(receipt["received_at"]))
+    require(
+        type(receipt["received_at"]) is int
+        and 0 < receipt["received_at"] <= contract.MAX_GITHUB_ID
+    )
     digest(receipt["archive_sha256"])
     require(
         type(receipt["archive_size"]) is int and 0 < receipt["archive_size"] <= maximum
@@ -268,6 +272,22 @@ def fetch_archive(client, key, path, receipt, expected_hash):
         require(size == expected_size and actual == receipt["archive_sha256"])
         require(expected_hash is None or actual == expected_hash)
         return actual
+
+
+def authenticated_manifest_hash(path, expected_manifest, expected_archive):
+    require(expected_manifest is not None or expected_archive is not None)
+    if expected_manifest is not None:
+        digest(expected_manifest)
+    if expected_archive is not None:
+        digest(expected_archive)
+    with open(path, "rb") as stream, tarfile.open(fileobj=stream, mode="r:") as tar:
+        entry = tar.next()
+        require(entry is not None and entry.name == "candidate.json" and entry.isreg())
+        require(0 < entry.size <= contract.MAX_DOCUMENT_BYTES)
+        with tar.extractfile(entry) as manifest:
+            actual = hashlib.sha256(manifest.read()).hexdigest()
+    require(expected_manifest is None or expected_manifest == actual)
+    return actual
 
 
 class WorkerSubprocess:
@@ -387,7 +407,12 @@ def consume(args, environ):
             for k in ("repository", "workflow_ref", "ref", "sha")
         },
     }
-    digest(args.expected_manifest_sha256)
+    require(
+        args.expected_manifest_sha256 is not None
+        or args.expected_archive_sha256 is not None
+    )
+    if args.expected_manifest_sha256 is not None:
+        digest(args.expected_manifest_sha256)
     digest(args.expected_runtime_sha256)
     if args.expected_archive_sha256 is not None:
         digest(args.expected_archive_sha256)
@@ -443,6 +468,11 @@ def consume(args, environ):
                 relay_receipt,
                 args.expected_archive_sha256,
             )
+            manifest_hash = authenticated_manifest_hash(
+                archive_path,
+                args.expected_manifest_sha256,
+                args.expected_archive_sha256,
+            )
             record_data = {
                 "schema": 1,
                 "target_sha256": target.sha256,
@@ -450,7 +480,7 @@ def consume(args, environ):
                 "producer": producer,
                 "archive_size": relay_receipt["archive_size"],
                 "archive_sha256": archive_hash,
-                "manifest_sha256": args.expected_manifest_sha256,
+                "manifest_sha256": manifest_hash,
             }
             raw = json.dumps(record_data, sort_keys=True, separators=(",", ":")).encode(
                 "ascii"
@@ -475,7 +505,7 @@ def consume(args, environ):
             )
             summary = {
                 "archive_sha256": archive_hash,
-                "manifest_sha256": args.expected_manifest_sha256,
+                "manifest_sha256": manifest_hash,
                 "pair_manifest_sha256": result["manifest_sha256"],
             }
             archive_path.unlink()
@@ -522,7 +552,6 @@ def main():
         "expected-sha",
         "expected-run-id",
         "expected-run-attempt",
-        "expected-manifest-sha256",
         "expected-version",
         "runtime",
         "expected-runtime-sha256",
@@ -534,6 +563,7 @@ def main():
     ):
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--expected-archive-sha256")
+    parser.add_argument("--expected-manifest-sha256")
     parser.add_argument(
         "--max-archive-bytes", type=int, default=contract.MAX_ARCHIVE_BYTES
     )

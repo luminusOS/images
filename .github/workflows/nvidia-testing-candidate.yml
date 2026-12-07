@@ -9,11 +9,11 @@ on:
         type: string
       image_receipt_json:
         description: Candidate image receipt JSON
-        required: true
+        required: false
         type: string
       expected_receipt_json:
         description: Independently verified image receipt JSON
-        required: true
+        required: false
         type: string
       producer_workflow_ref:
         description: Producer workflow ref
@@ -33,7 +33,11 @@ on:
         type: string
       manifest_sha256:
         description: Independently verified candidate manifest SHA-256
-        required: true
+        required: false
+        type: string
+      expected_archive_sha256:
+        description: Independently verified candidate archive SHA-256
+        required: false
         type: string
       version:
         description: Expected candidate version
@@ -91,6 +95,7 @@ jobs:
           PRODUCER_RUN_ID: ${{ inputs.producer_run_id }}
           PRODUCER_RUN_ATTEMPT: ${{ inputs.producer_run_attempt }}
           MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
+          EXPECTED_ARCHIVE_SHA256: ${{ inputs.expected_archive_sha256 }}
           EXPECTED_VERSION: ${{ inputs.version }}
           KERNEL_DEVEL_URL: ${{ inputs.kernel_devel_url }}
           KERNEL_RPM_PUBLIC_KEY: ${{ vars.NVIDIA_KERNEL_RPM_PUBLIC_KEY }}
@@ -108,6 +113,7 @@ jobs:
           set -euo pipefail
           umask 077
           export TMPDIR="$SCRATCH"
+          test "$PRODUCER_WORKFLOW_REF" = 'luminusOS/hardware-support/.github/workflows/nvidia-open-handoff.yml@refs/heads/main'
           export NVIDIA_STAGING_R2_ENDPOINT="https://${NVIDIA_STAGING_R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
           printf '%s' "$NVIDIA_MODULE_SIGNING_PRIVATE_KEY" > "$SCRATCH/signing.key"
           unset NVIDIA_MODULE_SIGNING_PRIVATE_KEY
@@ -126,21 +132,65 @@ jobs:
           sys.path.insert(0, ".github/scripts/workflow")
           import m20_candidate_receipt
           import m20_kernel_devel_rpm
+          import hardware_relay_contract
+          import nvidia_target_emitter
 
           root = Path(os.environ["SCRATCH"])
-          expected = json.loads((root / "expected-receipt.json").read_bytes())
-          receipt = m20_candidate_receipt.require_receipt(
-              (root / "image-receipt.json").read_bytes(), expected=expected
-          )
+          target_shape = hardware_relay_contract.validate_untrusted_target((root / "target.json").read_bytes())
+          target = json.loads(target_shape.canonical_json)
+          if target["version"] != os.environ["EXPECTED_VERSION"]:
+              raise ValueError("target version mismatch")
+          raw_receipt = (root / "image-receipt.json").read_bytes()
+          raw_expected = (root / "expected-receipt.json").read_bytes()
+          if bool(raw_receipt) != bool(raw_expected):
+              raise ValueError("both image receipts must be supplied together")
+          if raw_receipt:
+              expected = json.loads(raw_expected)
+              receipt = m20_candidate_receipt.require_receipt(raw_receipt, expected=expected)
+              core = receipt["kernel"]["core"]
+              fingerprint = receipt["kernel_devel"]["gpg_fingerprint"]
+              expected_hash = receipt["kernel_devel"]["sha256"]
+              release = receipt["kernel"]["release"]
+          else:
+              release = target["kernel"]
+              suffix = "." + target["architecture"]
+              if not release.endswith(suffix) or "-" not in release:
+                  raise ValueError("invalid target kernel")
+              version, rpm_release = release[:-len(suffix)].rsplit("-", 1)
+              core = {"name": "kernel-core", "epoch": "0", "version": version,
+                      "release": rpm_release, "arch": target["architecture"]}
+              nvidia_target_emitter.validate_core(core)
+              fingerprint = nvidia_target_emitter.FEDORA_FINGERPRINT
+              expected_hash = target["kernel_devel_sha256"]
           with m20_kernel_devel_rpm.verified_kernel_devel_rpm(
               root / "kernel-devel.rpm",
               key_path=root / "rpm-key.asc",
-              expected_fingerprint=receipt["kernel_devel"]["gpg_fingerprint"],
-              expected_sha256=receipt["kernel_devel"]["sha256"],
-              expected_core=receipt["kernel"]["core"],
-              expected_release=receipt["kernel"]["release"],
-          ) as (_, package):
-              member = "./usr/src/kernels/" + receipt["kernel"]["release"] + "/scripts/sign-file"
+              expected_fingerprint=fingerprint,
+              expected_sha256=expected_hash,
+              expected_core=core,
+              expected_release=release,
+          ) as (metadata, package):
+              if not raw_receipt:
+                  receipt = {
+                      "schema": 1,
+                      "execution": {
+                          "repository_id": os.environ["GITHUB_REPOSITORY_ID"],
+                          "repository": os.environ["GITHUB_REPOSITORY"],
+                          "workflow": ".github/workflows/nvidia-testing-candidate.yml",
+                          "revision": os.environ["GITHUB_SHA"],
+                          "run": os.environ["GITHUB_RUN_ID"],
+                          "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+                      },
+                      "platform": "linux/amd64",
+                      "manifest_digest": target["manifest"],
+                      "kernel": {"release": release, "core": core},
+                      "kernel_devel": metadata,
+                  }
+                  raw_receipt = json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode()
+                  m20_candidate_receipt.require_receipt(raw_receipt, expected=receipt)
+                  (root / "image-receipt.json").write_bytes(raw_receipt)
+                  (root / "expected-receipt.json").write_bytes(raw_receipt)
+              member = "./usr/src/kernels/" + release + "/scripts/sign-file"
               with (root / "sign-file").open("xb") as output:
                   rpm = subprocess.Popen(["rpm2cpio", str(package)], stdout=subprocess.PIPE)
                   try:
@@ -153,18 +203,22 @@ jobs:
                   raise ValueError("missing sign-file")
               (root / "sign-file").chmod(0o700)
           PY
+          digest_args=()
+          if [ -n "$MANIFEST_SHA256" ]; then digest_args+=(--expected-manifest-sha256 "$MANIFEST_SHA256"); fi
+          if [ -n "$EXPECTED_ARCHIVE_SHA256" ]; then digest_args+=(--expected-archive-sha256 "$EXPECTED_ARCHIVE_SHA256"); fi
+          test "${#digest_args[@]}" -gt 0
           python3 .github/scripts/workflow/nvidia_testing_handoff.py sign-and-stage \
             --target-json "$SCRATCH/target.json" \
             --image-receipt-json "$SCRATCH/image-receipt.json" \
             --expected-image-receipt-json "$SCRATCH/expected-receipt.json" \
-            --expected-repository-id 1118572971 \
-            --expected-repository luminusOS/images \
+            --expected-repository-id 1474434141 \
+            --expected-repository luminusOS/hardware-support \
             --expected-workflow-ref "$PRODUCER_WORKFLOW_REF" \
             --expected-ref refs/heads/main \
             --expected-sha "$PRODUCER_SHA" \
             --expected-run-id "$PRODUCER_RUN_ID" \
             --expected-run-attempt "$PRODUCER_RUN_ATTEMPT" \
-            --expected-manifest-sha256 "$MANIFEST_SHA256" \
+            "${digest_args[@]}" \
             --expected-version "$EXPECTED_VERSION" \
             --sign-file "$SCRATCH/sign-file" \
             --key-file "$SCRATCH/signing.key" \
