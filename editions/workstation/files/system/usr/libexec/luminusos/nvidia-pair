@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 
 MAX_CERTIFICATE_SIZE = 1024 * 1024
@@ -411,10 +412,83 @@ def publish(args: argparse.Namespace) -> None:
             )
             try:
                 sync_dir(store)
+                backup = None
+                existing_identity = None
+                if getattr(args, "replace_invalid", False):
+                    try:
+                        existing_fd = os.open(
+                            args.expected_kernel,
+                            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                            dir_fd=parent_fd,
+                        )
+                    except FileNotFoundError:
+                        pass
+                    else:
+                        existing_info = os.fstat(existing_fd)
+                        os.close(existing_fd)
+                        existing_identity = (existing_info.st_dev, existing_info.st_ino)
+                        with tempfile.TemporaryDirectory(
+                            prefix="nvidia-existing-"
+                        ) as work:
+                            verified = Path(work) / "verified"
+                            result = subprocess.run(
+                                [
+                                    args.verify_helper,
+                                    "--store",
+                                    str(store),
+                                    "--digest",
+                                    args.expected_image_digest,
+                                    "--kernel",
+                                    args.expected_kernel,
+                                    "--arch",
+                                    args.expected_architecture,
+                                    "--keyring",
+                                    args.keyring,
+                                    "--snapshot-dir",
+                                    str(verified),
+                                ],
+                                capture_output=True,
+                                timeout=600,
+                                check=False,
+                            )
+                            if (
+                                result.returncode == 0
+                                and unique_json(
+                                    (verified / "binding.json").read_bytes()
+                                ).get("version")
+                                == args.expected_version
+                            ):
+                                return
                 oldmask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
                 published = False
                 stage_name = stage.name
                 try:
+                    if getattr(args, "replace_invalid", False):
+                        try:
+                            current = os.stat(
+                                args.expected_kernel,
+                                dir_fd=parent_fd,
+                                follow_symlinks=False,
+                            )
+                        except FileNotFoundError:
+                            if existing_identity is not None:
+                                fail("existing pair changed during verification")
+                        else:
+                            if (
+                                not stat.S_ISDIR(current.st_mode)
+                                or (current.st_dev, current.st_ino) != existing_identity
+                            ):
+                                fail("existing pair changed during verification")
+                            backup_name = f".nvidia-replaced-{uuid.uuid4().hex}"
+                            os.rename(
+                                args.expected_kernel,
+                                backup_name,
+                                src_dir_fd=parent_fd,
+                                dst_dir_fd=store_fd,
+                            )
+                            backup = backup_name
+                            os.fsync(store_fd)
+                            os.fsync(parent_fd)
                     rename_noreplace(
                         store_fd, stage_name, parent_fd, args.expected_kernel
                     )
@@ -445,11 +519,28 @@ def publish(args: argparse.Namespace) -> None:
                             raise RuntimeError(
                                 f"publication failed: {error}; rollback failed: {rollback_error}"
                             ) from error
+                    if backup is not None:
+                        rename_noreplace(
+                            store_fd, backup, parent_fd, args.expected_kernel
+                        )
+                        os.fsync(store_fd)
+                        os.fsync(parent_fd)
+                        backup = None
                     if signal.SIGTERM in signal.sigpending():
                         signal.sigwait({signal.SIGTERM})
                     raise
                 finally:
                     signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
+                if backup is not None:
+                    try:
+                        shutil.rmtree(store / backup)
+                        os.fsync(store_fd)
+                        os.fsync(parent_fd)
+                    except OSError as error:
+                        print(
+                            f"nvidia-pair: backup cleanup failed: {error}",
+                            file=sys.stderr,
+                        )
             finally:
                 os.close(parent_fd)
         finally:
@@ -574,11 +665,15 @@ def main() -> None:
         "expected-version",
     ):
         publication.add_argument(f"--{name}", required=True)
+    publication.add_argument("--replace-invalid", action="store_true")
+    publication.add_argument("--verify-helper")
     args = parser.parse_args()
     if args.command == "check-mok":
         print(json.dumps(check_mok(args.certificate), sort_keys=True))
     else:
         try:
+            if args.replace_invalid and not args.verify_helper:
+                fail("replacement requires verify-helper")
             publish(args)
         except (
             ValueError,

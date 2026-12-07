@@ -3,6 +3,7 @@ import fcntl
 import gzip
 import hashlib
 import inspect
+import io
 import json
 import os
 import runpy
@@ -552,6 +553,88 @@ def publish_args(module, bundle):
     )
 
 
+def replacement_args(module, bundle):
+    args = publish_args(module, bundle)
+    args.replace_invalid = True
+    args.verify_helper = "/bin/false"
+    target = bundle["store"] / bundle["digest"][7:] / bundle["kernel"]
+    target.mkdir(parents=True)
+    (target / "old").write_bytes(b"old invalid pair")
+    return args, target
+
+
+def test_replace_invalid_rolls_back_commit_fsync_failure(bundle, monkeypatch):
+    module = runpy.run_path(str(PROGRAM))
+    args, target = replacement_args(module, bundle)
+    original_fsync = os.fsync
+    failed = False
+
+    def inject(fd):
+        nonlocal failed
+        if (
+            not failed
+            and (target / "binding.json").exists()
+            and Path(f"/proc/self/fd/{fd}").resolve() == target.parent
+        ):
+            failed = True
+            raise OSError("commit fsync failed")
+        return original_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", inject)
+    with unittest.TestCase().assertRaisesRegex(OSError, "commit fsync failed"):
+        module["publish"](args)
+    assert failed
+    assert (target / "old").read_bytes() == b"old invalid pair"
+    assert not list(bundle["store"].glob(".nvidia-replaced-*"))
+    assert not list(bundle["store"].glob(".nvidia-pair-*"))
+
+
+def test_replace_invalid_backup_cleanup_failure_is_success(bundle, monkeypatch):
+    module = runpy.run_path(str(PROGRAM))
+    args, target = replacement_args(module, bundle)
+    original_rmtree = shutil.rmtree
+
+    def inject(path, *args, **kwargs):
+        if Path(path).name.startswith(".nvidia-replaced-"):
+            raise OSError("backup cleanup failed")
+        return original_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", inject)
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        module["publish"](args)
+    assert "backup cleanup failed" in err.getvalue()
+    assert (target / "binding.json").read_bytes() == bundle["binding"].read_bytes()
+    assert len(list(bundle["store"].glob(".nvidia-replaced-*"))) == 1
+
+
+def test_replace_invalid_cleanup_fsync_failure_is_success(bundle, monkeypatch):
+    module = runpy.run_path(str(PROGRAM))
+    args, target = replacement_args(module, bundle)
+    original_fsync = os.fsync
+    failed = False
+
+    def inject(fd):
+        nonlocal failed
+        if (
+            not failed
+            and (target / "binding.json").exists()
+            and not list(bundle["store"].glob(".nvidia-replaced-*"))
+            and Path(f"/proc/self/fd/{fd}").resolve() == bundle["store"]
+        ):
+            failed = True
+            raise OSError("cleanup fsync failed")
+        return original_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", inject)
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        module["publish"](args)
+    assert failed
+    assert "cleanup fsync failed" in err.getvalue()
+    assert (target / "binding.json").read_bytes() == bundle["binding"].read_bytes()
+
+
 def test_publish_rolls_back_parent_fsync_failure(bundle, monkeypatch):
     module = runpy.run_path(str(PROGRAM))
     target = bundle["store"] / bundle["digest"][7:] / bundle["kernel"]
@@ -851,6 +934,15 @@ class NvidiaPairRuntimeTests(unittest.TestCase):
 
     def test_publish_rolls_back_parent_fsync_failure(self):
         self.run_case(test_publish_rolls_back_parent_fsync_failure)
+
+    def test_replace_invalid_rolls_back_commit_fsync_failure(self):
+        self.run_case(test_replace_invalid_rolls_back_commit_fsync_failure)
+
+    def test_replace_invalid_backup_cleanup_failure_is_success(self):
+        self.run_case(test_replace_invalid_backup_cleanup_failure_is_success)
+
+    def test_replace_invalid_cleanup_fsync_failure_is_success(self):
+        self.run_case(test_replace_invalid_cleanup_fsync_failure_is_success)
 
     def test_publish_reports_publication_and_rollback_failures(self):
         self.run_case(test_publish_reports_publication_and_rollback_failures)
