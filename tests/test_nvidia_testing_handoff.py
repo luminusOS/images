@@ -43,6 +43,43 @@ class WorkflowHardeningTests(unittest.TestCase):
         ):
             cls.jobs[match.group(1)] = match.group(2)
 
+    def test_fedora_signer_is_isolated_and_pinned(self):
+        job = self.jobs["sign-modules"]
+        image = (
+            "registry.fedoraproject.org/fedora@sha256:"
+            "9a25fbd290b867469a9da1ba235b81a41fdde57e007532efb25c34ccde0442ed"
+        )
+        self.assertGreaterEqual(job.count(image), 3)
+        self.assertLess(job.index("docker pull"), job.index('> "$SCRATCH/signing.key"'))
+        self.assertIn('--sign-file "$SCRATCH/sign-file-wrapper"', job)
+        for flag in (
+            "--network=none",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--rm",
+        ):
+            self.assertGreaterEqual(job.count(flag), 2)
+        self.assertIn("not found", job)
+        self.assertIn('/lib64/ld-linux-x86-64.so.2 --list "${SCRATCH}/sign-file"', job)
+
+    def test_run_blocks_are_valid_bash(self):
+        blocks = re.findall(
+            r"(?m)^        run: \|\n((?:          .*\n|[ \t]*\n)*)", self.text
+        )
+        inline = re.findall(r"(?m)^        run: (?!\|)(.+)$", self.text)
+        self.assertTrue(blocks)
+        for script in [*(textwrap.dedent(block) for block in blocks), *inline]:
+            with self.subTest(script=script[:80]):
+                result = subprocess.run(
+                    ["bash", "-n"],
+                    input=script,
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_permissions_environments_and_guards(self):
         self.assertRegex(self.text, r"(?m)^permissions: \{\}$")
         self.assertEqual(set(self.jobs), {"sign-modules", "stage-snapshot"})

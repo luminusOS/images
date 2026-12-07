@@ -83,6 +83,8 @@ jobs:
           scratch="$(mktemp -d "$RUNNER_TEMP/nvidia-sign.XXXXXXXX")"
           chmod 0700 "$scratch"
           printf 'path=%s\n' "$scratch" >> "$GITHUB_OUTPUT"
+      - name: Pull Fedora signing environment
+        run: docker pull --quiet --platform=linux/amd64 registry.fedoraproject.org/fedora@sha256:9a25fbd290b867469a9da1ba235b81a41fdde57e007532efb25c34ccde0442ed
       - name: Verify kernel tools and sign
         id: sign
         env:
@@ -203,6 +205,16 @@ jobs:
                   raise ValueError("missing sign-file")
               (root / "sign-file").chmod(0o700)
           PY
+          libraries="$(docker run --rm --platform=linux/amd64 --network=none --cap-drop=ALL --security-opt=no-new-privileges --read-only --user "$(id -u):$(id -g)" --mount "type=bind,src=${SCRATCH},dst=${SCRATCH},readonly" registry.fedoraproject.org/fedora@sha256:9a25fbd290b867469a9da1ba235b81a41fdde57e007532efb25c34ccde0442ed /lib64/ld-linux-x86-64.so.2 --list "${SCRATCH}/sign-file")"
+          printf '%s\n' "$libraries"
+          if grep -Fq 'not found' <<< "$libraries"; then exit 1; fi
+          cat > "$SCRATCH/sign-file-wrapper" <<'SH'
+          #!/bin/bash
+          set -euo pipefail
+          test -n "$SCRATCH"
+          exec docker run --rm --platform=linux/amd64 --network=none --cap-drop=ALL --security-opt=no-new-privileges --read-only --user "$(id -u):$(id -g)" --mount "type=bind,src=${SCRATCH},dst=${SCRATCH}" registry.fedoraproject.org/fedora@sha256:9a25fbd290b867469a9da1ba235b81a41fdde57e007532efb25c34ccde0442ed "${SCRATCH}/sign-file" "$@"
+          SH
+          chmod 0700 "$SCRATCH/sign-file-wrapper"
           digest_args=()
           if [ -n "$MANIFEST_SHA256" ]; then digest_args+=(--expected-manifest-sha256 "$MANIFEST_SHA256"); fi
           if [ -n "$EXPECTED_ARCHIVE_SHA256" ]; then digest_args+=(--expected-archive-sha256 "$EXPECTED_ARCHIVE_SHA256"); fi
@@ -220,7 +232,7 @@ jobs:
             --expected-run-attempt "$PRODUCER_RUN_ATTEMPT" \
             "${digest_args[@]}" \
             --expected-version "$EXPECTED_VERSION" \
-            --sign-file "$SCRATCH/sign-file" \
+            --sign-file "$SCRATCH/sign-file-wrapper" \
             --key-file "$SCRATCH/signing.key" \
             --cert editions/workstation/files/system/usr/share/luminusos/secureboot/nvidia-module-signing.der \
             --github-output "$GITHUB_OUTPUT" \
@@ -235,6 +247,9 @@ jobs:
             rm -rf -- "$SCRATCH"
             test ! -e "$SCRATCH"
           fi
+      - name: Remove Fedora signing environment
+        if: always()
+        run: docker image rm registry.fedoraproject.org/fedora@sha256:9a25fbd290b867469a9da1ba235b81a41fdde57e007532efb25c34ccde0442ed || true
 
   stage-snapshot:
     if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
