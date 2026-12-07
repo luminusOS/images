@@ -107,11 +107,6 @@ COPY editions/workstation/files/system/etc/plymouth/plymouthd.conf /etc/plymouth
 COPY editions/workstation/files/system/etc/dracut.conf.d/10-luminusos-plymouth.conf /etc/dracut.conf.d/10-luminusos-plymouth.conf
 COPY editions/workstation/files/system/usr/share/plymouth/themes/lucent/ /usr/share/plymouth/themes/lucent/
 
-# Rebuild initramfs for the installed image without live ISO modules.
-RUN --mount=type=bind,from=ctx-scripts,source=/scripts,target=/scripts \
-    --mount=type=bind,from=python-tools,source=/usr,target=/opt/python,ro \
-    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /scripts/rebuild-initramfs.py
-
 # Luminus RPM repository definitions and keys, needed by every package installed from it.
 COPY editions/workstation/files/system/etc/yum.repos.d/luminus.repo /etc/yum.repos.d/luminus.repo
 COPY shared/rpm-keys/ /usr/share/luminus/rpm-keys/
@@ -214,6 +209,11 @@ RUN --mount=type=cache,target=/var/cache/dnf \
     dnf -y --releasever="${fedora_version}" install ddcutil-service && \
     dnf clean all
 
+# The NVIDIA initramfs verifier needs these tools independently of desktop packages.
+RUN --mount=type=cache,target=/var/cache/dnf \
+    dnf -y --releasever="${fedora_version}" install gnupg2 ostree kmod && \
+    dnf clean all
+
 # The system overlay mirrors the installed filesystem. Live-installer files
 # live in a separate overlay consumed only by Containerfile.installer.
 COPY editions/workstation/files/system/ /
@@ -227,6 +227,11 @@ RUN --mount=type=bind,from=ctx-sysext,source=/testing-feature-staging.pgp,target
       *) exit 1 ;; \
     esac
 COPY shared/trust/ /
+# Rebuild after the module and selected trust key are installed.
+RUN --mount=type=bind,from=ctx-scripts,source=/scripts,target=/scripts \
+    --mount=type=bind,from=python-tools,source=/usr,target=/opt/python,ro \
+    env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /scripts/rebuild-initramfs.py && \
+    systemctl enable luminusos-nvidia-handoff.service
 # GDM renders the login-screen logo at natural size, so keep it small.
 COPY editions/workstation/assets/gdm-logo.png /usr/share/pixmaps/luminusos-gdm-logo.png
 

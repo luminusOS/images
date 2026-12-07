@@ -35,6 +35,12 @@ For a directly bootable VM disk, use `just package workstation qcow2`. To build 
 
 For workflow changes, run the [workflow lint checks](CONTRIBUTING.md#workflow-lint), including ShellCheck and Pyflakes.
 
+## NVIDIA boot opt-in
+
+The Workstation initramfs only attempts the staged NVIDIA driver when the kernel command line contains the exact token `luminusos.nvidia=1` and `/var/lib/luminusos/nvidia/enabled` exists. Both are required; this image does not automatically modify boot entries or firmware settings. Without the kernel argument, the initramfs leaves PCI probing untouched and Nouveau can load normally. The signed driver pair must match the booted image and kernel, and its signing key must be present in the image keyring.
+
+The dracut module includes Python's standard library and native extensions, excluding site packages, tests, and bytecode caches; dracut installs the extensions' shared-library dependencies. A Fedora 45 test build included 16,187,809 bytes of Python standard-library files (including 4.7 MiB of native extensions); the complete compressed test initramfs was 43 MiB. Sizes depend on the installed Python and dracut packages.
+
 ## Updates and trust
 
 Images are delivered through OCI registries; releases require cosign signatures and validation evidence before promotion. Installed systems support atomic updates and rollback.
