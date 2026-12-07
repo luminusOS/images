@@ -10,6 +10,7 @@ import { parseStrictJson } from "./strict-json.js";
 import {
   createWorkerDigest,
   createWorkerFixedLengthStream,
+  digestWorkerStream,
   fetchGithubJwks,
 } from "./platform.js";
 import { MULTIPART_SESSION_TTL_SECONDS, TAR_RECORD_BYTES } from "./config.js";
@@ -243,6 +244,15 @@ export function createRelay(overrides = {}) {
     log: defaultLog,
     ...overrides,
   };
+  platform.digestStream = overrides.digestStream ?? (overrides.createDigest
+    ? async (body, { signal } = {}) => {
+      const digest = platform.createDigest();
+      await body.pipeTo(new WritableStream({
+        write: (chunk) => digest.update(chunk),
+      }), signal ? { signal } : undefined);
+      return digest.finalize();
+    }
+    : digestWorkerStream);
   const jwks = new JwksCache({ fetchJwks: platform.fetchJwks, now: platform.now });
 
   async function rollbackArchive(bucket, key, context) {
@@ -502,35 +512,73 @@ export function createRelay(overrides = {}) {
       "part_release_failed",
     );
 
-    const metering = meterBody(request.body, {
-      expectedLength: length,
-      limit: config.maxPartBytes,
-      digest: platform.createDigest(),
+    const [hashBranch, uploadBranch] = request.body.tee();
+    const fixed = platform.createFixedLengthStream(length);
+    const r2Cancel = Symbol("r2_cancel");
+    const digestCancel = Symbol("digest_cancel");
+    const abortDigest = new AbortController();
+    const abortPipe = new AbortController();
+    const cancelReadable = fixed.readable.cancel.bind(fixed.readable);
+    const getReader = fixed.readable.getReader.bind(fixed.readable);
+    let r2CancelledReadable = false;
+    fixed.readable.cancel = (reason) => {
+      r2CancelledReadable = true;
+      abortDigest.abort();
+      return cancelReadable(reason);
+    };
+    fixed.readable.getReader = (...args) => {
+      const reader = getReader(...args);
+      const cancel = reader.cancel.bind(reader);
+      reader.cancel = (reason) => {
+        r2CancelledReadable = true;
+        abortDigest.abort();
+        return cancel(reason);
+      };
+      return reader;
+    };
+    const pipePromise = uploadBranch.pipeTo(fixed.writable, { signal: abortPipe.signal });
+    const digestPromise = platform.digestStream(hashBranch, { signal: abortDigest.signal }).catch((error) => {
+      abortPipe.abort();
+      hashBranch.cancel(digestCancel).catch(() => {});
+      cancelReadable(digestCancel).catch(() => {});
+      throw error;
     });
-    const body = metering.stream.pipeThrough(platform.createFixedLengthStream(length));
-
-    let uploaded;
-    try {
-      uploaded = await env.RELAY_BUCKET.resumeMultipartUpload(reservation.archiveKey, uploadId)
-        .uploadPart(partNumber, body);
-    } catch (cause) {
+    const uploadPromise = Promise.resolve().then(() =>
+      env.RELAY_BUCKET.resumeMultipartUpload(reservation.archiveKey, uploadId)
+        .uploadPart(partNumber, fixed.readable),
+    ).catch((error) => {
+      cancelReadable(r2Cancel).catch(() => {});
+      abortDigest.abort();
+      throw error;
+    });
+    const [pipeRes, uploadRes, digestRes] = await Promise.allSettled([
+      pipePromise, uploadPromise, digestPromise,
+    ]);
+    if (!r2CancelledReadable && pipeRes.status === "rejected" && pipeRes.reason !== r2Cancel &&
+        (digestRes.status === "fulfilled" ||
+          (uploadRes.status === "rejected" && pipeRes.reason === uploadRes.reason &&
+            (digestRes.status !== "rejected" || digestRes.reason !== pipeRes.reason)))) {
       await release();
-      throw classifyBodyFailure(metering.result, claimedSha256, cause, "X-Part-Sha256");
+      throw new RelayError(400, "length_mismatch", "Content-Length does not match the body.");
     }
-    const measured = metering.result;
-    if (!measured.complete || measured.bytes !== length || measured.sha256 !== claimedSha256) {
+    if (pipeRes.status === "rejected" || uploadRes.status === "rejected" ||
+        digestRes.status === "rejected") {
+      await release();
+      throw new RelayError(503, "storage_unavailable", "The relay is temporarily unavailable.");
+    }
+    if (digestRes.value !== claimedSha256) {
       await release();
       throw new RelayError(400, "digest_mismatch", "X-Part-Sha256 does not match the body.");
     }
     const outcome = await guardCall(() => attemptGuard.commitMultipartPart({
-      uploadId, partNumber, etag: uploaded?.etag, partSha256: measured.sha256, identity,
+      uploadId, partNumber, etag: uploadRes.value?.etag, partSha256: digestRes.value, identity,
     }));
     if (outcome !== "committed") rejectSession(outcome);
     return json(201, {
       upload_id: uploadId,
       part_number: partNumber,
-      part_sha256: measured.sha256,
-      byte_length: measured.bytes,
+      part_sha256: digestRes.value,
+      byte_length: length,
     });
   }
 
@@ -584,27 +632,18 @@ export function createRelay(overrides = {}) {
       }
     }
 
-    const object = await bucket.get(archive).catch(() => undefined);
-    if (object === undefined) throw unavailable("archive read-back failed to start");
-    if (object === null) {
+    const head = await bucket.head(archive).catch(() => undefined);
+    if (head === undefined) {
+      if (await rollbackArchive(bucket, archive, context)) {
+        await settle(finish("aborted"), context, "attempt_release_failed");
+      }
+      throw unavailable("archive metadata unavailable");
+    }
+    if (head === null) {
       await settle(finish("aborted"), context, "attempt_release_failed");
       throw unavailable("archive is absent after complete");
     }
-    const metering = meterBody(object.body, {
-      expectedLength: session.total_bytes,
-      limit: session.total_bytes,
-      digest: platform.createDigest(),
-    });
-    try {
-      await metering.stream.pipeTo(new WritableStream());
-    } catch (cause) {
-      if (metering.result.failure === null) {
-        throw unavailable(`archive read-back failed: ${cause?.message}`);
-      }
-    }
-    const measured = metering.result;
-    if (!measured.complete || measured.bytes !== session.total_bytes ||
-        measured.sha256 !== session.archive_sha256) {
+    if (!Number.isSafeInteger(head.size) || head.size !== session.total_bytes) {
       if (await rollbackArchive(bucket, archive, context)) {
         await settle(finish("aborted"), context, "attempt_release_failed");
       }
@@ -612,8 +651,8 @@ export function createRelay(overrides = {}) {
     }
 
     const receiptBody = buildReceipt(identity, {
-      archiveSha256: measured.sha256,
-      archiveSize: measured.bytes,
+      archiveSha256: session.archive_sha256,
+      archiveSize: head.size,
       receivedAt: Math.floor(platform.now() / 1000),
     });
     await writeReceipt({
@@ -621,7 +660,7 @@ export function createRelay(overrides = {}) {
       archive,
       receipt,
       receiptBody,
-      metadata: authenticatedMetadata(identity, measured.sha256),
+      metadata: authenticatedMetadata(identity, session.archive_sha256),
       context,
       onRolledBack: finish("aborted"),
     });
@@ -629,8 +668,8 @@ export function createRelay(overrides = {}) {
     return json(201, {
       archive_key: archive,
       receipt_key: receipt,
-      archive_sha256: measured.sha256,
-      archive_size: measured.bytes,
+      archive_sha256: session.archive_sha256,
+      archive_size: head.size,
     });
   }
 

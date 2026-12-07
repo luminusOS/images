@@ -129,7 +129,7 @@ export function createFakeBucket() {
           try {
             failOnce("uploadPart", key);
           } catch (error) {
-            await value.cancel(error).catch(() => {});
+            value.cancel(error).catch(() => {});
             throw error;
           }
         }
@@ -370,7 +370,19 @@ export function createHarness({ env = {}, deps = {}, issuer = createIssuer(), jw
         },
       };
     },
-    createFixedLengthStream: () => new TransformStream(),
+    createFixedLengthStream: (length) => {
+      let total = 0;
+      return new TransformStream({
+        transform(chunk, controller) {
+          total += chunk.byteLength;
+          if (total > length) throw new TypeError("FixedLengthStream length exceeded");
+          controller.enqueue(chunk);
+        },
+        flush() {
+          if (total !== length) throw new TypeError("FixedLengthStream length mismatch");
+        },
+      });
+    },
     log: (entry) => logs.push(entry),
     ...deps,
   });

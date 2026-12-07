@@ -3,10 +3,41 @@ import { test } from "node:test";
 
 import { JwksCache, JwksUnavailableError } from "../src/jwks.js";
 import { meterBody } from "../src/meter.js";
+import { digestWorkerStream, fetchGithubJwks } from "../src/platform.js";
 import { parseStrictJson } from "../src/strict-json.js";
 import { createIssuer } from "./support.mjs";
 
 const encode = (value) => Buffer.from(JSON.stringify(value));
+
+test("JWKS fetch uses manual redirects and rejects 3xx responses", async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    calls++;
+    assert.equal(options.redirect, "manual");
+    return new Response(null, { status: 302, headers: { location: "https://example.com/" } });
+  });
+  await assert.rejects(fetchGithubJwks, /JWKS status 302/);
+  assert.equal(calls, 1);
+});
+
+test("worker digest pipes directly to DigestStream and returns its digest", async (t) => {
+  const destination = { digest: Promise.resolve(Uint8Array.from([0, 15, 255]).buffer) };
+  let algorithm;
+  const original = Object.getOwnPropertyDescriptor(globalThis.crypto, "DigestStream");
+  Object.defineProperty(globalThis.crypto, "DigestStream", { configurable: true, value: function (name) {
+    algorithm = name;
+    return destination;
+  } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis.crypto, "DigestStream", original);
+    else delete globalThis.crypto.DigestStream;
+  });
+  let piped;
+  const body = { async pipeTo(target) { piped = target; } };
+  assert.equal(await digestWorkerStream(body), "000fff");
+  assert.equal(algorithm, "SHA-256");
+  assert.equal(piped, destination);
+});
 
 function makeCache(overrides = {}) {
   const state = { now: 1_000_000, fetches: 0, document: null, failure: null };

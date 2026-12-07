@@ -102,12 +102,16 @@ Sequence and invariants:
    retried; a part that was never confirmed is never passed to `complete`.
 3. `complete` requires every part `1..part_count` to be `uploaded` and to add up
    to `total_bytes`, then moves the session to `completing` in one step. After
-   R2 `complete` it reads the object back as a stream (constant memory) and
-   compares the byte count and SHA-256 with the `init` values. On any
-   difference it deletes the archive, marks the attempt `aborted`, and returns
-   `400 digest_mismatch` without writing `receipt.json`. Otherwise it writes
-   the receipt with the same `onlyIf` and reconciliation table as the single
-   `PUT` and marks the session `committed`.
+   R2 `complete` it checks the assembled object's exact size via `head` against
+   `total_bytes`. A mismatch deletes the archive, marks the attempt `aborted`,
+   and returns `400 digest_mismatch` without writing `receipt.json`. Otherwise
+   it writes the receipt with the same `onlyIf` and reconciliation table as the
+   single `PUT` and marks the session `committed`. The Worker verifies each
+   part's SHA-256 during `PUT /parts/:n`, but does not hash the assembled object
+   at completion. Before signing or admission, `nvidia_relay_consume.py` hashes
+   the complete downloaded archive against the relay `receipt.json` and, when
+   provided, `--expected-archive-sha256`. It also validates the separate image
+   receipt against `expected_receipt_json` before signing.
 4. R2 `complete` cannot be made conditional, so exclusivity comes from the
    attempt lock below. A lock that cannot be confirmed released stays held.
 5. Sessions expire after 6 hours. The Durable Object alarm aborts expired
