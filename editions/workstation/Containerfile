@@ -219,10 +219,11 @@ RUN --mount=type=cache,target=/var/cache/dnf \
 COPY editions/workstation/files/system/ /
 ARG isolated_feature_keyring=0
 RUN --mount=type=bind,from=ctx-sysext,source=/testing-feature-staging.pgp,target=/testing-feature-staging.pgp,ro \
-    case "${isolated_feature_keyring}" in \
-      0) ;; \
-      1) test "${image_channel}" = testing && test -s /testing-feature-staging.pgp && \
-         install -m 0644 /testing-feature-staging.pgp /usr/share/luminusos/sysupdate/luminusos.pgp ;; \
+    case "${image_channel}:${isolated_feature_keyring}" in \
+      stable:0) ;; \
+      testing:0|testing:1) test -s /testing-feature-staging.pgp && \
+         install -m 0644 /testing-feature-staging.pgp /usr/share/luminusos/sysupdate/luminusos.pgp && \
+         printf '%s\n' testing > /usr/lib/luminusos/sysext-channel ;; \
       *) exit 1 ;; \
     esac
 COPY shared/trust/ /

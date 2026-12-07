@@ -3,7 +3,10 @@ import importlib.machinery
 import importlib.util
 import io
 import json
+import os
+import shutil
 import stat
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -42,6 +45,7 @@ class NvidiaFeaturesTests(unittest.TestCase):
             "version": "45.123456789abc",
         }
         self.module.os_release_image_version = lambda: "45.123456789abc"
+        self.module.NVIDIA_CHANNEL = str(self.root / "channel")
         self.mok = mock.patch.object(
             self.module, "nvidia_mok_allowed", return_value=True
         )
@@ -79,6 +83,231 @@ class NvidiaFeaturesTests(unittest.TestCase):
         result, _, _ = self.invoke("enable", "nvidia")
         self.assertNotEqual(result, 0)
         self.assertFalse((self.root / "nvidia/enabled").exists())
+
+    def test_testing_download_publishes_before_enabling(self):
+        self.module.nvidia_pair_valid.side_effect = [False, True]
+        digest = "sha256:" + "a" * 64
+        self.module.bootc_status = lambda **kwargs: {
+            "status": {
+                "booted": {
+                    "image": {
+                        "image": {"image": "ghcr.io/luminusos/workstation:testing-45"}
+                    }
+                }
+            }
+        }
+        self.module.KEYRING = str(self.root / "keyring")
+        Path(self.module.NVIDIA_CHANNEL).write_text("testing\n")
+        Path(self.module.KEYRING).write_bytes(b"key")
+        calls = []
+
+        def run(args, **kwargs):
+            calls.append(args)
+            if args[0] == "curl":
+                dest = Path(args[args.index("--output") + 1])
+                self.assertEqual(stat.S_IMODE(dest.parent.stat().st_mode), 0o700)
+                dest.write_bytes(b"data")
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(self.module.subprocess, "run", side_effect=run):
+            self.assertEqual(self.invoke("enable", "nvidia")[0], 0)
+        downloads = [args for args in calls if args[0] == "curl"]
+        self.assertEqual(len(downloads), 9)
+        self.assertEqual(
+            {args[-1].rsplit("/", 1)[-1] for args in downloads},
+            set(self.module.NVIDIA_DOWNLOAD_LIMITS),
+        )
+        self.assertTrue(
+            all(
+                args[args.index("--proto") + 1] == "=https"
+                and args[args.index("--proto-redir") + 1] == "=https"
+                for args in downloads
+            )
+        )
+        self.assertTrue(
+            all("/testing/nvidia/45.123456789abc/" in args[-1] for args in downloads)
+        )
+        self.assertTrue(all(f"/{digest[7:]}/" in args[-1] for args in downloads))
+        publish = next(args for args in calls if "publish" in args)
+        self.assertEqual(publish[publish.index("--expected-image-digest") + 1], digest)
+        self.assertEqual(publish[publish.index("--keyring") + 1], self.module.KEYRING)
+        self.assertEqual(
+            publish[publish.index("--expected-version") + 1], "45.123456789abc"
+        )
+        self.assertEqual(
+            publish[publish.index("--expected-kernel") + 1],
+            self.module.os.uname().release,
+        )
+        self.assertEqual(
+            publish[publish.index("--expected-architecture") + 1],
+            self.module.os.uname().machine,
+        )
+        self.assertFalse(Path(publish[publish.index("--binding") + 1]).exists())
+
+    def test_download_failures_do_not_enable_or_publish(self):
+        self.module.nvidia_pair_valid.return_value = False
+        Path(self.module.NVIDIA_CHANNEL).write_text("testing\n")
+        self.module.KEYRING = str(self.root / "keyring")
+        Path(self.module.KEYRING).write_bytes(b"key")
+        for failure in ("404", "oversize", "signature", "http", "traversal", "stable"):
+            with self.subTest(failure=failure):
+                self.module.config = lambda failure=failure: {
+                    "base_url": {
+                        "http": "http://example.org/sysext",
+                        "traversal": "https://example.org/../sysext",
+                    }.get(failure, "https://example.org/sysext")
+                }
+                Path(self.module.NVIDIA_CHANNEL).write_text(
+                    "stable\n" if failure == "stable" else "testing\n"
+                )
+                calls = []
+                paths = []
+
+                def run(args, failure=failure, calls=calls, paths=paths, **kwargs):
+                    calls.append(args)
+                    if args[0] == "curl":
+                        dest = Path(args[args.index("--output") + 1])
+                        paths.append(dest)
+                        if failure == "404":
+                            raise subprocess.CalledProcessError(22, args)
+                        dest.write_bytes(b"data")
+                        if failure == "oversize":
+                            with dest.open("wb") as f:
+                                f.truncate(
+                                    int(args[args.index("--max-filesize") + 1]) + 1
+                                )
+                    elif failure == "signature":
+                        raise subprocess.CalledProcessError(1, args)
+                    return mock.Mock(returncode=0)
+
+                with mock.patch.object(self.module.subprocess, "run", side_effect=run):
+                    self.assertNotEqual(self.invoke("enable", "nvidia")[0], 0)
+                self.assertFalse((self.root / "nvidia/enabled").exists())
+                self.assertTrue(all(not path.exists() for path in paths))
+                if failure != "signature":
+                    self.assertFalse(any("publish" in args for args in calls))
+                if failure in ("http", "traversal", "stable"):
+                    self.assertEqual(calls, [])
+
+    def test_existing_verified_pair_never_downloads(self):
+        with mock.patch.object(self.module, "nvidia_download_pair") as download:
+            self.assertEqual(self.invoke("enable", "nvidia")[0], 0)
+        download.assert_not_called()
+
+    def test_testing_keyring_is_isolated_from_stable(self):
+        containerfile = (ROOT / "editions/workstation/Containerfile").read_text()
+        workflows = (ROOT / ".github/workflows/containers.yml").read_text()
+        self.assertIn("stable:0) ;;", containerfile)
+        self.assertIn("testing:0|testing:1)", containerfile)
+        self.assertIn("*) exit 1", containerfile)
+        self.assertIn("image_channel=${{ inputs.channel }}", workflows)
+        output = subprocess.run(
+            [
+                "gpg",
+                "--batch",
+                "--no-options",
+                "--show-keys",
+                "--with-colons",
+                str(ROOT / "editions/workstation/sysext/testing-feature-staging.pgp"),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "GNUPGHOME": str(self.root)},
+        ).stdout
+        self.assertIn("6A85F04EFDC37CE6D1D40A7173F13761EDA03EE1", output)
+
+    def test_download_real_signed_bundle_and_reject_bad_signature(self):
+        fixture = pair_fixture.VerifyPairTests(
+            methodName="test_signed_bundle_is_published"
+        )
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        bundle, _ = fixture.make_bundle()
+        self.valid.stop()
+        self.module.NVIDIA_STORE = str(self.root / "new-store")
+        self.module.NVIDIA_PAIR = str(
+            ROOT / "editions/workstation/files/system/usr/libexec/luminusos/nvidia-pair"
+        )
+        self.module.NVIDIA_VERIFY = str(pair_fixture.VERIFY)
+        self.module.KEYRING = str(fixture.keyring)
+        Path(self.module.NVIDIA_CHANNEL).write_text("testing\n")
+        self.module.target_identity = lambda status, which: {
+            "digest": fixture.digest,
+            "version": "45.20261125.1",
+        }
+        self.module.os_release_image_version = lambda: "45.20261125.1"
+        real_run = subprocess.run
+
+        def run(args, **kwargs):
+            if args[0] == "curl":
+                shutil.copyfile(
+                    bundle / args[-1].rsplit("/", 1)[-1],
+                    args[args.index("--output") + 1],
+                )
+                return mock.Mock(returncode=0)
+            return real_run(args, **kwargs)
+
+        with (
+            mock.patch.object(self.module.subprocess, "run", side_effect=run),
+            mock.patch.object(
+                self.module.os,
+                "uname",
+                return_value=mock.Mock(release=fixture.kernel, machine=fixture.arch),
+            ),
+        ):
+            signature = bundle / "binding.json.gpg"
+            original = signature.read_bytes()
+            signature.write_bytes(b"invalid")
+            self.assertNotEqual(self.invoke("enable", "nvidia")[0], 0)
+            self.assertFalse(Path(self.module.NVIDIA_STORE).exists())
+            signature.write_bytes(original)
+            wrong_digest = "sha256:" + "c" * 64
+            self.module.target_identity = lambda status, which: {
+                "digest": wrong_digest,
+                "version": "45.20261125.1",
+            }
+            self.assertNotEqual(self.invoke("enable", "nvidia")[0], 0)
+            self.assertFalse(Path(self.module.NVIDIA_STORE).exists())
+            self.module.target_identity = lambda status, which: {
+                "digest": fixture.digest,
+                "version": "45.20261125.1",
+            }
+            self.assertEqual(self.invoke("enable", "nvidia")[0], 0)
+            (Path(self.module.NVIDIA_STORE) / "enabled").unlink()
+            installed = (
+                Path(self.module.NVIDIA_STORE) / fixture.digest[7:] / fixture.kernel
+            )
+            (installed / "runtime.raw").write_bytes(b"tampered")
+            store = Path(self.module.NVIDIA_STORE)
+
+            def tree():
+                return {
+                    str(p.relative_to(store)): p.read_bytes() if p.is_file() else None
+                    for p in store.rglob("*")
+                }
+
+            before = tree()
+            signature.write_bytes(b"invalid")
+            self.assertNotEqual(self.invoke("enable", "nvidia")[0], 0)
+            self.assertEqual(before, tree())
+            signature.write_bytes(original)
+            self.module.target_identity = lambda status, which: {
+                "digest": wrong_digest,
+                "version": "45.20261125.1",
+            }
+            self.assertNotEqual(self.invoke("enable", "nvidia")[0], 0)
+            self.assertEqual(before, tree())
+            self.module.target_identity = lambda status, which: {
+                "digest": fixture.digest,
+                "version": "45.20261125.1",
+            }
+            self.assertEqual(self.invoke("enable", "nvidia")[0], 0)
+            self.assertEqual(
+                (installed / "runtime.raw").read_bytes(),
+                (bundle / "runtime.raw").read_bytes(),
+            )
+        self.valid.start()
 
     def test_enable_creates_regular_marker(self):
         result, output, _ = self.invoke("enable", "nvidia")

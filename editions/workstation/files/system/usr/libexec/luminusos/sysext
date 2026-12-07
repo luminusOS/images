@@ -17,11 +17,13 @@ import os
 import re
 import resource
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -51,6 +53,16 @@ NVIDIA_VERIFY = os.environ.get(
     "/usr/lib/dracut/modules.d/95luminus-nvidia/verify-pair",
 )
 NVIDIA_CERT = "/usr/share/luminusos/secureboot/nvidia-module-signing.der"
+NVIDIA_CHANNEL = "/usr/lib/luminusos/sysext-channel"
+NVIDIA_DOWNLOAD_LIMITS = {
+    "early.cpio.gz": 128 << 20,
+    "runtime.raw": 384 << 20,
+    "source-and-notices.tar.gz": 64 << 20,
+    **{name: 256 << 10 for name in (
+        "pair-manifest.json", "snapshot.json", "SHA256SUMS", "SHA256SUMS.gpg",
+        "binding.json", "binding.json.gpg",
+    )},
+}
 DEFAULTS = {
     "base_url": "https://download.luminusos.org/sysext",
     "store_cap_mib": 1024,
@@ -1096,6 +1108,78 @@ def nvidia_pair_valid():
         return False
 
 
+def nvidia_download_pair():
+    with open(NVIDIA_CHANNEL) as channel:
+        if channel.read() != "testing\n":
+            raise ValueError("remote NVIDIA bundles are available only on testing")
+    status = bootc_status(timeout=8)
+    ident = target_identity(status, "booted")
+    kernel, arch = os.uname().release, os.uname().machine
+    if not ident or not DIGEST_RE.fullmatch(ident["digest"]) \
+            or ident["version"] != os_release_image_version() \
+            or not re.fullmatch(r"(?:[0-9]+\.[0-9]{8}\.[0-9]+|45\.[0-9a-f]{12})", ident["version"]) \
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", kernel) \
+            or ".." in kernel \
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", arch):
+        raise ValueError("invalid current deployment identity")
+    if not os.path.isfile(KEYRING) or os.path.getsize(KEYRING) == 0:
+        raise ValueError("NVIDIA verification keyring missing or empty")
+    base = config()["base_url"].rstrip("/")
+    url = urllib.parse.urlsplit(base)
+    if url.scheme != "https" or not url.hostname or url.username or url.password \
+            or url.query or url.fragment or "%" in url.path \
+            or "\\" in base or any(ord(c) <= 32 or ord(c) == 127 for c in base) \
+            or any(p in (".", "..") for p in url.path.split("/")):
+        raise ValueError("invalid HTTPS base URL")
+    base = f"{base}/testing/nvidia/{ident['version']}/{kernel}/{ident['digest'][7:]}"
+
+    def interrupt(_signum, _frame):
+        raise InterruptedError("download interrupted")
+
+    previous = signal.signal(signal.SIGTERM, interrupt)
+    try:
+        with tempfile.TemporaryDirectory(prefix="luminus-nvidia-download-") as work:
+            source = os.path.join(work, "source")
+            os.mkdir(source, 0o700)
+            for name, limit in NVIDIA_DOWNLOAD_LIMITS.items():
+                dest = os.path.join(work if name.startswith("binding.") else source, name)
+
+                def limit_file(limit=limit):
+                    resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+                subprocess.run(
+                    ["curl", "--disable", "--fail", "--silent", "--show-error",
+                     "--location", "--proto", "=https", "--proto-redir", "=https",
+                     "--connect-timeout", "15", "--max-time", "900",
+                     "--max-filesize", str(limit), "--output", dest, f"{base}/{name}"],
+                    check=True, timeout=910, preexec_fn=limit_file,
+                )
+                if os.path.getsize(dest) > limit:
+                    raise ValueError(f"{name} exceeds download limit")
+            temporary_store = os.path.join(work, "store")
+            os.mkdir(temporary_store, 0o700)
+            publish = [NVIDIA_PAIR, "publish", "--source", source,
+                 "--binding", os.path.join(work, "binding.json"),
+                 "--binding-sig", os.path.join(work, "binding.json.gpg"),
+                 "--keyring", KEYRING,
+                 "--expected-image-digest", ident["digest"],
+                 "--expected-version", ident["version"], "--expected-kernel", kernel,
+                 "--expected-architecture", arch]
+            subprocess.run([*publish, "--store", temporary_store], check=True, timeout=900)
+            subprocess.run(
+                [NVIDIA_VERIFY, "--store", temporary_store, "--digest", ident["digest"],
+                 "--kernel", kernel, "--arch", arch, "--keyring", KEYRING,
+                 "--snapshot-dir", os.path.join(work, "verified")],
+                check=True, timeout=600,
+            )
+            directory = _open_nvidia_store_dir(True)
+            os.close(directory)
+            subprocess.run([*publish, "--store", NVIDIA_STORE, "--replace-invalid",
+                            "--verify-helper", NVIDIA_VERIFY], check=True, timeout=900)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def nvidia_set_enabled(enabled):
     directory = _open_nvidia_store_dir(enabled)
     if directory is None:
@@ -1135,10 +1219,13 @@ def nvidia_cli(cmd):
                   "under owner supervision.", file=sys.stderr)
             return 1
         if not nvidia_pair_valid():
-            print("NVIDIA activation denied: no valid published pair for the current "
-                  "deployment and kernel; publish one using nvidia-pair publish.",
-                  file=sys.stderr)
-            return 1
+            try:
+                nvidia_download_pair()
+                if not nvidia_pair_valid():
+                    raise ValueError("published pair failed verification")
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+                print(f"NVIDIA activation denied: {e}", file=sys.stderr)
+                return 1
     try:
         nvidia_set_enabled(cmd == "enable")
     except (OSError, ValueError) as e:
