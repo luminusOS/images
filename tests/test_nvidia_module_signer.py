@@ -355,6 +355,19 @@ print(('good' if sys.argv[2] == 'signer' else 'sha256') if signed else '')
         self.run_sign(modinfo=link)
         self.assertTrue(self.out.is_dir())
 
+    def test_modinfo_multicall_symlink_preserves_argv0(self):
+        backend = self.root / "modinfo-backend"
+        self.modinfo.rename(backend)
+        kmod = self.root / "kmod"
+        kmod.write_text(
+            '#!/bin/sh\n[ "${0##*/}" = modinfo ] || exit 1\n'
+            'exec "$(dirname "$0")/modinfo-backend" "$@"\n'
+        )
+        kmod.chmod(0o755)
+        self.modinfo.symlink_to(kmod.name)
+        self.run_sign()
+        self.assertTrue(self.out.is_dir())
+
     def test_rejects_tampered_module_and_signature_and_wrong_certificate(self):
         self.run_sign()
         original = (self.modules / "nvidia.ko").read_bytes()

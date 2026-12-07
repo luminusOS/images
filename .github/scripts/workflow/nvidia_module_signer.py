@@ -192,8 +192,8 @@ def sign_modules(*, source, output, sign_file, key, cert, modinfo=None):
         modinfo = shutil.which("modinfo")
     if not modinfo:
         raise ValueError("modinfo is required")
-    modinfo = Path(modinfo).resolve()
-    _executable(modinfo)
+    modinfo = Path(os.path.abspath(modinfo))
+    _executable(modinfo.resolve())
     if output.exists() or output.is_symlink():
         raise ValueError("output already exists")
     try:
