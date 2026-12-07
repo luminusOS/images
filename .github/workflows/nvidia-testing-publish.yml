@@ -1,0 +1,108 @@
+name: Publish NVIDIA testing bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_key:
+        description: Staged bundle key
+        required: true
+        type: string
+      bundle_sha256:
+        description: Staged bundle SHA-256
+        required: true
+        type: string
+      version:
+        description: Image version
+        required: true
+        type: string
+      kernel:
+        description: Kernel release
+        required: true
+        type: string
+      image_digest:
+        description: Image manifest digest
+        required: true
+        type: string
+      dry_run:
+        description: Validate without uploading
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  publish:
+    if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    environment: testing-publish
+    concurrency:
+      group: image-publication-${{ github.repository }}-testing
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install GnuPG
+        run: sudo apt-get update && sudo apt-get install -y gnupg
+      - name: Create scratch
+        run: |
+          umask 077
+          mkdir "$RUNNER_TEMP/nvidia-testing-publish"
+      - name: Verify and publish
+        env:
+          BUNDLE_KEY: ${{ inputs.bundle_key }}
+          BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
+          VERSION: ${{ inputs.version }}
+          KERNEL: ${{ inputs.kernel }}
+          IMAGE_DIGEST: ${{ inputs.image_digest }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          TMPDIR: ${{ runner.temp }}/nvidia-testing-publish
+          STAGING_ACCOUNT_ID: ${{ vars.TESTING_FEATURE_R2_ACCOUNT_ID }}
+          NVIDIA_STAGING_R2_BUCKET: luminusos-testing-features
+          NVIDIA_STAGING_R2_ACCESS_KEY_ID: ${{ secrets.TESTING_FEATURE_STAGING_R2_ACCESS_KEY_ID }}
+          NVIDIA_STAGING_R2_SECRET_ACCESS_KEY: ${{ secrets.TESTING_FEATURE_STAGING_R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: https://89e6fc75aed6d04cd84a0c7d11a5594e.r2.cloudflarestorage.com
+          R2_BUCKET: luminus-downloads
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          [[ "$STAGING_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]
+          export NVIDIA_STAGING_R2_ENDPOINT="https://${STAGING_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          args=()
+          if [[ "$DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          python3 .github/scripts/workflow/nvidia_testing_publish.py \
+            --bundle-key "$BUNDLE_KEY" \
+            --expected-bundle-sha256 "$BUNDLE_SHA256" \
+            --expected-version "$VERSION" \
+            --expected-kernel "$KERNEL" \
+            --expected-image-digest "$IMAGE_DIGEST" \
+            --expected-arch x86_64 \
+            --keyring editions/workstation/sysext/testing-feature-staging.pgp \
+            --nvidia-pair editions/workstation/files/system/usr/libexec/luminusos/nvidia-pair \
+            --verify-pair editions/workstation/files/system/usr/lib/dracut/modules.d/95luminus-nvidia/verify-pair \
+            --receipt-out "$RUNNER_TEMP/nvidia-testing-publish/receipt.json" \
+            "${args[@]}"
+      - name: Attest publication receipt
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ runner.temp }}/nvidia-testing-publish/receipt.json
+          push-to-registry: false
+          create-storage-record: false
+      - name: Preserve publication receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nvidia-testing-publication-receipt
+          path: |
+            ${{ runner.temp }}/nvidia-testing-publish/receipt.json
+            ${{ steps.attest.outputs.bundle-path }}
+          if-no-files-found: error
+      - name: Remove scratch
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/nvidia-testing-publish"
