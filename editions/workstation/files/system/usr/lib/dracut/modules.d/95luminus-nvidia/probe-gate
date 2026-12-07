@@ -3,7 +3,7 @@ set -u
 export LC_ALL=C
 umask 077
 action=${1-}
-[[ $action == hold || $action == release || $action == status ]] || exit 1
+[[ $action == hold || $action == release || $action == status || $action == bind-nvidia ]] || exit 1
 shift
 sysfs=/sys/bus/pci/devices
 state=/run/luminusos-nvidia-probe-gate
@@ -99,6 +99,24 @@ hold_fail() {
 }
 if [[ $action == release ]]; then
     release_all
+    exit $?
+fi
+if [[ $action == bind-nvidia ]]; then
+    [[ -d $state && ! -L $state && -e $probe && ! -L $probe ]] || exit 1
+    nvidia_driver=$(realpath -e -- "${sysfs%/*}/drivers/nvidia") || exit 1
+    for file in "$state"/*; do
+        [[ -e $file || -L $file ]] || continue
+        bdf=${file##*/}
+        [[ $bdf != release-failed && -f $file && ! -L $file ]] || exit 1
+        selected "$bdf" || exit 1
+        printf '%s\n' nvidia > "$DEV/driver_override" || exit 1
+        printf '%s\n' "$bdf" > "$probe" || exit 1
+        bound_driver=$(realpath -e -- "$DEV/driver") || exit 1
+        [[ $bound_driver == "$nvidia_driver" ]] || exit 1
+        printf '\n' > "$DEV/driver_override" || exit 1
+        rm -f -- "$file" || exit 1
+    done
+    rmdir -- "$state"
     exit $?
 fi
 if [[ $action == hold ]]; then
