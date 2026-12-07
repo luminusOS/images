@@ -1789,10 +1789,10 @@
     {
       "advisory": "GHSA-4hq8-gpf5-8p68",
       "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/94/3e9fd89da99dae9856d747a888589709877c369fbe3ce82e379a72d058e1a9.file",
+        "ostree_object": "/sysroot/ostree/repo/objects/98/358c07f8a97b80a9ec0e256b5b8bda81c4f5375cb06d6bdaf4811862b41be1.file",
         "path": "/usr/libexec/podman/rootlessport",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "376de78283b7dfbf1e9429948e846c81dd1bdc2e9276cd23ef0c9f616cec057c"
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "4a0b2101867cd41999641c9088812e79e1c52770ae3483815e0a7c053e7e6614"
       },
       "channel": "testing",
       "classification": "proven_false_positive",
@@ -1808,19 +1808,19 @@
       ],
       "expires_at": "2026-12-16T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-18T00:00:00Z",
+      "issued_at": "2026-12-07T00:00:00Z",
       "owner": "leandromqrs",
       "package": "go.podman.io/podman/v6",
-      "package_version": "v6.0.0-20261110000000-d3ee8c5e6fec+dirty",
-      "reason": "/usr/libexec/podman/rootlessport is built by Fedora from the upstream podman v6.2.0 tarball (podman-6.2.0-1.fc45); Go records the main module as the pseudo-version v6.0.0-20261110000000-d3ee8c5e6fec+dirty, which sorts before 6.0.0, so the range '< 6.0.0' matches. The fix, commit 6c431b73dbf8 'fix image host env leak', is an ancestor of tag v6.2.0 (GitHub compare API: ahead, behind 0). Applied to testing on 2026-11-18 when the base moved to podman 6.2.0."
+      "package_version": "v6.0.0-20261124000000-214c316cd6ae+dirty",
+      "reason": "/usr/libexec/podman/rootlessport is built by Fedora from the upstream podman v6.2.1 tarball (podman-6.2.1-1.fc45); Go records the main module as the pseudo-version v6.0.0-20261124000000-214c316cd6ae+dirty, which sorts before 6.0.0, so the range '< 6.0.0' matches. The fix, commit 6c431b73dbf8 'fix image host env leak', is an ancestor of tag v6.2.1 (GitHub compare API: ahead, behind 0). Applied to testing on 2026-12-07 when the base moved to podman 6.2.1."
     },
     {
       "advisory": "GHSA-4hq8-gpf5-8p68",
       "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/d3/e24b52ba6b325a14f0643701119d94b9fe298b214d0f1bdcee6668d7eabd07.file",
+        "ostree_object": "/sysroot/ostree/repo/objects/b5/3bb367ec23a398b8fb3fbcfcc5fe890185a6fa5280e91ce501842f1853611a.file",
         "path": "/usr/bin/podman",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "c7c17121bf99b9326e6411a7ad0d4eb286dc491aac5f97582b2847ddd46105ec"
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "5e7724e263bb3523fec5d78495ea43eb9ca36d5b6e79a55981ddc09425f5572a"
       },
       "channel": "testing",
       "classification": "proven_false_positive",
@@ -1836,19 +1836,19 @@
       ],
       "expires_at": "2026-12-16T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-18T00:00:00Z",
+      "issued_at": "2026-12-07T00:00:00Z",
       "owner": "leandromqrs",
       "package": "go.podman.io/podman/v6",
-      "package_version": "v6.0.0-20261110000000-d3ee8c5e6fec+dirty",
-      "reason": "/usr/bin/podman is built by Fedora from the upstream podman v6.2.0 tarball (podman-6.2.0-1.fc45); Go records the main module as the pseudo-version v6.0.0-20261110000000-d3ee8c5e6fec+dirty, which sorts before 6.0.0, so the range '< 6.0.0' matches. The fix, commit 6c431b73dbf8 'fix image host env leak', is an ancestor of tag v6.2.0 (GitHub compare API: ahead, behind 0). Applied to testing on 2026-11-18 when the base moved to podman 6.2.0."
+      "package_version": "v6.0.0-20261124000000-214c316cd6ae+dirty",
+      "reason": "/usr/bin/podman is built by Fedora from the upstream podman v6.2.1 tarball (podman-6.2.1-1.fc45); Go records the main module as the pseudo-version v6.0.0-20261124000000-214c316cd6ae+dirty, which sorts before 6.0.0, so the range '< 6.0.0' matches. The fix, commit 6c431b73dbf8 'fix image host env leak', is an ancestor of tag v6.2.1 (GitHub compare API: ahead, behind 0). Applied to testing on 2026-12-07 when the base moved to podman 6.2.1."
     },
     {
       "advisory": "GHSA-4hq8-gpf5-8p68",
       "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/fb/05b06251e848999c38158aa4095e88ac8247113a3d128074148ccf59c0db84.file",
+        "ostree_object": "/sysroot/ostree/repo/objects/ed/ac5ee3080f863fb18f2523fe266680050e4c2b7f63f30cf033c3387528beb2.file",
         "path": "/usr/libexec/podman/quadlet",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "0639f268d7a43224ed3846b2c66189cbd50e7d08038a77b7a46437835f332a78"
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "a5819a59a553f9e567beb9a7b5b07bf3931eaf3fa90b52be93820dccd05dae24"
       },
       "channel": "testing",
       "classification": "proven_false_positive",
@@ -1864,11 +1864,11 @@
       ],
       "expires_at": "2026-12-16T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-18T00:00:00Z",
+      "issued_at": "2026-12-07T00:00:00Z",
       "owner": "leandromqrs",
       "package": "go.podman.io/podman/v6",
-      "package_version": "v6.0.0-20261110000000-d3ee8c5e6fec+dirty",
-      "reason": "/usr/libexec/podman/quadlet is built by Fedora from the upstream podman v6.2.0 tarball (podman-6.2.0-1.fc45); Go records the main module as the pseudo-version v6.0.0-20261110000000-d3ee8c5e6fec+dirty, which sorts before 6.0.0, so the range '< 6.0.0' matches. The fix, commit 6c431b73dbf8 'fix image host env leak', is an ancestor of tag v6.2.0 (GitHub compare API: ahead, behind 0). Applied to testing on 2026-11-18 when the base moved to podman 6.2.0."
+      "package_version": "v6.0.0-20261124000000-214c316cd6ae+dirty",
+      "reason": "/usr/libexec/podman/quadlet is built by Fedora from the upstream podman v6.2.1 tarball (podman-6.2.1-1.fc45); Go records the main module as the pseudo-version v6.0.0-20261124000000-214c316cd6ae+dirty, which sorts before 6.0.0, so the range '< 6.0.0' matches. The fix, commit 6c431b73dbf8 'fix image host env leak', is an ancestor of tag v6.2.1 (GitHub compare API: ahead, behind 0). Applied to testing on 2026-12-07 when the base moved to podman 6.2.1."
     },
     {
       "advisory": "GHSA-mgcc-cww5-fp2q",
@@ -1901,10 +1901,10 @@
     {
       "advisory": "GHSA-mgcc-cww5-fp2q",
       "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/d3/e24b52ba6b325a14f0643701119d94b9fe298b214d0f1bdcee6668d7eabd07.file",
+        "ostree_object": "/sysroot/ostree/repo/objects/b5/3bb367ec23a398b8fb3fbcfcc5fe890185a6fa5280e91ce501842f1853611a.file",
         "path": "/usr/bin/podman",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "c7c17121bf99b9326e6411a7ad0d4eb286dc491aac5f97582b2847ddd46105ec"
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "5e7724e263bb3523fec5d78495ea43eb9ca36d5b6e79a55981ddc09425f5572a"
       },
       "channel": "testing",
       "classification": "accepted_risk",
@@ -1920,11 +1920,11 @@
       ],
       "expires_at": "2026-12-16T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-18T00:00:00Z",
+      "issued_at": "2026-12-07T00:00:00Z",
       "owner": "leandromqrs",
       "package": "github.com/go-jose/go-jose/v4",
       "package_version": "v4.1.5",
-      "reason": "github.com/go-jose/go-jose/v4 v4.1.5 embedded in Fedora-built /usr/bin/podman from podman-5:6.2.0-1.fc45.x86_64; grype reports a fix in 4.1.6. Owner accepted the risk for the testing channel on 2026-11-17 (decision table stable-risk/2026-11-17-decisions.md). Applied to testing on 2026-11-18 when the base moved to podman 6.2.0."
+      "reason": "github.com/go-jose/go-jose/v4 v4.1.5 embedded in Fedora-built /usr/bin/podman from podman-5:6.2.1-1.fc45.x86_64; grype reports a fix in 4.1.6. Owner accepted the risk for the testing channel on 2026-11-17 (decision table stable-risk/2026-11-17-decisions.md). Applied to testing on 2026-12-07 when the base moved to podman 6.2.1."
     },
     {
       "advisory": "GO-2026-4918",
@@ -2119,10 +2119,10 @@
     {
       "advisory": "GO-2026-5932",
       "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/d3/e24b52ba6b325a14f0643701119d94b9fe298b214d0f1bdcee6668d7eabd07.file",
+        "ostree_object": "/sysroot/ostree/repo/objects/b5/3bb367ec23a398b8fb3fbcfcc5fe890185a6fa5280e91ce501842f1853611a.file",
         "path": "/usr/bin/podman",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "c7c17121bf99b9326e6411a7ad0d4eb286dc491aac5f97582b2847ddd46105ec"
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "5e7724e263bb3523fec5d78495ea43eb9ca36d5b6e79a55981ddc09425f5572a"
       },
       "channel": "testing",
       "classification": "accepted_risk",
@@ -2138,11 +2138,11 @@
       ],
       "expires_at": "2026-12-16T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-18T00:00:00Z",
+      "issued_at": "2026-12-07T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/crypto",
       "package_version": "v0.58.0",
-      "reason": "golang.org/x/crypto v0.58.0 embedded in Fedora-built /usr/bin/podman from podman-5:6.2.0-1.fc45.x86_64; grype reports a fix in 0.58.1-0.20261009181718-2f1f834330b2. Owner accepted the risk for the testing channel on 2026-11-17 (decision table stable-risk/2026-11-17-decisions.md). Applied to testing on 2026-11-18 when the base moved to podman 6.2.0."
+      "reason": "golang.org/x/crypto v0.58.0 embedded in Fedora-built /usr/bin/podman from podman-5:6.2.1-1.fc45.x86_64; grype reports a fix in 0.58.1-0.20261009181718-2f1f834330b2. Owner accepted the risk for the testing channel on 2026-11-17 (decision table stable-risk/2026-11-17-decisions.md). Applied to testing on 2026-12-07 when the base moved to podman 6.2.1."
     },
     {
       "advisory": "GO-2026-5942",
@@ -2228,10 +2228,10 @@
     {
       "advisory": "GO-2026-5970",
       "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
+        "ostree_object": "/sysroot/ostree/repo/objects/49/df9aa8a761f5ad1344273d4b80175038ad71b0af8498c8999ca74668595e00.file",
         "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
+        "rpm_nevra": "toolbox-0.4-1.fc45.x86_64",
+        "sha256": "8a41f69deec74479a60a513d56ed1746b55d9e58158287c1f8922273c2da0c7a"
       },
       "channel": "testing",
       "classification": "accepted_risk",
@@ -2247,19 +2247,19 @@
       ],
       "expires_at": "2026-12-16T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-07T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/text",
       "package_version": "v0.21.0",
-      "reason": "golang.org/x/text v0.21.0 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 0.39.0. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
+      "reason": "golang.org/x/text v0.21.0 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.4-1.fc45.x86_64; grype reports a fix in 0.39.0. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
       "advisory": "GO-2026-6179",
       "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
+        "ostree_object": "/sysroot/ostree/repo/objects/49/df9aa8a761f5ad1344273d4b80175038ad71b0af8498c8999ca74668595e00.file",
         "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
+        "rpm_nevra": "toolbox-0.4-1.fc45.x86_64",
+        "sha256": "8a41f69deec74479a60a513d56ed1746b55d9e58158287c1f8922273c2da0c7a"
       },
       "channel": "testing",
       "classification": "accepted_risk",
@@ -2275,19 +2275,19 @@
       ],
       "expires_at": "2026-12-16T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-07T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/mod",
       "package_version": "v0.20.0",
-      "reason": "golang.org/x/mod v0.20.0 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 0.40.0. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
+      "reason": "golang.org/x/mod v0.20.0 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.4-1.fc45.x86_64; grype reports a fix in 0.40.0. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
       "advisory": "GO-2026-6180",
       "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
+        "ostree_object": "/sysroot/ostree/repo/objects/49/df9aa8a761f5ad1344273d4b80175038ad71b0af8498c8999ca74668595e00.file",
         "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
+        "rpm_nevra": "toolbox-0.4-1.fc45.x86_64",
+        "sha256": "8a41f69deec74479a60a513d56ed1746b55d9e58158287c1f8922273c2da0c7a"
       },
       "channel": "testing",
       "classification": "accepted_risk",
@@ -2303,11 +2303,11 @@
       ],
       "expires_at": "2026-12-16T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-07T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/mod",
       "package_version": "v0.20.0",
-      "reason": "golang.org/x/mod v0.20.0 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 0.40.0. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
+      "reason": "golang.org/x/mod v0.20.0 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.4-1.fc45.x86_64; grype reports a fix in 0.40.0. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
       "advisory": "GO-2026-6603",
@@ -2717,10 +2717,10 @@
     {
       "advisory": "GO-2026-6629",
       "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
+        "ostree_object": "/sysroot/ostree/repo/objects/49/df9aa8a761f5ad1344273d4b80175038ad71b0af8498c8999ca74668595e00.file",
         "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
+        "rpm_nevra": "toolbox-0.4-1.fc45.x86_64",
+        "sha256": "8a41f69deec74479a60a513d56ed1746b55d9e58158287c1f8922273c2da0c7a"
       },
       "channel": "testing",
       "classification": "accepted_risk",
@@ -2736,11 +2736,11 @@
       ],
       "expires_at": "2026-12-16T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-07T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/text",
       "package_version": "v0.21.0",
-      "reason": "golang.org/x/text v0.21.0 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 0.41.0. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
+      "reason": "golang.org/x/text v0.21.0 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.4-1.fc45.x86_64; grype reports a fix in 0.41.0. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
       "advisory": "GO-2026-6860",
@@ -2854,10 +2854,10 @@
     {
       "advisory": "GO-2026-6860",
       "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/d3/e24b52ba6b325a14f0643701119d94b9fe298b214d0f1bdcee6668d7eabd07.file",
+        "ostree_object": "/sysroot/ostree/repo/objects/b5/3bb367ec23a398b8fb3fbcfcc5fe890185a6fa5280e91ce501842f1853611a.file",
         "path": "/usr/bin/podman",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "c7c17121bf99b9326e6411a7ad0d4eb286dc491aac5f97582b2847ddd46105ec"
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "5e7724e263bb3523fec5d78495ea43eb9ca36d5b6e79a55981ddc09425f5572a"
       },
       "channel": "testing",
       "classification": "accepted_risk",
@@ -2873,11 +2873,11 @@
       ],
       "expires_at": "2026-12-16T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-18T00:00:00Z",
+      "issued_at": "2026-12-07T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.61.0",
-      "reason": "golang.org/x/net v0.61.0 embedded in Fedora-built /usr/bin/podman from podman-5:6.2.0-1.fc45.x86_64; grype reports a fix in 0.62.0. Owner accepted the risk for the testing channel on 2026-11-17 (decision table stable-risk/2026-11-17-decisions.md). Applied to testing on 2026-11-18 when the base moved to podman 6.2.0."
+      "reason": "golang.org/x/net v0.61.0 embedded in Fedora-built /usr/bin/podman from podman-5:6.2.1-1.fc45.x86_64; grype reports a fix in 0.62.0. Owner accepted the risk for the testing channel on 2026-11-17 (decision table stable-risk/2026-11-17-decisions.md). Applied to testing on 2026-12-07 when the base moved to podman 6.2.1."
     },
     {
       "advisory": "CVE-2026-97033",
