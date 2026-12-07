@@ -74,6 +74,25 @@ def record():
 
 
 class HardwareRelayContractTests(unittest.TestCase):
+    def test_large_runtime_member_limit(self):
+        shape = relay.validate_untrusted_target(encoded(target()))
+        for size, valid in (
+            (270_120_960, True),
+            (384 << 20, True),
+            ((384 << 20) + 1, False),
+        ):
+            data = manifest()
+            data["files"]["nvidia-runtime-620.70.06.tar.gz"]["size"] = size
+            raw = manifest_bytes(data)
+            rec = record()
+            rec["manifest_sha256"] = hashlib.sha256(raw).hexdigest()
+            record_shape = relay.validate_untrusted_record(encoded(rec), shape)
+            if valid:
+                relay.validate_untrusted_manifest(raw, shape, record_shape)
+            else:
+                with self.assertRaises(ValueError):
+                    relay.validate_untrusted_manifest(raw, shape, record_shape)
+
     def test_workstation_hex_version_and_near_misses(self):
         for version in ("45.012345abcdef", "45.20261117.1"):
             data = target()

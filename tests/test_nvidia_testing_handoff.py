@@ -6,11 +6,13 @@ import io
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import textwrap
 import threading
 import unittest
 from contextlib import contextmanager
@@ -89,6 +91,114 @@ class WorkflowHardeningTests(unittest.TestCase):
         self.assertIn("create-storage-record: false", attestation)
         for forbidden in ("upload-artifact", "cache", "stable", "nvidia-open-signing"):
             self.assertNotIn(forbidden, self.text.lower())
+
+    def test_producer_and_digest_contract(self):
+        self.assertIn("--expected-repository-id 1474434141", self.text)
+        self.assertIn("--expected-repository luminusOS/hardware-support", self.text)
+        self.assertIn(
+            "luminusOS/hardware-support/.github/workflows/nvidia-open-handoff.yml@refs/heads/main",
+            self.text,
+        )
+        self.assertIn(
+            "EXPECTED_ARCHIVE_SHA256: ${{ inputs.expected_archive_sha256 }}", self.text
+        )
+        for name in (
+            "image_receipt_json",
+            "expected_receipt_json",
+            "manifest_sha256",
+            "expected_archive_sha256",
+        ):
+            self.assertRegex(
+                self.text, rf"(?m)^      {name}:\n(?:.*\n)*?        required: false$"
+            )
+
+    def test_derived_receipt_uses_verified_rpm_and_target(self):
+        import hardware_relay_contract as contract
+        import m20_kernel_devel_rpm as rpm
+        import nvidia_target_emitter as emitter
+        import test_hardware_relay_contract as fixtures
+
+        source = self.text.split("          python3 - <<'PY'\n", 1)[1].split(
+            "\n          PY", 1
+        )[0]
+        source = textwrap.dedent(source)
+        target = fixtures.target()
+        metadata = {
+            "nevra": {
+                "name": "kernel-devel",
+                "epoch": "0",
+                "version": "7.3.4",
+                "release": "300.fc45",
+                "arch": "x86_64",
+            },
+            "sha256": target["kernel_devel_sha256"],
+            "gpg_fingerprint": emitter.FEDORA_FINGERPRINT,
+        }
+
+        @contextmanager
+        def verified(path, **kwargs):
+            self.assertEqual(kwargs["expected_sha256"], target["kernel_devel_sha256"])
+            self.assertEqual(kwargs["expected_release"], target["kernel"])
+            self.assertEqual(kwargs["expected_fingerprint"], emitter.FEDORA_FINGERPRINT)
+            self.assertEqual(kwargs["expected_core"]["arch"], target["architecture"])
+            yield metadata, path
+
+        class Process:
+            stdout = io.BytesIO()
+
+            def wait(self):
+                return 0
+
+        def extract(*args, **kwargs):
+            kwargs["stdout"].write(b"sign-file")
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            script = root / "verify.py"
+            script.write_text(source)
+            (root / "target.json").write_bytes(fixtures.encoded(target))
+            (root / "image-receipt.json").write_bytes(b"")
+            (root / "expected-receipt.json").write_bytes(b"")
+            env = {
+                "SCRATCH": temp,
+                "EXPECTED_VERSION": target["version"],
+                "GITHUB_REPOSITORY_ID": "1118572971",
+                "GITHUB_REPOSITORY": "luminusOS/images",
+                "GITHUB_SHA": "a" * 40,
+                "GITHUB_RUN_ID": "1",
+                "GITHUB_RUN_ATTEMPT": "1",
+            }
+            with (
+                patch.dict(os.environ, env),
+                patch.object(rpm, "verified_kernel_devel_rpm", verified),
+                patch.object(subprocess, "Popen", return_value=Process()),
+                patch.object(subprocess, "run", side_effect=extract),
+            ):
+                runpy.run_path(str(script))
+            receipt = json.loads((root / "image-receipt.json").read_bytes())
+            self.assertEqual(receipt["manifest_digest"], target["manifest"])
+            self.assertEqual(receipt["kernel_devel"], metadata)
+            self.assertEqual(receipt["kernel"]["release"], target["kernel"])
+            self.assertEqual(
+                (root / "image-receipt.json").read_bytes(),
+                (root / "expected-receipt.json").read_bytes(),
+            )
+            self.assertEqual(
+                contract.validate_untrusted_target(fixtures.encoded(target)).sha256,
+                hashlib.sha256(fixtures.encoded(target)).hexdigest(),
+            )
+            (root / "expected-receipt.json").write_bytes(b"")
+            with (
+                patch.dict(os.environ, env),
+                self.assertRaisesRegex(ValueError, "both image receipts"),
+            ):
+                runpy.run_path(str(script))
+            (root / "image-receipt.json").write_bytes(b"")
+            with (
+                patch.dict(os.environ, {**env, "EXPECTED_VERSION": "45.ffffffffffff"}),
+                self.assertRaisesRegex(ValueError, "target version mismatch"),
+            ):
+                runpy.run_path(str(script))
 
     def test_run_blocks_are_valid_bash_and_do_not_interpolate_inputs(self):
         lines = self.text.splitlines()
@@ -416,6 +526,33 @@ class ArchiveTests(unittest.TestCase):
                 "ID=fedora\nVERSION_ID=45\nSYSEXT_LEVEL=45.abcdef123456\nARCHITECTURE=x86_64\nEXTENSION_RELOAD_MANAGER=1\n",
             )
 
+    def test_canonical_runtime_wrapper_and_metadata(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "nvidia-runtime-620.70.06.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                wrapper = "nvidia-runtime-620.70.06"
+                for name, data in (
+                    (f"{wrapper}/.build-info", b"{}"),
+                    (f"{wrapper}/SHA256SUMS", b""),
+                    (f"{wrapper}/usr/lib64/libcuda.so", b"lib"),
+                ):
+                    entry = tarfile.TarInfo(name)
+                    entry.size = len(data)
+                    tar.addfile(entry, io.BytesIO(data))
+
+            def mkfs(args, **kwargs):
+                Path(args[3]).write_bytes(
+                    b"\0" * 1024 + bytes.fromhex("e2e1f5e0") + b"\0" * 124
+                )
+
+            with patch.object(handoff.subprocess, "run", side_effect=mkfs):
+                handoff.prepare_runtime(
+                    archive, root / "tree", root / "out", "45.abcdef123456"
+                )
+            self.assertEqual((root / "tree/usr/lib64/libcuda.so").read_bytes(), b"lib")
+            self.assertFalse((root / "tree/.build-info").exists())
+
 
 class SignStageTests(unittest.TestCase):
     def test_sign_and_stage_real_pipeline(self):
@@ -482,7 +619,7 @@ class SignStageTests(unittest.TestCase):
             "archive_sha256": archive_tests.digest(archive),
             "archive_size": len(archive),
             "jti": "test",
-            "received_at": "2026-01-01",
+            "received_at": 1796604606,
             "repository_id": "7",
             "repository": "owner/repo",
             "workflow_ref": "owner/repo/.github/workflows/test.yml@refs/heads/main",
@@ -684,7 +821,7 @@ class SignStageTests(unittest.TestCase):
             "archive_sha256": archive_tests.digest(archive),
             "archive_size": len(archive),
             "jti": "test",
-            "received_at": "2026-01-01",
+            "received_at": 1796604606,
             "repository_id": "7",
             "repository": "owner/repo",
             "workflow_ref": "owner/repo/.github/workflows/test.yml@refs/heads/main",
