@@ -51,6 +51,73 @@ def release(gate: str) -> int:
     return 0
 
 
+def write_firmware_param(path: Path, value: bytes) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("unsafe firmware path parameter")
+        data = value or b"\0"
+        if os.write(fd, data) != len(data):
+            raise OSError("short firmware path parameter write")
+    finally:
+        os.close(fd)
+
+
+def prepare_firmware_dir(path: str) -> bool:
+    encoded = os.fsencode(path)
+    if (
+        not encoded.startswith(b"/")
+        or b"\n" in encoded
+        or b"\0" in encoded
+        or len(encoded) > 255
+        or os.path.normpath(path) != path
+        or path == "/"
+    ):
+        raise ValueError("invalid firmware directory path")
+    parts = path.split("/")[1:]
+    fd = os.open("/", DIRECTORY_FLAGS)
+    created = False
+    try:
+        for index, part in enumerate(parts):
+            info = os.fstat(fd)
+            if info.st_uid not in (0, os.geteuid()) or (
+                info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX
+            ):
+                raise ValueError("unsafe firmware directory ancestor")
+            try:
+                child = os.open(part, DIRECTORY_FLAGS, dir_fd=fd)
+            except FileNotFoundError:
+                os.mkdir(part, mode=0o700, dir_fd=fd)
+                if index == len(parts) - 1:
+                    created = True
+                child = os.open(part, DIRECTORY_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        info = os.fstat(fd)
+        if info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022:
+            raise ValueError("unsafe firmware directory")
+        return created
+    finally:
+        os.close(fd)
+
+
+def rollback_firmware(path: Path, previous: bytes, directory: Path, created: bool):
+    try:
+        write_firmware_param(path, previous)
+    except (OSError, ValueError) as error:
+        print(
+            f"nvidia-initramfs-run: firmware rollback failed: {error}", file=sys.stderr
+        )
+    if created and not previous:
+        try:
+            directory.rmdir()
+        except OSError as error:
+            print(
+                f"nvidia-initramfs-run: firmware cleanup failed: {error}",
+                file=sys.stderr,
+            )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -60,6 +127,16 @@ def main() -> int:
     parser.add_argument(
         "--run-dir",
         default=os.environ.get("NVIDIA_RUN_DIR", "/run/luminusos-nvidia-handoff"),
+    )
+    parser.add_argument(
+        "--firmware-dir",
+        default=os.environ.get("NVIDIA_FIRMWARE_DIR", "/run/luminusos-nvidia-firmware"),
+    )
+    parser.add_argument(
+        "--firmware-path-param",
+        default=os.environ.get(
+            "NVIDIA_FIRMWARE_PATH_PARAM", "/sys/module/firmware_class/parameters/path"
+        ),
     )
     parser.add_argument(
         "--keyring",
@@ -124,6 +201,38 @@ def main() -> int:
             digest = binding["pair_manifest_sha256"]
             if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
                 raise ValueError("invalid manifest identity")
+            created = prepare_firmware_dir(args.firmware_dir)
+            firmware_dir = Path(args.firmware_dir)
+            firmware_param = Path(args.firmware_path_param)
+            configured = False
+            previous = None
+            try:
+                fd = os.open(firmware_param, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+                try:
+                    if not stat.S_ISREG(os.fstat(fd).st_mode):
+                        raise ValueError("unsafe firmware path parameter")
+                    previous = os.read(fd, 4096).rstrip(b"\0")
+                    if previous.endswith(b"\n"):
+                        previous = previous[:-1]
+                finally:
+                    os.close(fd)
+                firmware_value = os.fsencode(str(firmware_dir))
+                if previous and previous != firmware_value:
+                    raise ValueError("firmware path already configured")
+                configured = True
+                write_firmware_param(firmware_param, firmware_value)
+            except (OSError, ValueError):
+                if configured:
+                    rollback_firmware(firmware_param, previous, firmware_dir, created)
+                elif created:
+                    try:
+                        firmware_dir.rmdir()
+                    except OSError as error:
+                        print(
+                            f"nvidia-initramfs-run: firmware cleanup failed: {error}",
+                            file=sys.stderr,
+                        )
+                raise
             command = [
                 args.load_pair,
                 "--snapshot-dir",
@@ -137,7 +246,7 @@ def main() -> int:
                 "--handoff-dir",
                 args.run_dir,
                 "--firmware-dir",
-                "/lib/firmware",
+                str(firmware_dir),
                 "--insmod",
                 "/usr/sbin/insmod",
                 "--probe-gate",
@@ -149,10 +258,13 @@ def main() -> int:
             except OSError:
                 load_started = False
                 print("nvidia-initramfs-run: cannot execute load-pair", file=sys.stderr)
+                rollback_firmware(firmware_param, previous, firmware_dir, created)
                 return release(args.probe_gate)
             if result.returncode == 0:
                 return 0
             if result.returncode == 1:
+                load_started = False
+                rollback_firmware(firmware_param, previous, firmware_dir, created)
                 return release(args.probe_gate)
             return 2
     except (

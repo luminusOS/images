@@ -1,8 +1,11 @@
 import argparse
+import contextlib
+import io
 import json
 import os
 import runpy
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -26,6 +29,9 @@ class OrchestratorTests(unittest.TestCase):
         self.sysroot.mkdir()
         self.run_dir = self.root / "run"
         self.run_dir.mkdir()
+        self.firmware_dir = self.root / "firmware"
+        self.firmware_param = self.root / "firmware-param"
+        self.firmware_param.write_bytes(b"\n")
         self.log = self.root / "calls"
         self.helpers = {}
         for name in ("probe-gate", "resolve-deployment", "verify-pair", "load-pair"):
@@ -73,6 +79,10 @@ class OrchestratorTests(unittest.TestCase):
             str(self.sysroot),
             "--run-dir",
             str(self.run_dir),
+            "--firmware-dir",
+            str(self.firmware_dir),
+            "--firmware-path-param",
+            str(self.firmware_param),
             "--keyring",
             str(self.root / "keyring"),
             "--kernel",
@@ -144,6 +154,10 @@ class OrchestratorTests(unittest.TestCase):
                 getattr(parsed[0], name.replace("-", "_")),
                 f"/usr/libexec/luminusos/{name}",
             )
+        self.assertEqual(parsed[0].firmware_dir, "/run/luminusos-nvidia-firmware")
+        self.assertEqual(
+            parsed[0].firmware_path_param, "/sys/module/firmware_class/parameters/path"
+        )
 
     def test_release_failure_without_opt_in(self):
         result, calls = self.run_runner(probe_gate=1)
@@ -212,6 +226,14 @@ class OrchestratorTests(unittest.TestCase):
             [c[0] for c in calls], ["resolve-deployment", "verify-pair", "load-pair"]
         )
         self.assertTrue((self.run_dir / "handoff.json").exists())
+        self.assertEqual(self.firmware_dir.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(
+            self.firmware_param.read_bytes(), os.fsencode(self.firmware_dir)
+        )
+        load_args = calls[-1][1]
+        self.assertEqual(
+            load_args[load_args.index("--firmware-dir") + 1], str(self.firmware_dir)
+        )
 
     def test_load_failure(self):
         self.enable()
@@ -222,11 +244,216 @@ class OrchestratorTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0 if code == 1 else 2)
                 if code == 1:
                     self.assert_released(calls)
+                    self.assertEqual(self.firmware_param.read_bytes(), b"\0")
+                    self.assertFalse(self.firmware_dir.exists())
                 else:
                     self.assertNotIn("probe-gate", [c[0] for c in calls])
+                    self.assertEqual(
+                        self.firmware_param.read_bytes(), os.fsencode(self.firmware_dir)
+                    )
+                    self.assertTrue(self.firmware_dir.is_dir())
                     self.assertTrue(
                         (self.run_dir / "partial-load-failed.json").exists()
                     )
+
+    def test_missing_loader_restores_existing_matching_path(self):
+        self.enable()
+        self.firmware_param.write_text(str(self.firmware_dir) + "\n")
+        self.helpers["load-pair"] = self.root / "missing-loader"
+        result, calls = self.run_runner()
+        self.assertEqual(result.returncode, 0)
+        self.assert_released(calls)
+        self.assertEqual(self.firmware_param.read_text(), str(self.firmware_dir))
+        self.assertTrue(self.firmware_dir.is_dir())
+
+    def test_missing_loader_restores_empty_path(self):
+        self.enable()
+        self.helpers["load-pair"] = self.root / "missing-loader"
+        result, calls = self.run_runner()
+        self.assertEqual(result.returncode, 0)
+        self.assert_released(calls)
+        self.assertEqual(self.firmware_param.read_bytes(), b"\0")
+        self.assertFalse(self.firmware_dir.exists())
+
+    def test_unsafe_firmware_configuration_is_rejected(self):
+        for kind in (
+            "directory-symlink",
+            "directory-writable",
+            "param-symlink",
+            "conflict",
+        ):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                self.setUp()
+                self.enable()
+                if kind == "directory-symlink":
+                    self.firmware_dir.symlink_to(directory, target_is_directory=True)
+                elif kind == "directory-writable":
+                    self.firmware_dir.mkdir(mode=0o777)
+                    self.firmware_dir.chmod(0o777)
+                elif kind == "param-symlink":
+                    self.firmware_param.unlink()
+                    self.firmware_param.symlink_to(Path(directory) / "parameter")
+                else:
+                    self.firmware_param.write_text("/third-party\n")
+                result, calls = self.run_runner()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assert_released(calls)
+                self.assertNotIn("load-pair", [c[0] for c in calls])
+                if kind == "conflict":
+                    self.assertEqual(self.firmware_param.read_text(), "/third-party\n")
+
+    def test_firmware_path_byte_limit(self):
+        for kind in ("255", "256", "multibyte"):
+            with self.subTest(kind=kind):
+                self.setUp()
+                self.enable()
+                prefix = os.fsencode(str(self.root) + "/")
+                count = 255 - len(prefix)
+                name = "a" * count
+                if kind == "256":
+                    name += "a"
+                elif kind == "multibyte":
+                    name = "a" * (count - 1) + "é"
+                self.firmware_dir = self.root / name
+                result, calls = self.run_runner()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual("load-pair" in [c[0] for c in calls], kind == "255")
+                if kind != "255":
+                    self.assertFalse(self.firmware_dir.exists())
+                    self.assertEqual(self.firmware_param.read_bytes(), b"\n")
+                    self.assert_released(calls)
+
+    def test_unsafe_firmware_ancestors_and_non_normalized_paths(self):
+        for kind in ("dotdot", "dot", "symlink", "writable"):
+            with self.subTest(kind=kind):
+                self.setUp()
+                self.enable()
+                parent = self.root / "parent"
+                parent.mkdir()
+                if kind == "dotdot":
+                    self.firmware_dir = str(parent) + "/../firmware"
+                elif kind == "dot":
+                    self.firmware_dir = str(parent) + "/./firmware"
+                elif kind == "symlink":
+                    alias = self.root / "alias"
+                    alias.symlink_to(parent, target_is_directory=True)
+                    self.firmware_dir = alias / "firmware"
+                else:
+                    parent.chmod(0o777)
+                    self.firmware_dir = parent / "firmware"
+                result, calls = self.run_runner()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assert_released(calls)
+                self.assertNotIn("load-pair", [c[0] for c in calls])
+                self.assertEqual(self.firmware_param.read_bytes(), b"\n")
+
+    def test_parameter_spaces_are_not_discarded(self):
+        for value in ("   ", "trailing"):
+            with self.subTest(value=value):
+                self.setUp()
+                self.enable()
+                if value == "trailing":
+                    self.firmware_dir = self.root / "firmware "
+                    original = str(self.firmware_dir)
+                else:
+                    original = value
+                self.firmware_param.write_text(original + "\n")
+                result, calls = self.run_runner(load_pair=1)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assert_released(calls)
+                if value == "trailing":
+                    self.assertIn("load-pair", [c[0] for c in calls])
+                    self.assertEqual(self.firmware_param.read_text(), original)
+                    self.assertTrue(self.firmware_dir.is_dir())
+                else:
+                    self.assertNotIn("load-pair", [c[0] for c in calls])
+                    self.assertEqual(self.firmware_param.read_text(), original + "\n")
+
+    def test_rollback_attempts_cleanup_after_write_failure(self):
+        runner = runpy.run_path(str(RUNNER))
+        rollback = runner["rollback_firmware"]
+        self.firmware_dir.mkdir()
+        with mock.patch.dict(
+            rollback.__globals__,
+            {"write_firmware_param": mock.Mock(side_effect=OSError("write failed"))},
+        ):
+            rollback(self.firmware_param, b"", self.firmware_dir, True)
+        self.assertFalse(self.firmware_dir.exists())
+
+    def test_rollback_failure_and_nonempty_directory_for_both_preload_failures(self):
+        for failure in ("exit", "oserror"):
+            for scenario in ("write-error", "nonempty"):
+                with self.subTest(failure=failure, scenario=scenario):
+                    self.setUp()
+                    self.enable()
+                    runner = runpy.run_path(str(RUNNER))
+                    main = runner["main"]
+                    original_run = subprocess.run
+                    original_write = main.__globals__["write_firmware_param"]
+                    writes = 0
+
+                    def run(
+                        command,
+                        *,
+                        _scenario=scenario,
+                        _failure=failure,
+                        _run=original_run,
+                        **kwargs,
+                    ):
+                        if command[0] == str(self.helpers["load-pair"]):
+                            if _scenario == "nonempty":
+                                (self.firmware_dir / "retained").touch()
+                            if _failure == "oserror":
+                                raise OSError("cannot execute")
+                            return subprocess.CompletedProcess(command, 1)
+                        return _run(command, **kwargs)
+
+                    def write(path, value, _scenario=scenario, _write=original_write):
+                        nonlocal writes
+                        writes += 1
+                        if writes == 2 and _scenario == "write-error":
+                            raise OSError("rollback write failed")
+                        _write(path, value)
+
+                    argv = [
+                        str(RUNNER),
+                        "--sysroot",
+                        str(self.sysroot),
+                        "--run-dir",
+                        str(self.run_dir),
+                        "--firmware-dir",
+                        str(self.firmware_dir),
+                        "--firmware-path-param",
+                        str(self.firmware_param),
+                        "--kernel",
+                        "test-kernel",
+                    ]
+                    for name, path in self.helpers.items():
+                        argv.extend((f"--{name}", str(path)))
+                    env = {
+                        "CALLS": str(self.log),
+                        "IMAGE": DIGEST,
+                        "MANIFEST": MANIFEST,
+                    }
+                    stderr = io.StringIO()
+                    with (
+                        mock.patch.object(sys, "argv", argv),
+                        mock.patch.dict(os.environ, env),
+                        mock.patch.object(subprocess, "run", side_effect=run),
+                        mock.patch.dict(
+                            main.__globals__, {"write_firmware_param": write}
+                        ),
+                        contextlib.redirect_stderr(stderr),
+                    ):
+                        self.assertEqual(main(), 0)
+                    self.assertIn("probe-gate", self.log.read_text())
+                    if scenario == "write-error":
+                        self.assertFalse(self.firmware_dir.exists())
+                        self.assertIn("firmware rollback failed", stderr.getvalue())
+                    else:
+                        self.assertTrue((self.firmware_dir / "retained").exists())
+                        self.assertEqual(self.firmware_param.read_bytes(), b"\0")
+                        self.assertIn("firmware cleanup failed", stderr.getvalue())
 
 
 if __name__ == "__main__":
