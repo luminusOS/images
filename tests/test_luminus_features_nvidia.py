@@ -78,6 +78,45 @@ class NvidiaFeaturesTests(unittest.TestCase):
         self.assertFalse((self.root / "nvidia/enabled").exists())
         self.module.nvidia_pair_valid.assert_not_called()
 
+    def test_enable_uses_real_mok_check(self):
+        self.mok.stop()
+        self.module.NVIDIA_PAIR = str(
+            ROOT / "editions/workstation/files/system/usr/libexec/luminusos/nvidia-pair"
+        )
+        cert = self.root / "certificate.der"
+        cert.write_bytes(b"certificate")
+        self.module.NVIDIA_CERT = str(cert)
+        mokutil = self.root / "mokutil"
+        for state, key, exit_code, allowed in (
+            ("SecureBoot disabled\\n", "", 0, True),
+            ("SecureBoot disabled\\nPlatform is in Setup Mode\\n", "", 0, True),
+            ("SecureBoot enabled\\n", "is not enrolled", 0, False),
+            ("SecureBoot enabled\\n", "is already enrolled", 0, True),
+            ("SecureBoot disabled\\nSecureBoot enabled (enforced)\\n", "", 0, False),
+            ("SecureBoot disabled\\nSecureBoot disabled\\n", "", 0, False),
+            ("SecureBoot disabled\\nunexpected line\\n", "", 0, False),
+            ("", "", 0, False),
+            ("SecureBoot disabled\\n", "", 1, False),
+        ):
+            with self.subTest(state=state, key=key, exit_code=exit_code):
+                mokutil.write_text(
+                    "#!/bin/sh\n"
+                    f'if [ "$1" = "--sb-state" ]; then printf "{state}"; '
+                    f"exit {exit_code}; "
+                    f'else printf "{key}\\n"; fi\n'
+                )
+                mokutil.chmod(0o755)
+                with mock.patch.dict(
+                    os.environ, {"PATH": f"{self.root}:{os.environ['PATH']}"}
+                ):
+                    result, _, _ = self.invoke("enable", "nvidia")
+                marker = self.root / "nvidia/enabled"
+                self.assertEqual(result == 0, allowed)
+                self.assertEqual(marker.exists(), allowed)
+                if marker.exists():
+                    marker.unlink()
+        self.mok.start()
+
     def test_missing_or_invalid_pair_fails_closed(self):
         self.module.nvidia_pair_valid.return_value = False
         result, _, _ = self.invoke("enable", "nvidia")

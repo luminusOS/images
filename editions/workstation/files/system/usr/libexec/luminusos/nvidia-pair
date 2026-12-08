@@ -611,13 +611,17 @@ def check_mok(certificate: Path) -> dict[str, object]:
                 env=env,
                 check=False,
             )
-            output = state.stdout.strip()
-            if state.returncode != 0:
+            lines = [line.strip() for line in state.stdout.splitlines() if line.strip()]
+            if state.returncode != 0 or not lines:
                 return result
-            if output == "SecureBoot disabled":
+            if lines in (
+                ["SecureBoot disabled"],
+                ["SecureBoot disabled", "Platform is in Setup Mode"],
+            ):
                 result["status"] = "secure_boot_disabled"
+                result["allow_activation"] = True
                 return result
-            if output != "SecureBoot enabled":
+            if lines != ["SecureBoot enabled"]:
                 return result
             key = subprocess.run(
                 ["mokutil", "--test-key", str(cert)],
