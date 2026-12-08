@@ -853,7 +853,13 @@ class NvidiaPairRuntimeTests(unittest.TestCase):
     def test_mok_denies_other_states(self):
         cases = [
             ("SecureBoot enabled", "is not enrolled", "not_enrolled"),
-            ("SecureBoot disabled", "is already enrolled", "secure_boot_disabled"),
+            ("SecureBoot disabled\nSecureBoot enabled", "", "error"),
+            ("SecureBoot disabled\nSecureBoot enabled (enforced)", "", "error"),
+            ("SecureBoot disabled\nunexpected line", "", "error"),
+            ("SecureBoot enabled\nSecureBoot disabled", "", "error"),
+            ("SecureBoot enabled\nPlatform is in Setup Mode", "", "error"),
+            ("SecureBoot disabled\nSecureBoot disabled", "", "error"),
+            ("", "", "error"),
             ("unknown", "is already enrolled", "error"),
         ]
         for sb_state, key_state, expected in cases:
@@ -864,6 +870,23 @@ class NvidiaPairRuntimeTests(unittest.TestCase):
                     key_state=key_state,
                     expected=expected,
                 )
+
+    def test_disabled_secure_boot_allows_activation_without_testing_key(self):
+        for state in (
+            "SecureBoot disabled\n",
+            "SecureBoot disabled\nPlatform is in Setup Mode\n",
+        ):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as directory:
+                cert = Path(directory) / "certificate.der"
+                cert.write_bytes(b"certificate")
+                module = runpy.run_path(str(PROGRAM))
+                response = subprocess.CompletedProcess(["mokutil"], 0, state, "")
+                with mock.patch.object(subprocess, "run", return_value=response) as run:
+                    result = module["check_mok"](cert)
+                self.assertEqual(result["status"], "secure_boot_disabled")
+                self.assertIs(result["allow_activation"], True)
+                self.assertEqual(run.call_count, 1)
+                self.assertEqual(run.call_args.args[0], ["mokutil", "--sb-state"])
 
     def test_mok_missing_tool_is_unavailable(self):
         self.run_case(test_mok_missing_tool_is_unavailable)
