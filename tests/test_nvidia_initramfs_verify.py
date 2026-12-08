@@ -120,6 +120,55 @@ class VerifyPairTests(unittest.TestCase):
     def test_verify_pair_is_executable(self):
         self.assertTrue(os.access(VERIFY, os.X_OK))
 
+    def test_real_gpg_with_deep_snapshot_path(self):
+        self.make_bundle()
+        parent = self.root / ("orchestrator-" + "x" * 80)
+        parent.mkdir()
+        dest = parent / "snapshot"
+        self.assertGreaterEqual(len(str(dest)), 75)
+        result = self.invoke(dest=dest)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((dest / "binding.json").is_file())
+
+    def test_gpg_home_fallback_ignores_long_tmpdir(self):
+        loader = importlib.machinery.SourceFileLoader("verify_short_home", str(VERIFY))
+        module = importlib.util.module_from_spec(
+            importlib.util.spec_from_loader(loader.name, loader)
+        )
+        loader.exec_module(module)
+        original = module.tempfile.mkdtemp
+        homes = []
+
+        def create(*, prefix, dir):
+            if dir == "/missing":
+                raise OSError("unavailable")
+            home = original(prefix=prefix, dir=dir)
+            homes.append(home)
+            return home
+
+        with (
+            mock.patch.object(module, "GPG_HOME_DIRS", ("/missing", "/tmp")),
+            mock.patch.object(module.tempfile, "mkdtemp", side_effect=create),
+            mock.patch.dict(os.environ, {"TMPDIR": "/tmp/" + "x" * 100}),
+            self.assertRaisesRegex(ValueError, "keyring import failed"),
+        ):
+            module.verify_signatures(self.root, self.keyring)
+        self.assertEqual(len(homes), 1)
+        self.assertLessEqual(len(os.fsencode(homes[0])), 40)
+        self.assertFalse(Path(homes[0]).exists())
+
+    def test_gpg_home_fails_closed_without_short_candidate(self):
+        loader = importlib.machinery.SourceFileLoader("verify_no_home", str(VERIFY))
+        module = importlib.util.module_from_spec(
+            importlib.util.spec_from_loader(loader.name, loader)
+        )
+        loader.exec_module(module)
+        with (
+            mock.patch.object(module, "GPG_HOME_DIRS", ("/missing",)),
+            self.assertRaisesRegex(ValueError, "no short writable directory for GPG"),
+        ):
+            module.verify_signatures(self.root, self.keyring)
+
     def make_bundle(self, expired=False):
         home = self.root / "gnupg"
         home.mkdir(mode=0o700)

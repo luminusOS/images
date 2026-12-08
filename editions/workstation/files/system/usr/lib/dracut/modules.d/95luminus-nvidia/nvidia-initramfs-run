@@ -13,10 +13,15 @@ MODULE_DIR = "/usr/libexec/luminusos"
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
-def opted_in(sysroot: str) -> bool:
-    fd = os.open(sysroot, DIRECTORY_FLAGS)
+def opted_in(store: str) -> bool:
+    parts = Path(store).parts
+    fd = os.open("/" if os.path.isabs(store) else ".", DIRECTORY_FLAGS)
     try:
-        for part in ("var", "lib", "luminusos", "nvidia"):
+        for part in parts:
+            if part in ("/", "."):
+                continue
+            if part == "..":
+                raise ValueError("invalid store path")
             child = os.open(part, DIRECTORY_FLAGS, dir_fd=fd)
             os.close(fd)
             fd = child
@@ -51,6 +56,7 @@ def main() -> int:
     parser.add_argument(
         "--sysroot", default=os.environ.get("NVIDIA_SYSROOT", "/sysroot")
     )
+    parser.add_argument("--store")
     parser.add_argument(
         "--run-dir",
         default=os.environ.get("NVIDIA_RUN_DIR", "/run/luminusos-nvidia-handoff"),
@@ -72,10 +78,11 @@ def main() -> int:
             ),
         )
     args = parser.parse_args()
+    store = args.store or str(Path(args.sysroot) / "var/lib/luminusos/nvidia")
     try:
-        if not opted_in(args.sysroot):
+        if not opted_in(store):
             return release(args.probe_gate)
-    except OSError:
+    except (OSError, ValueError):
         return release(args.probe_gate)
     load_started = False
     try:
@@ -98,7 +105,7 @@ def main() -> int:
                 [
                     args.verify_pair,
                     "--store",
-                    str(Path(args.sysroot) / "var/lib/luminusos/nvidia"),
+                    store,
                     "--digest",
                     resolved,
                     "--kernel",
@@ -148,7 +155,13 @@ def main() -> int:
             if result.returncode == 1:
                 return release(args.probe_gate)
             return 2
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+    ) as error:
         if load_started:
             print("nvidia-initramfs-run: failure after load started", file=sys.stderr)
             return 2
@@ -156,6 +169,13 @@ def main() -> int:
             "nvidia-initramfs-run: verification unavailable; falling back",
             file=sys.stderr,
         )
+        if isinstance(error, subprocess.CalledProcessError) and error.stderr:
+            detail = error.stderr
+            if isinstance(detail, bytes):
+                detail = detail.decode("ascii", "replace")
+            detail = detail.splitlines()[0] if detail.splitlines() else ""
+            detail = "".join(c if 32 <= ord(c) <= 126 else "?" for c in detail[:200])
+            print(f"nvidia-initramfs-run: {detail}", file=sys.stderr)
         return release(args.probe_gate)
 
 
