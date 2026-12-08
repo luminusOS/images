@@ -99,6 +99,31 @@ class OrchestratorTests(unittest.TestCase):
         self.assert_released(calls)
         self.assertEqual([c[0] for c in calls], ["probe-gate"])
 
+    def test_opted_in_accepts_explicit_store_without_symlink_ancestors(self):
+        runner = runpy.run_path(str(RUNNER))
+        store = self.root / "separate/lib/luminusos/nvidia"
+        store.mkdir(parents=True)
+        (store / "enabled").touch()
+        self.assertTrue(runner["opted_in"](str(store)))
+        alias = self.root / "alias"
+        alias.symlink_to(self.root / "separate")
+        with self.assertRaises(OSError):
+            runner["opted_in"](str(alias / "lib/luminusos/nvidia"))
+
+    def test_verifier_error_is_sanitized_and_released(self):
+        self.enable()
+        verifier = self.helpers["verify-pair"]
+        verifier.write_text(
+            "#!/bin/sh\nprintf 'failure\\033[31m%0300d\\nignored\\n' 0 >&2\nexit 1\n"
+        )
+        result, calls = self.run_runner()
+        self.assert_released(calls)
+        self.assertIn("failure?[31m", result.stderr)
+        self.assertNotIn("\033", result.stderr)
+        self.assertNotIn("ignored", result.stderr)
+        detail = result.stderr.splitlines()[-1].split(": ", 1)[1]
+        self.assertEqual(len(detail), 200)
+
     def test_default_helper_paths(self):
         runner = runpy.run_path(str(RUNNER))
         parsed = []

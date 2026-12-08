@@ -46,6 +46,9 @@ class NvidiaFeaturesTests(unittest.TestCase):
         }
         self.module.os_release_image_version = lambda: "45.123456789abc"
         self.module.NVIDIA_CHANNEL = str(self.root / "channel")
+        self.kargs = mock.patch.object(self.module, "nvidia_kargs")
+        self.kargs.start()
+        self.addCleanup(self.kargs.stop)
         self.mok = mock.patch.object(
             self.module, "nvidia_mok_allowed", return_value=True
         )
@@ -77,6 +80,77 @@ class NvidiaFeaturesTests(unittest.TestCase):
         self.assertIn("mokutil", error)
         self.assertFalse((self.root / "nvidia/enabled").exists())
         self.module.nvidia_pair_valid.assert_not_called()
+
+    def test_kargs_failure_rolls_back_new_marker(self):
+        self.module.nvidia_kargs.side_effect = subprocess.CalledProcessError(1, "kargs")
+        result, _, error = self.invoke("enable", "nvidia")
+        self.assertNotEqual(result, 0)
+        self.assertIn("kargs", error)
+        self.assertFalse((self.root / "nvidia/enabled").exists())
+
+    def test_kargs_failure_preserves_existing_marker(self):
+        self.module.nvidia_set_enabled(True)
+        self.module.nvidia_kargs.side_effect = subprocess.CalledProcessError(1, "kargs")
+        self.assertNotEqual(self.invoke("enable", "nvidia")[0], 0)
+        self.assertTrue((self.root / "nvidia/enabled").is_file())
+
+    def test_kargs_value_errors_restore_marker_state(self):
+        self.kargs.stop()
+        for output, message, expected_calls in (
+            ("luminusos.nvidia luminusos.nvidia=0", "ambiguous", 1),
+            ("luminusos.nvidia=0", "did not converge", 3),
+        ):
+            for was_enabled in (False, True):
+                with self.subTest(error=message, was_enabled=was_enabled):
+                    self.module.nvidia_set_enabled(was_enabled)
+                    with mock.patch.object(
+                        self.module.subprocess,
+                        "run",
+                        return_value=mock.Mock(stdout=output, returncode=0),
+                    ) as run:
+                        result, _, error = self.invoke("enable", "nvidia")
+                    self.assertNotEqual(result, 0)
+                    self.assertIn(message, error)
+                    self.assertEqual(run.call_count, expected_calls)
+                    self.assertEqual(self.module.nvidia_enabled(), was_enabled)
+        self.kargs.start()
+
+    def test_disable_kargs_failure_preserves_marker(self):
+        self.module.nvidia_set_enabled(True)
+        self.module.nvidia_kargs.side_effect = subprocess.CalledProcessError(1, "kargs")
+        result, _, _ = self.invoke("disable", "nvidia")
+        self.assertNotEqual(result, 0)
+        self.assertTrue((self.root / "nvidia/enabled").is_file())
+
+    def test_kargs_commands_are_idempotent(self):
+        self.kargs.stop()
+        for initial in (
+            [],
+            ["luminusos.nvidia=0"],
+            ["luminusos.nvidia=1"],
+            ["luminusos.nvidia=0", "luminusos.nvidia=1"],
+        ):
+            with self.subTest(initial=initial):
+                values = ["quiet", *initial]
+
+                def run(args, values=values, **kwargs):
+                    if len(args) == 2:
+                        return mock.Mock(stdout=" ".join(values))
+                    for arg in args[2:]:
+                        if arg.startswith("--delete="):
+                            values.remove(arg.removeprefix("--delete="))
+                        elif arg.startswith("--append="):
+                            values.append(arg.removeprefix("--append="))
+                    return mock.Mock(returncode=0)
+
+                with mock.patch.object(self.module.subprocess, "run", side_effect=run):
+                    self.module.nvidia_kargs(True)
+                    self.module.nvidia_kargs(True)
+                    self.assertEqual(values, ["quiet", "luminusos.nvidia=1"])
+                    self.module.nvidia_kargs(False)
+                    self.module.nvidia_kargs(False)
+                    self.assertEqual(values, ["quiet"])
+        self.kargs.start()
 
     def test_enable_uses_real_mok_check(self):
         self.mok.stop()

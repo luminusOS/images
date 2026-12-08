@@ -16,6 +16,7 @@ import json
 import os
 import re
 import resource
+import shlex
 import shutil
 import signal
 import stat
@@ -1212,6 +1213,39 @@ def nvidia_set_enabled(enabled):
         os.close(directory)
 
 
+def nvidia_kargs(enabled):
+    command = os.environ.get("LUMINUSOS_NVIDIA_KARGS_CMD", "/usr/bin/rpm-ostree")
+    key = "luminusos.nvidia"
+    wanted = f"{key}=1"
+
+    def current():
+        result = subprocess.run([command, "kargs"], check=True, capture_output=True, text=True)
+        return [item for item in shlex.split(result.stdout)
+                if item == key or item.startswith(key + "=")]
+
+    existing = current()
+    target = [wanted] if enabled else []
+    if existing == target:
+        return
+    if key in existing and len(existing) > 1:
+        raise ValueError("ambiguous bare NVIDIA kernel argument")
+    if existing == [key] and enabled:
+        changes = [f"--replace={wanted}"]
+    else:
+        keep = enabled and wanted in existing
+        changes = []
+        for item in existing:
+            if item == wanted and keep:
+                keep = False
+            else:
+                changes.append(f"--delete={item}")
+        if enabled and wanted not in existing:
+            changes.append(f"--append={wanted}")
+    subprocess.run([command, "kargs", *changes], check=True)
+    if current() != target:
+        raise ValueError("NVIDIA kernel arguments did not converge")
+
+
 def nvidia_cli(cmd):
     if cmd == "enable":
         if not nvidia_mok_allowed():
@@ -1227,8 +1261,19 @@ def nvidia_cli(cmd):
                 print(f"NVIDIA activation denied: {e}", file=sys.stderr)
                 return 1
     try:
-        nvidia_set_enabled(cmd == "enable")
-    except (OSError, ValueError) as e:
+        if cmd == "enable":
+            was_enabled = nvidia_enabled()
+            nvidia_set_enabled(True)
+            try:
+                nvidia_kargs(True)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                if not was_enabled:
+                    nvidia_set_enabled(False)
+                raise
+        else:
+            nvidia_kargs(False)
+            nvidia_set_enabled(False)
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
         print(f"NVIDIA opt-in failed: {e}", file=sys.stderr)
         return 1
     if cmd == "enable":

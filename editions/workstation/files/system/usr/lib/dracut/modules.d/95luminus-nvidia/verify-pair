@@ -37,6 +37,7 @@ LIMITS = {
     "binding.json.gpg": 1 << 20,
 }
 SAFE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
+GPG_HOME_DIRS = ("/tmp", "/run")
 
 
 def fail(message: str) -> None:
@@ -91,16 +92,32 @@ def copy_file(parent_fd: int, name: str, target: Path) -> None:
 
 
 def verify_signatures(stage: Path, keyring: Path) -> tuple[str, str]:
-    home = tempfile.mkdtemp(prefix=".verify-gpg-", dir=stage)
-    os.chmod(home, 0o700)
-    env = {
-        "PATH": os.environ.get("PATH", os.defpath),
-        "GNUPGHOME": home,
-        "HOME": home,
-        "LC_ALL": "C",
-    }
+    oldmask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+    try:
+        home = None
+        for directory in GPG_HOME_DIRS:
+            try:
+                candidate = tempfile.mkdtemp(prefix="nvg-", dir=directory)
+            except OSError:
+                continue
+            if len(os.fsencode(candidate)) <= 40:
+                home = candidate
+                break
+            shutil.rmtree(candidate)
+        if home is None:
+            fail("no short writable directory for GPG")
+    except BaseException:
+        signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
+        raise
     primary: BaseException | None = None
     try:
+        signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
+        env = {
+            "PATH": os.environ.get("PATH", os.defpath),
+            "GNUPGHOME": home,
+            "HOME": home,
+            "LC_ALL": "C",
+        }
         (Path(home) / "gpg-agent.conf").write_text(
             "allow-loopback-pinentry\npinentry-program /bin/false\n"
         )
@@ -176,7 +193,7 @@ def verify_signatures(stage: Path, keyring: Path) -> tuple[str, str]:
             try:
                 subprocess.run(
                     ["gpgconf", "--homedir", home, "--kill", "gpg-agent"],
-                    env=env,
+                    env={"GNUPGHOME": home, "PATH": os.environ.get("PATH", os.defpath)},
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     timeout=10,

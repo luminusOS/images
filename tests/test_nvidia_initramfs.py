@@ -436,6 +436,102 @@ class InitramfsTests(unittest.TestCase):
         self.assertIn("falling back", result.stderr)
         self.assertEqual(log.read_text().splitlines(), ["release", "release"])
 
+    def test_pre_pivot_separate_var_read_only_and_cleanup(self):
+        ready = self.root / "ready"
+        ready.touch()
+        (self.sysroot / "etc").mkdir()
+        (self.sysroot / "etc/fstab").write_text(
+            "# ignored\nUUID=abcd /var btrfs rw,subvol=var,user,exec 0 0\n"
+        )
+        log = self.root / "calls"
+        bindir = self.root / "bin"
+        bindir.mkdir()
+        scripts = {
+            "mount": 'printf "mount %s\\n" "$*" >> "$CALLS"\n'
+            '[[ ${FAIL_FIRST:-0} == 0 || "$*" == *nologreplay* ]] || exit 1\n'
+            'target=${!#}\nmkdir -p "$target/lib/luminusos/nvidia"\n'
+            '[[ ${WITH_MARKER:-1} == 0 ]] || touch "$target/lib/luminusos/nvidia/enabled"\n',
+            "umount": 'printf "umount %s\\n" "$*" >> "$CALLS"\n'
+            'rm -f "$1/lib/luminusos/nvidia/enabled"\n'
+            'rmdir "$1/lib/luminusos/nvidia" "$1/lib/luminusos" "$1/lib"\n',
+            "modprobe": 'printf "modprobe %s\\n" "$*" >> "$CALLS"\n',
+            "gate": 'printf "gate %s\\n" "$*" >> "$CALLS"\n',
+            "runner": 'printf "runner %s\\n" "$*" >> "$CALLS"\nexit "${RUNNER_RESULT:-0}"\n',
+        }
+        for name, body in scripts.items():
+            path = bindir / name
+            path.write_text("#!/bin/bash\n" + body)
+            path.chmod(0o755)
+        env = os.environ | {
+            "PATH": f"{bindir}:{os.environ['PATH']}",
+            "NVIDIA_GATE_READY": str(ready),
+            "NVIDIA_SYSROOT": str(self.sysroot),
+            "NVIDIA_GATE": str(bindir / "gate"),
+            "NVIDIA_RUNNER": str(bindir / "runner"),
+            "NVIDIA_RUN_DIR": str(self.root / "handoff"),
+            "NVIDIA_VAR_TMPDIR": str(self.root),
+            "CALLS": str(log),
+        }
+        for marker, code, fallback in (
+            ("1", "0", "0"),
+            ("1", "2", "0"),
+            ("0", "0", "0"),
+            ("1", "0", "1"),
+        ):
+            with self.subTest(marker=marker, code=code, fallback=fallback):
+                log.write_text("")
+                subprocess.run(
+                    ["bash", str(MODULE / "pre-pivot.sh")],
+                    env=env
+                    | {
+                        "WITH_MARKER": marker,
+                        "RUNNER_RESULT": code,
+                        "FAIL_FIRST": fallback,
+                    },
+                    capture_output=True,
+                    check=True,
+                )
+                lines = log.read_text().splitlines()
+                self.assertIn("ro,nosuid,nodev,noexec,subvol=var", lines[0])
+                self.assertNotIn("nologreplay", lines[0])
+                self.assertEqual(
+                    any("nologreplay" in line for line in lines), fallback == "1"
+                )
+                self.assertNotIn(",rw", lines[0])
+                self.assertTrue(any(line.startswith("umount ") for line in lines))
+                self.assertFalse(list(self.root.glob("luminusos-nvidia-var.*")))
+                self.assertEqual(
+                    any(line.startswith("runner ") for line in lines), marker == "1"
+                )
+                if marker == "0":
+                    self.assertIn("gate release", lines)
+
+        for fstab, allowed in (
+            ("LABEL=data\\040disk\t/var\tbtrfs\trw,subvol=my\\040var 0 0", True),
+            ("UUID=a /var btrfs subvol=var 0 0\nUUID=b /var btrfs defaults 0 0", False),
+            ("UUID=a /var btrfs subvol=var;evil 0 0", False),
+            ("UUID=a /var btrfs subvol=var\\011evil 0 0", False),
+            ("UUID=a /var btrfs subvol=var\\134evil 0 0", False),
+        ):
+            with self.subTest(fstab=fstab):
+                (self.sysroot / "etc/fstab").write_text(fstab)
+                log.write_text("")
+                subprocess.run(
+                    ["bash", str(MODULE / "pre-pivot.sh")],
+                    env=env,
+                    capture_output=True,
+                    check=True,
+                )
+                lines = log.read_text().splitlines()
+                self.assertEqual(
+                    any(line.startswith("mount ") for line in lines), allowed
+                )
+                if allowed:
+                    self.assertIn("LABEL=data disk", lines[0])
+                    self.assertIn("subvol=my var", lines[0])
+                else:
+                    self.assertIn("gate release", lines)
+
     def test_absent_opt_in_or_store(self):
         for missing in (self.opt, self.store):
             if missing.is_dir():
