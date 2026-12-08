@@ -37,9 +37,7 @@ For workflow changes, run the [workflow lint checks](CONTRIBUTING.md#workflow-li
 
 ## NVIDIA boot opt-in
 
-The Workstation initramfs only attempts the staged NVIDIA driver when the kernel command line contains the exact token `luminusos.nvidia=1` and `/var/lib/luminusos/nvidia/enabled` exists. Both are required; this image does not automatically modify boot entries or firmware settings. Without the kernel argument, the initramfs leaves PCI probing untouched and Nouveau can load normally. The signed driver pair must match the booted image and kernel, and its signing key must be present in the image keyring.
-
-The dracut module includes Python's standard library and native extensions, excluding site packages, tests, and bytecode caches; dracut installs the extensions' shared-library dependencies. A Fedora 45 test build included 16,187,809 bytes of Python standard-library files (including 4.7 MiB of native extensions); the complete compressed test initramfs was 43 MiB. Sizes depend on the installed Python and dracut packages.
+The Workstation image only enables the staged NVIDIA driver when the kernel command line contains the exact token `luminusos.nvidia=1` (without `luminusos.safe-mode=1`) and `/var/lib/luminusos/nvidia/enabled` exists. During initrd startup, `luminusos-nvidia-generator` writes `/run/modprobe.d/luminusos-nvidia.conf` to prevent `nouveau` from claiming the GPU early. After `switch-root` and before `display-manager.service`, `luminusos-nvidia-handoff.service` verifies the signed driver pair against the booted image and kernel, stages firmware under `/run/luminusos/firmware`, loads the signed kernel modules, creates `/dev/nvidia*` nodes, and activates the runtime `sysext` (`luminus-nvidia.raw`). If verification or pre-load setup fails, it removes the blacklist and falls back to `nouveau`.
 
 ## Updates and trust
 

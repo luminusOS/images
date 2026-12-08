@@ -745,7 +745,7 @@ def cmd_snapshot_and_bundle(args: argparse.Namespace) -> None:
                     sys.executable,
                     str(
                         root
-                        / "editions/workstation/files/system/usr/lib/dracut/modules.d/95luminus-nvidia/verify-pair"
+                        / "editions/workstation/files/system/usr/libexec/luminusos/verify-pair"
                     ),
                     "--store",
                     str(store),

@@ -51,7 +51,7 @@ NVIDIA_STORE = os.environ.get("LUMINUSOS_NVIDIA_STORE", "/var/lib/luminusos/nvid
 NVIDIA_PAIR = os.environ.get("LUMINUSOS_NVIDIA_PAIR", "/usr/libexec/luminusos/nvidia-pair")
 NVIDIA_VERIFY = os.environ.get(
     "LUMINUSOS_NVIDIA_VERIFY",
-    "/usr/lib/dracut/modules.d/95luminus-nvidia/verify-pair",
+    "/usr/libexec/luminusos/verify-pair",
 )
 NVIDIA_CERT = "/usr/share/luminusos/secureboot/nvidia-module-signing.der"
 NVIDIA_CHANNEL = "/usr/lib/luminusos/sysext-channel"

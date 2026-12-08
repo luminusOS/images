@@ -85,7 +85,7 @@ jobs:
             --expected-arch x86_64 \
             --keyring editions/workstation/sysext/testing-feature-staging.pgp \
             --nvidia-pair editions/workstation/files/system/usr/libexec/luminusos/nvidia-pair \
-            --verify-pair editions/workstation/files/system/usr/lib/dracut/modules.d/95luminus-nvidia/verify-pair \
+            --verify-pair editions/workstation/files/system/usr/libexec/luminusos/verify-pair \
             --receipt-out "$RUNNER_TEMP/nvidia-testing-publish/receipt.json" \
             "${args[@]}"
       - name: Attest publication receipt

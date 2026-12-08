@@ -15,10 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-LOADER = (
-    ROOT
-    / "editions/workstation/files/system/usr/lib/dracut/modules.d/95luminus-nvidia/load-pair"
-)
+LOADER = ROOT / "editions/workstation/files/system/usr/libexec/luminusos/load-pair"
 SPEC = importlib.util.spec_from_file_location(
     "nvidia_early", ROOT / ".github/scripts/workflow/nvidia_early.py"
 )
@@ -51,8 +48,6 @@ class LoaderTests(unittest.TestCase):
             str(self.firmware),
             "--insmod",
             str(self.insmod),
-            "--probe-gate",
-            str(self.gate),
         ]
 
     def setUp(self):
@@ -82,13 +77,12 @@ class LoaderTests(unittest.TestCase):
         self.insmod = self.root / "insmod"
         self.insmod.write_text(
             "#!/bin/sh\n"
-            f'echo "${{1##*/}}" >> "{self.log}"\n'
-            '[ "${1##*/}" != "${FAIL_MODULE:-}" ]\n'
+            'mod="${1##*/}"\n'
+            "shift\n"
+            f'if [ "$#" -gt 0 ]; then echo "$mod $*" >> "{self.log}"; else echo "$mod" >> "{self.log}"; fi\n'
+            '[ "$mod" != "${FAIL_MODULE:-}" ]\n'
         )
         self.insmod.chmod(0o755)
-        self.gate = self.root / "gate"
-        self.gate.write_text(f'#!/bin/sh\necho "$1" >> "{self.log}"\nexit 0\n')
-        self.gate.chmod(0o755)
         self.write_manifest()
 
     def write_manifest(self):
@@ -130,25 +124,7 @@ class LoaderTests(unittest.TestCase):
 
     def run_loader(self):
         return subprocess.run(
-            [
-                str(LOADER),
-                "--snapshot-dir",
-                str(self.snapshot),
-                "--digest",
-                self.digest,
-                "--image-digest",
-                self.image_digest,
-                "--kernel",
-                "test-kernel",
-                "--handoff-dir",
-                str(self.handoff),
-                "--firmware-dir",
-                str(self.firmware),
-                "--insmod",
-                str(self.insmod),
-                "--probe-gate",
-                str(self.gate),
-            ],
+            self.args(),
             check=False,
             capture_output=True,
             text=True,
@@ -160,15 +136,7 @@ class LoaderTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0)
 
-    def test_probe_gate_is_required(self):
-        result = subprocess.run(
-            self.args()[:-2], capture_output=True, text=True, check=False
-        )
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("--probe-gate", result.stderr)
-        self.assertFalse(self.log.exists())
-
-    def test_fsync_failure_after_handoff_rename_releases_gate(self):
+    def test_fsync_failure_after_handoff_rename_cleans_up(self):
         loader = self.load_script()
         real_fsync = os.fsync
         observed = []
@@ -187,7 +155,7 @@ class LoaderTests(unittest.TestCase):
         self.assertEqual(observed, [True])
         self.assertEqual(result, 1)
         self.assertFalse((self.handoff / "handoff.json").exists())
-        self.assertEqual(self.log.read_text().splitlines(), ["release"])
+        self.assertEqual(list(self.firmware.iterdir()), [])
 
     def test_real_insmod_receives_term_and_ignorer_receives_kill(self):
         for ignore in (False, True):
@@ -262,12 +230,17 @@ class LoaderTests(unittest.TestCase):
                             path.unlink()
                         firmware.rmdir()
 
-    def test_happy_path(self):
+    def test_happy_path_passes_module_options(self):
         result = self.run_loader()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             self.log.read_text().splitlines(),
-            ["nvidia.ko", "nvidia-modeset.ko", "nvidia-drm.ko", "nvidia-uvm.ko"],
+            [
+                "nvidia.ko NVreg_PreserveVideoMemoryAllocations=1",
+                "nvidia-modeset.ko",
+                "nvidia-drm.ko modeset=1",
+                "nvidia-uvm.ko",
+            ],
         )
         self.assertEqual(
             json.loads((self.handoff / "handoff.json").read_text())["status"], "loaded"
@@ -276,6 +249,27 @@ class LoaderTests(unittest.TestCase):
             path = self.firmware / "nvidia" / early.DRIVER / name
             self.assertEqual(path.read_bytes(), name.encode())
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
+
+    def test_selinux_labels_applied_when_root_and_selinux_enabled(self):
+        loader = self.load_script()
+        labeled = []
+
+        def fake_setxattr(path, attr, value, *, follow_symlinks=True):
+            self.assertEqual(attr, b"security.selinux")
+            self.assertFalse(follow_symlinks)
+            labeled.append((Path(path).name, value))
+
+        with (
+            mock.patch.object(loader.sys, "argv", self.args()),
+            mock.patch.object(loader.os, "geteuid", return_value=0),
+            mock.patch.object(loader, "SELINUX_ENFORCE", self.snapshot),
+            mock.patch.object(loader.os, "setxattr", side_effect=fake_setxattr),
+        ):
+            self.assertEqual(loader.main(), 0)
+        for mod in early.MODULES:
+            self.assertIn((mod, loader.SELINUX_MODULE_CONTEXT), labeled)
+        for name in ("nvidia", early.DRIVER, *early.FIRMWARE):
+            self.assertIn((name, loader.SELINUX_FIRMWARE_CONTEXT), labeled)
 
     def test_insmod_failure_before_or_after_first_success(self):
         for module, code in (("nvidia.ko", 1), ("nvidia-modeset.ko", 2)):
@@ -287,10 +281,9 @@ class LoaderTests(unittest.TestCase):
                 result = self.run_loader()
                 self.assertEqual(result.returncode, code, result.stderr)
                 if code == 1:
-                    self.assertIn("release", self.log.read_text())
                     self.assertFalse((self.handoff / "handoff.json").exists())
+                    self.assertEqual(list(self.firmware.iterdir()), [])
                 else:
-                    self.assertNotIn("release", self.log.read_text())
                     marker = json.loads(
                         (self.handoff / "partial-load-failed.json").read_text()
                     )
@@ -299,12 +292,12 @@ class LoaderTests(unittest.TestCase):
                 if self.log.exists():
                     self.log.unlink()
 
-    def test_invalid_runtime_calls_release(self):
+    def test_invalid_runtime_is_rejected(self):
         (self.snapshot / "runtime.raw").write_bytes(b"x" * 1152)
         self.write_manifest()
         result = self.run_loader()
         self.assertEqual(result.returncode, 1)
-        self.assertEqual(self.log.read_text().strip(), "release")
+        self.assertFalse(self.log.exists())
 
     def test_hostile_entries(self):
         original = gzip.decompress((self.snapshot / "early.cpio.gz").read_bytes())
@@ -325,7 +318,7 @@ class LoaderTests(unittest.TestCase):
                 result = self.run_loader()
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertIn(message, result.stderr)
-                self.assertEqual(self.log.read_text().splitlines(), ["release"])
+                self.assertFalse(self.log.exists())
         self.assertTrue(original.endswith(trailer))
 
     def test_snapshot_rejections(self):
@@ -351,12 +344,12 @@ class LoaderTests(unittest.TestCase):
                     os.link(other, path)
                 result = self.run_loader()
                 self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertEqual(self.log.read_text().splitlines(), ["release"])
+                self.assertFalse(self.log.exists())
                 path.unlink()
                 other.unlink(missing_ok=True)
                 path.write_bytes(saved)
 
-    def test_hash_kernel_and_release_failure(self):
+    def test_hash_and_kernel_mismatch(self):
         for key in ("hash", "kernel"):
             with self.subTest(key=key):
                 self.write_manifest()
@@ -365,11 +358,9 @@ class LoaderTests(unittest.TestCase):
                 else:
                     self.manifest["kernel_release"] = "other"
                 self.save_manifest()
-                self.gate.write_text("#!/bin/sh\nexit 9\n")
                 result = self.run_loader()
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("mismatch", result.stderr)
-                self.assertIn("release failed", result.stderr)
 
     def test_bounded_decompression(self):
         source = importlib.machinery.SourceFileLoader("loader", str(LOADER))
@@ -419,7 +410,6 @@ class LoaderTests(unittest.TestCase):
         ):
             result = loader.main()
         self.assertEqual(result, 1)
-        self.assertEqual(self.log.read_text().strip(), "release")
         self.assertFalse(list(self.handoff.iterdir()))
         self.assertFalse(list(self.firmware.iterdir()))
         self.assertEqual(signal.getsignal(signal.SIGTERM), original_handler)
@@ -540,7 +530,6 @@ class LoaderTests(unittest.TestCase):
             result = loader.main()
         self.assertEqual(result, 1)
         self.assertIn("primary failure", stderr.getvalue())
-        self.assertEqual(self.log.read_text().strip(), "release")
         self.assertEqual(signal.getsignal(signal.SIGTERM), original_handler)
         self.assertEqual(signal.pthread_sigmask(signal.SIG_BLOCK, set()), original_mask)
 
@@ -574,4 +563,4 @@ class LoaderTests(unittest.TestCase):
                 result = self.run_loader()
                 self.assertEqual(result.returncode, 1, result.stderr)
                 self.assertIn(message, result.stderr)
-                self.assertEqual(self.log.read_text().splitlines(), ["release"])
+                self.assertFalse(self.log.exists())

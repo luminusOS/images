@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -9,6 +10,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -19,13 +21,60 @@ HASH = re.compile(r"[0-9a-f]{64}")
 LIMIT = 2 << 30
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 EXTENSION = "luminus-nvidia.raw"
+MODULE_DEPS = ("video", "drm_display_helper", "drm_ttm_helper")
+DEFAULT_FIRMWARE_DIR = "/run/luminusos/firmware"
+DEFAULT_FIRMWARE_PARAM = "/sys/module/firmware_class/parameters/path"
+DEFAULT_MODPROBE_CONF = "/run/modprobe.d/luminusos-nvidia.conf"
+DEFAULT_KEYRING = "/usr/share/luminusos/sysupdate/luminusos.pgp"
+DEFAULT_VERIFY_PAIR = "/usr/libexec/luminusos/verify-pair"
+DEFAULT_LOAD_PAIR = "/usr/libexec/luminusos/load-pair"
+SELINUX_ENFORCE = Path("/sys/fs/selinux/enforce")
+SELINUX_FIRMWARE_CONTEXT = b"system_u:object_r:lib_t:s0\0"
+HELPER_TERM_GRACE = 5.0
 
 
 def interrupted(_signum: int, _frame: object) -> None:
     raise InterruptedError("SIGTERM")
 
 
-def directory_path(path: str) -> int:
+def sanitize_detail(text: str) -> str:
+    line = text.strip().splitlines()[-1] if text.strip() else ""
+    cleaned = "".join(ch if 32 <= ord(ch) <= 126 else "?" for ch in line)
+    return cleaned[:200]
+
+
+def apply_selinux_context(path: Path, context: bytes) -> None:
+    if os.geteuid() == 0 and SELINUX_ENFORCE.exists():
+        os.setxattr(path, b"security.selinux", context, follow_symlinks=False)
+
+
+def parse_cmdline(path: str) -> tuple[bool, bool]:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as stream:
+            raw = stream.read(65536)
+    except OSError:
+        return False, False
+    nvidia = False
+    safe_mode = False
+    token: list[str] = []
+    quoted = False
+    for ch in raw + " ":
+        if ch == '"':
+            quoted = not quoted
+            token.append(ch)
+        elif not quoted and ch.isspace():
+            word = "".join(token)
+            if word == "luminusos.nvidia=1":
+                nvidia = True
+            elif word == "luminusos.safe-mode=1":
+                safe_mode = True
+            token.clear()
+        else:
+            token.append(ch)
+    return nvidia, safe_mode
+
+
+def open_existing_dir(path: str) -> int:
     fd = os.open("/" if os.path.isabs(path) else ".", DIR_FLAGS)
     try:
         for part in Path(path).parts:
@@ -40,6 +89,305 @@ def directory_path(path: str) -> int:
     except BaseException:
         os.close(fd)
         raise
+
+
+def directory_path(path: str) -> int:
+    return open_existing_dir(path)
+
+
+def opted_in(store: str) -> bool:
+    fd = directory_path(store)
+    try:
+        marker = os.open("enabled", FILE_FLAGS, dir_fd=fd)
+        try:
+            info = os.fstat(marker)
+            return stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+        finally:
+            os.close(marker)
+    finally:
+        os.close(fd)
+
+
+def remove_modprobe_conf(path: str) -> None:
+    target = Path(path)
+    try:
+        parent_fd = directory_path(str(target.parent))
+    except OSError:
+        return
+    try:
+        try:
+            info = os.lstat(target.name, dir_fd=parent_fd)
+        except FileNotFoundError:
+            return
+        if stat.S_ISREG(info.st_mode):
+            os.unlink(target.name, dir_fd=parent_fd)
+    except OSError as error:
+        print(
+            f"nvidia-handoff-activate: cannot remove modprobe conf: {error}",
+            file=sys.stderr,
+        )
+    finally:
+        os.close(parent_fd)
+
+
+def fallback_to_nouveau(
+    modprobe_conf: str, modprobe_cmd: str, udevadm_cmd: str
+) -> None:
+    remove_modprobe_conf(modprobe_conf)
+    has_udevadm = bool(udevadm_cmd and os.access(udevadm_cmd, os.X_OK))
+    if has_udevadm:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                [udevadm_cmd, "control", "--reload"],
+                env=ENV,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+                check=False,
+            )
+    try:
+        probe = subprocess.run(
+            [modprobe_cmd, "-q", "nouveau"],
+            env=ENV,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+            check=False,
+        )
+        if probe.returncode != 0:
+            print(
+                f"nvidia-handoff-activate: nouveau fallback modprobe exited {probe.returncode}",
+                file=sys.stderr,
+            )
+    except (OSError, subprocess.SubprocessError) as error:
+        print(
+            f"nvidia-handoff-activate: nouveau fallback modprobe failed: {error}",
+            file=sys.stderr,
+        )
+    if has_udevadm:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                [
+                    udevadm_cmd,
+                    "trigger",
+                    "--settle",
+                    "--action=add",
+                    "--subsystem-match=pci",
+                    "--attr-match=vendor=0x10de",
+                ],
+                env=ENV,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+                check=False,
+            )
+
+
+def write_firmware_param(path: Path, value: bytes) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("unsafe firmware path parameter")
+        data = value or b"\0"
+        if os.write(fd, data) != len(data):
+            raise OSError("short firmware path parameter write")
+    finally:
+        os.close(fd)
+
+
+def prepare_managed_dir(
+    path: str,
+    mode: int,
+    *,
+    label: str,
+    max_bytes: int | None = None,
+) -> list[Path]:
+    encoded = os.fsencode(path)
+    if (
+        not encoded.startswith(b"/")
+        or b"\n" in encoded
+        or b"\0" in encoded
+        or (max_bytes is not None and len(encoded) > max_bytes)
+        or os.path.normpath(path) != path
+        or path == "/"
+    ):
+        raise ValueError(f"invalid {label} directory path")
+    parts = path.split("/")[1:]
+    fd = os.open("/", DIR_FLAGS)
+    created: list[Path] = []
+    current = Path("/")
+    try:
+        for part in parts:
+            info = os.fstat(fd)
+            if info.st_uid not in (0, os.geteuid()) or (
+                info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX
+            ):
+                raise ValueError(f"unsafe {label} directory ancestor")
+            current = current / part
+            try:
+                child = os.open(part, DIR_FLAGS, dir_fd=fd)
+            except FileNotFoundError:
+                os.mkdir(part, mode=mode, dir_fd=fd)
+                created.append(current)
+                child = os.open(part, DIR_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        info = os.fstat(fd)
+        if info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022:
+            raise ValueError(f"unsafe {label} directory")
+        return created
+    except BaseException:
+        for directory in reversed(created):
+            with contextlib.suppress(OSError):
+                directory.rmdir()
+        raise
+    finally:
+        os.close(fd)
+
+
+def prepare_firmware_dir(path: str) -> list[Path]:
+    return prepare_managed_dir(path, 0o755, label="firmware", max_bytes=255)
+
+
+def prepare_handoff_dir(path: str) -> list[Path]:
+    return prepare_managed_dir(path, 0o700, label="handoff")
+
+
+def rollback_firmware(
+    path: Path, previous: bytes, created: list[Path], *, restore_param: bool = True
+) -> None:
+    if restore_param:
+        try:
+            write_firmware_param(path, previous)
+        except (OSError, ValueError) as error:
+            print(
+                f"nvidia-handoff-activate: firmware rollback failed: {error}",
+                file=sys.stderr,
+            )
+    if not previous:
+        for directory in reversed(created):
+            try:
+                directory.rmdir()
+            except OSError as error:
+                print(
+                    f"nvidia-handoff-activate: firmware cleanup failed: {error}",
+                    file=sys.stderr,
+                )
+
+
+def create_nvidia_device_nodes(
+    proc_dir: str, dev_dir: str, restorecon_cmd: str
+) -> list[str]:
+    devices_path = Path(proc_dir) / "devices"
+    if not devices_path.is_file():
+        return []
+    frontend_major: int | None = None
+    uvm_major: int | None = None
+    in_char = False
+    for raw_line in devices_path.read_text(
+        encoding="utf-8", errors="replace"
+    ).splitlines():
+        line = raw_line.strip()
+        if line == "Character devices:":
+            in_char = True
+            continue
+        if line == "Block devices:":
+            break
+        if not in_char or not line:
+            continue
+        parts = line.split()
+        if len(parts) != 2 or not parts[0].isdigit():
+            continue
+        major = int(parts[0])
+        if parts[1] == "nvidia-frontend":
+            frontend_major = major
+        elif parts[1] == "nvidia-uvm":
+            uvm_major = major
+
+    nodes: list[tuple[str, int, int]] = []
+    if frontend_major is not None:
+        nodes.append(("nvidiactl", frontend_major, 255))
+        nodes.append(("nvidia-modeset", frontend_major, 254))
+        gpus_dir = Path(proc_dir) / "driver/nvidia/gpus"
+        if gpus_dir.is_dir():
+            minors: list[int] = []
+            for gpu in sorted(gpus_dir.iterdir()):
+                info_file = gpu / "information"
+                if not info_file.is_file():
+                    continue
+                text = info_file.read_text(encoding="utf-8", errors="replace")
+                match = re.search(r"^\s*Device Minor:\s*(\d+)\s*$", text, re.MULTILINE)
+                if match:
+                    minor = int(match.group(1))
+                    if 0 <= minor <= 253 and minor not in minors:
+                        minors.append(minor)
+            for minor in minors:
+                nodes.append((f"nvidia{minor}", frontend_major, minor))
+    if uvm_major is not None:
+        nodes.append(("nvidia-uvm", uvm_major, 0))
+        nodes.append(("nvidia-uvm-tools", uvm_major, 1))
+
+    if not nodes:
+        return []
+
+    target_nodes: list[str] = []
+    dev_root = Path(dev_dir)
+    dev_fd = directory_path(dev_dir)
+    try:
+        old_umask = os.umask(0)
+        try:
+            for name, major, minor in nodes:
+                expected_dev = os.makedev(major, minor)
+                try:
+                    os.mknod(name, stat.S_IFCHR | 0o666, expected_dev, dir_fd=dev_fd)
+                except FileExistsError:
+                    info = os.lstat(name, dir_fd=dev_fd)
+                    if (
+                        not stat.S_ISCHR(info.st_mode)
+                        or os.major(info.st_rdev) != major
+                        or os.minor(info.st_rdev) != minor
+                    ):
+                        raise ValueError(
+                            f"unexpected existing device node: {name}"
+                        ) from None
+                target_nodes.append(str(dev_root / name))
+        finally:
+            os.umask(old_umask)
+    finally:
+        os.close(dev_fd)
+
+    if restorecon_cmd and os.access(restorecon_cmd, os.X_OK):
+        try:
+            relabeled = subprocess.run(
+                [restorecon_cmd, "--", *target_nodes],
+                env=ENV,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            if relabeled.returncode != 0:
+                detail = sanitize_detail(relabeled.stderr)
+                print(
+                    f"nvidia-handoff-activate: restorecon failed ({relabeled.returncode}): {detail}",
+                    file=sys.stderr,
+                )
+        except (OSError, subprocess.SubprocessError) as error:
+            print(
+                f"nvidia-handoff-activate: restorecon failed: {error}",
+                file=sys.stderr,
+            )
+    elif SELINUX_ENFORCE.exists():
+        print(
+            "nvidia-handoff-activate: restorecon unavailable under SELinux",
+            file=sys.stderr,
+        )
+    return target_nodes
 
 
 def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -97,6 +445,62 @@ def read_handoff(directory: int) -> dict[str, str] | None:
 
 class PartialLoad(ValueError):
     pass
+
+
+def run_helper_command(
+    command: list[str], timeout: float, *, grace: float = HELPER_TERM_GRACE
+) -> tuple[int, str]:
+    def child_setup() -> None:
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
+
+    with tempfile.TemporaryFile() as stderr_file:
+        oldmask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+        try:
+            process = subprocess.Popen(
+                command,
+                env=ENV,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=stderr_file,
+                start_new_session=True,
+                preexec_fn=child_setup,  # noqa: PLW1509
+            )
+        except BaseException:
+            signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
+            raise
+        try:
+            signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
+            deadline = time.monotonic() + timeout
+            while True:
+                if signal.SIGTERM in signal.sigpending():
+                    signal.sigwait({signal.SIGTERM})
+                    raise InterruptedError("SIGTERM")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command[0], timeout)
+                try:
+                    code = process.wait(timeout=min(0.1, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException:
+            term_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+            try:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGTERM)
+                try:
+                    process.wait(timeout=grace)
+                except subprocess.TimeoutExpired:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
+                    process.wait()
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, term_mask)
+            raise
+        stderr_file.seek(0)
+        stderr_text = stderr_file.read(65536).decode("utf-8", errors="replace")
+        return code, stderr_text
 
 
 def run_child(command: list[str], timeout: float, *, cancellation: bool = True) -> None:
@@ -202,6 +606,27 @@ def atomic_json(directory: int, name: str, value: dict[str, str]) -> None:
             pass
 
 
+def ensure_partial_load_marker(
+    handoff_fd: int, digest: str, kernel: str, reason: str, error: str
+) -> None:
+    try:
+        os.stat("partial-load-failed.json", dir_fd=handoff_fd, follow_symlinks=False)
+        return
+    except FileNotFoundError:
+        pass
+    with contextlib.suppress(OSError):
+        atomic_json(
+            handoff_fd,
+            "partial-load-failed.json",
+            {
+                "digest": digest,
+                "kernel": kernel,
+                "reason": reason,
+                "error": error,
+            },
+        )
+
+
 def copy_runtime(source: int, output: int, expected: str) -> None:
     info = os.fstat(source)
     if (
@@ -233,11 +658,213 @@ def copy_runtime(source: int, output: int, expected: str) -> None:
         os.fsync(dst.fileno())
 
 
+def verify_and_load_modules(
+    args: argparse.Namespace, handoff_path: Path, handoff_fd: int, digest: str
+) -> int:
+    firmware_param = Path(args.firmware_path_param)
+    created_fw_dirs: list[Path] = []
+    previous_fw: bytes | None = None
+    fw_configured = False
+    load_started = False
+    manifest_digest = ""
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix=".activator-", dir=handoff_path
+        ) as work:
+            snapshot = Path(work) / "snapshot"
+            verify_code, verify_stderr = run_helper_command(
+                [
+                    args.verify_pair,
+                    "--store",
+                    args.store,
+                    "--digest",
+                    digest,
+                    "--kernel",
+                    args.booted_kernel,
+                    "--arch",
+                    args.arch,
+                    "--keyring",
+                    args.keyring,
+                    "--snapshot-dir",
+                    str(snapshot),
+                ],
+                max(args.timeout, 90),
+            )
+            if verify_code != 0:
+                detail = sanitize_detail(verify_stderr)
+                msg = (
+                    f"verification failed: {detail}"
+                    if detail
+                    else "verification failed"
+                )
+                print(f"nvidia-handoff-activate: {msg}", file=sys.stderr)
+                fallback_to_nouveau(
+                    args.modprobe_conf, args.modprobe_cmd, args.udevadm_cmd
+                )
+                return 1
+            binding = json.loads(
+                (snapshot / "binding.json").read_bytes(),
+                object_pairs_hook=unique_object,
+                parse_constant=lambda _: (_ for _ in ()).throw(
+                    ValueError("invalid JSON")
+                ),
+            )
+            manifest_digest = binding.get("pair_manifest_sha256")
+            if not isinstance(manifest_digest, str) or not HASH.fullmatch(
+                manifest_digest
+            ):
+                raise ValueError("invalid manifest identity")
+            created_fw_dirs = prepare_firmware_dir(args.firmware_dir)
+            apply_selinux_context(Path(args.firmware_dir), SELINUX_FIRMWARE_CONTEXT)
+            fd = os.open(firmware_param, FILE_FLAGS)
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise ValueError("unsafe firmware path parameter")
+                previous_fw = os.read(fd, 4096).rstrip(b"\0")
+                if previous_fw.endswith(b"\n"):
+                    previous_fw = previous_fw[:-1]
+            finally:
+                os.close(fd)
+            firmware_value = os.fsencode(args.firmware_dir)
+            if previous_fw and previous_fw != firmware_value:
+                raise ValueError("firmware path already configured")
+            write_firmware_param(firmware_param, firmware_value)
+            fw_configured = True
+            for dep in MODULE_DEPS:
+                with contextlib.suppress(OSError, subprocess.SubprocessError):
+                    subprocess.run(
+                        [args.modprobe_cmd, "-q", dep],
+                        env=ENV,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=30,
+                        check=False,
+                    )
+            try:
+                load_started = True
+                load_code, load_stderr = run_helper_command(
+                    [
+                        args.load_pair,
+                        "--snapshot-dir",
+                        str(snapshot),
+                        "--digest",
+                        manifest_digest,
+                        "--image-digest",
+                        digest,
+                        "--kernel",
+                        args.booted_kernel,
+                        "--handoff-dir",
+                        str(handoff_path),
+                        "--firmware-dir",
+                        args.firmware_dir,
+                        "--insmod",
+                        args.insmod_cmd,
+                    ],
+                    max(args.timeout, 120),
+                )
+            except OSError as exc:
+                if not isinstance(exc, InterruptedError):
+                    load_started = False
+                raise
+            if load_code == 0:
+                return 0
+            detail = sanitize_detail(load_stderr)
+            if load_code == 1:
+                rollback_firmware(
+                    firmware_param,
+                    previous_fw or b"",
+                    created_fw_dirs,
+                    restore_param=True,
+                )
+                fallback_to_nouveau(
+                    args.modprobe_conf, args.modprobe_cmd, args.udevadm_cmd
+                )
+                msg = f"module load failed: {detail}" if detail else "module load failed"
+                print(f"nvidia-handoff-activate: {msg}", file=sys.stderr)
+                return 1
+            ensure_partial_load_marker(
+                handoff_fd,
+                manifest_digest or digest,
+                args.booted_kernel,
+                "load-failed",
+                detail or f"load-pair exited {load_code}",
+            )
+            msg = (
+                f"partial module load failed: {detail}"
+                if detail
+                else "partial module load failed"
+            )
+            print(f"nvidia-handoff-activate: {msg}", file=sys.stderr)
+            return 2
+    except InterruptedError as error:
+        if load_started:
+            ensure_partial_load_marker(
+                handoff_fd,
+                manifest_digest or digest,
+                args.booted_kernel,
+                "interrupted",
+                str(error),
+            )
+            print(f"nvidia-handoff-activate: {error}", file=sys.stderr)
+            return 2
+        if fw_configured:
+            rollback_firmware(
+                firmware_param,
+                previous_fw or b"",
+                created_fw_dirs,
+                restore_param=True,
+            )
+        elif created_fw_dirs:
+            rollback_firmware(
+                firmware_param, b"", created_fw_dirs, restore_param=False
+            )
+        print(f"nvidia-handoff-activate: {error}", file=sys.stderr)
+        return 1
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        subprocess.SubprocessError,
+    ) as error:
+        if load_started:
+            reason = (
+                "timeout"
+                if isinstance(error, subprocess.TimeoutExpired)
+                else "load-failed"
+            )
+            ensure_partial_load_marker(
+                handoff_fd,
+                manifest_digest or digest,
+                args.booted_kernel,
+                reason,
+                str(error),
+            )
+            print(f"nvidia-handoff-activate: {error}", file=sys.stderr)
+            return 2
+        if fw_configured:
+            rollback_firmware(
+                firmware_param,
+                previous_fw or b"",
+                created_fw_dirs,
+                restore_param=True,
+            )
+        elif created_fw_dirs:
+            rollback_firmware(
+                firmware_param, b"", created_fw_dirs, restore_param=False
+            )
+        fallback_to_nouveau(args.modprobe_conf, args.modprobe_cmd, args.udevadm_cmd)
+        print(f"nvidia-handoff-activate: {error}", file=sys.stderr)
+        return 1
+
+
 def activate(
     args: argparse.Namespace,
     handoff_fd: int,
     record: dict[str, str],
     previous_handler: object,
+    resolved_digest: str | None = None,
 ) -> dict[str, str]:
     fds: list[int] = []
     temp: str | None = None
@@ -249,7 +876,10 @@ def activate(
     result: dict[str, str] = {}
     oldmask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
     try:
-        if record["digest"] != (args.booted_digest or booted_digest(args.bootc_cmd)):
+        expected_digest = (
+            resolved_digest or args.booted_digest or booted_digest(args.bootc_cmd)
+        )
+        if record["digest"] != expected_digest:
             raise ValueError("booted digest mismatch")
         if record["kernel"] != args.booted_kernel:
             raise ValueError("booted kernel mismatch")
@@ -403,8 +1033,22 @@ def main() -> int:
     parser.add_argument("--handoff-dir", default="/run/luminusos-nvidia-handoff")
     parser.add_argument("--extensions-dir", default="/run/extensions")
     parser.add_argument("--store", default="/var/lib/luminusos/nvidia")
+    parser.add_argument("--cmdline-path", default="/proc/cmdline")
+    parser.add_argument("--modprobe-conf", default=DEFAULT_MODPROBE_CONF)
+    parser.add_argument("--firmware-dir", default=DEFAULT_FIRMWARE_DIR)
+    parser.add_argument("--firmware-path-param", default=DEFAULT_FIRMWARE_PARAM)
+    parser.add_argument("--keyring", default=DEFAULT_KEYRING)
+    parser.add_argument("--verify-pair", default=DEFAULT_VERIFY_PAIR)
+    parser.add_argument("--load-pair", default=DEFAULT_LOAD_PAIR)
+    parser.add_argument("--insmod-cmd", default="/usr/sbin/insmod")
+    parser.add_argument("--modprobe-cmd", default="/usr/sbin/modprobe")
+    parser.add_argument("--udevadm-cmd", default="/usr/bin/udevadm")
+    parser.add_argument("--restorecon-cmd", default="/usr/sbin/restorecon")
+    parser.add_argument("--dev-dir", default="/dev")
+    parser.add_argument("--proc-dir", default="/proc")
     parser.add_argument("--booted-digest")
     parser.add_argument("--booted-kernel", default=os.uname().release)
+    parser.add_argument("--arch", default=os.uname().machine)
     parser.add_argument("--bootc-cmd", default="bootc")
     parser.add_argument("--sysext-cmd", default="systemd-sysext")
     parser.add_argument("--timeout", type=float, default=30)
@@ -414,21 +1058,74 @@ def main() -> int:
         signal.signal(signal.SIGTERM, interrupted)
         if not 0 < args.timeout <= 300:
             raise ValueError("invalid timeout")
+        handoff_path = Path(args.handoff_dir)
+        record: dict[str, str] | None = None
+        resolved_digest: str | None = None
+        handoff_fd: int | None = None
         try:
-            handoff_fd = os.open(args.handoff_dir, DIR_FLAGS)
+            handoff_fd = open_existing_dir(args.handoff_dir)
         except FileNotFoundError:
-            print(json.dumps({"status": "inactive"}))
-            return 0
+            handoff_fd = None
         try:
-            record = read_handoff(handoff_fd)
+            if handoff_fd is not None:
+                info = os.fstat(handoff_fd)
+                if info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022:
+                    raise ValueError("unsafe handoff directory")
+                record = read_handoff(handoff_fd)
             if record is None:
-                print(json.dumps({"status": "inactive"}))
-                return 0
-            result = activate(args, handoff_fd, record, previous)
+                nvidia_enabled, safe_mode = parse_cmdline(args.cmdline_path)
+                if safe_mode:
+                    remove_modprobe_conf(args.modprobe_conf)
+                    print(json.dumps({"status": "inactive"}))
+                    return 0
+                if not nvidia_enabled:
+                    print(json.dumps({"status": "inactive"}))
+                    return 0
+                try:
+                    is_opted_in = opted_in(args.store)
+                except (OSError, ValueError):
+                    is_opted_in = False
+                if not is_opted_in:
+                    fallback_to_nouveau(
+                        args.modprobe_conf, args.modprobe_cmd, args.udevadm_cmd
+                    )
+                    print(json.dumps({"status": "inactive"}))
+                    return 0
+                try:
+                    if handoff_fd is None:
+                        prepare_handoff_dir(args.handoff_dir)
+                        handoff_fd = open_existing_dir(args.handoff_dir)
+                    resolved_digest = args.booted_digest or booted_digest(
+                        args.bootc_cmd
+                    )
+                except InterruptedError as error:
+                    print(f"nvidia-handoff-activate: {error}", file=sys.stderr)
+                    return 1
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    fallback_to_nouveau(
+                        args.modprobe_conf, args.modprobe_cmd, args.udevadm_cmd
+                    )
+                    print(f"nvidia-handoff-activate: {error}", file=sys.stderr)
+                    return 1
+                code = verify_and_load_modules(
+                    args, handoff_path, handoff_fd, resolved_digest
+                )
+                if code != 0:
+                    return code
+                create_nvidia_device_nodes(
+                    args.proc_dir, args.dev_dir, args.restorecon_cmd
+                )
+                record = read_handoff(handoff_fd)
+                if record is None:
+                    raise ValueError("missing handoff record after module load")
+            result = activate(
+                args, handoff_fd, record, previous, resolved_digest=resolved_digest
+            )
             print(json.dumps({"status": "activated", **result}, sort_keys=True))
             return 0
         finally:
-            os.close(handoff_fd)
+            if handoff_fd is not None:
+                os.close(handoff_fd)
     except PartialLoad as error:
         print(f"nvidia-handoff-activate: {error}", file=sys.stderr)
         return 2

@@ -3,6 +3,7 @@ import json
 import os
 import runpy
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -20,8 +21,16 @@ SCRIPT = (
 class ActivationTests(unittest.TestCase):
     def test_missing_handoff_is_inactive(self):
         with tempfile.TemporaryDirectory() as directory:
+            cmdline = Path(directory) / "cmdline"
+            cmdline.write_text("quiet splash\n")
             result = subprocess.run(
-                [str(SCRIPT), "--handoff-dir", f"{directory}/missing"],
+                [
+                    str(SCRIPT),
+                    "--handoff-dir",
+                    f"{directory}/missing",
+                    "--cmdline-path",
+                    str(cmdline),
+                ],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -31,8 +40,16 @@ class ActivationTests(unittest.TestCase):
 
     def test_empty_handoff_is_inactive(self):
         with tempfile.TemporaryDirectory() as directory:
+            cmdline = Path(directory) / "cmdline"
+            cmdline.write_text("quiet splash\n")
             result = subprocess.run(
-                [str(SCRIPT), "--handoff-dir", directory],
+                [
+                    str(SCRIPT),
+                    "--handoff-dir",
+                    directory,
+                    "--cmdline-path",
+                    str(cmdline),
+                ],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -626,6 +643,504 @@ class HandoffValidationTests(unittest.TestCase):
         self.assertFalse((self.extensions / "luminus-nvidia.raw").exists())
         self.assertFalse((self.handoff / "runtime-activated.json").exists())
         self.assertTrue((self.handoff / "runtime-handoff-failed.json").exists())
+
+
+class UserspaceOrchestrationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.handoff = self.root / "handoff"
+        self.extensions = self.root / "extensions"
+        self.extensions.mkdir()
+        self.store = self.root / "store"
+        self.store.mkdir()
+        self.digest = "sha256:" + "a" * 64
+        self.manifest = "b" * 64
+        self.kernel = "7.3.8-300.fc45.x86_64"
+        self.source = self.store / self.digest[7:] / self.kernel
+        self.source.mkdir(parents=True)
+        image = bytearray(1152)
+        image[1024:1028] = bytes.fromhex("e2e1f5e0")
+        (self.source / "runtime.raw").write_bytes(image)
+        self.runtime_hash = hashlib.sha256(image).hexdigest()
+        self.cmdline = self.root / "cmdline"
+        self.cmdline.write_text("quiet luminusos.nvidia=1 splash\n")
+        self.modprobe_dir = self.root / "modprobe.d"
+        self.modprobe_dir.mkdir()
+        self.modprobe_conf = self.modprobe_dir / "luminusos-nvidia.conf"
+        self.modprobe_conf.write_text("blacklist nouveau\n")
+        self.firmware_dir = self.root / "luminusos" / "firmware"
+        self.firmware_param = self.root / "firmware-param"
+        self.firmware_param.write_bytes(b"\n")
+        self.proc_dir = self.root / "proc"
+        self.proc_dir.mkdir()
+        self.dev_dir = self.root / "dev"
+        self.dev_dir.mkdir()
+        self.log = self.root / "calls"
+        self.cfg_path = self.root / "cfg.json"
+        self._write_cfg()
+
+        self.verify = self.root / "verify-pair"
+        self.verify.write_text(
+            "#!/usr/bin/python3\n"
+            "import json, pathlib, sys\n"
+            f"cfg = json.loads(pathlib.Path({str(self.cfg_path)!r}).read_text())\n"
+            "args = sys.argv[1:]\n"
+            f"with open({str(self.log)!r}, 'a') as f: f.write(json.dumps(['verify-pair', args]) + '\\n')\n"
+            "code = int(cfg.get('VERIFY_CODE', 0))\n"
+            "if code:\n"
+            "    sys.stderr.write(cfg.get('VERIFY_ERR', 'verify failed\\n'))\n"
+            "    sys.exit(code)\n"
+            "p = pathlib.Path(args[args.index('--snapshot-dir') + 1])\n"
+            "p.mkdir(mode=0o700)\n"
+            "(p / 'binding.json').write_text(json.dumps({'pair_manifest_sha256': cfg['MANIFEST']}))\n"
+        )
+        self.verify.chmod(0o755)
+
+        self.load = self.root / "load-pair"
+        self.load.write_text(
+            "#!/usr/bin/python3\n"
+            "import json, pathlib, sys\n"
+            f"cfg = json.loads(pathlib.Path({str(self.cfg_path)!r}).read_text())\n"
+            "args = sys.argv[1:]\n"
+            f"with open({str(self.log)!r}, 'a') as f: f.write(json.dumps(['load-pair', args]) + '\\n')\n"
+            "code = int(cfg.get('LOAD_CODE', 0))\n"
+            "handoff = pathlib.Path(args[args.index('--handoff-dir') + 1])\n"
+            "if code == 0:\n"
+            "    (handoff / 'handoff.json').write_text(json.dumps({\n"
+            "        'digest': cfg['DIGEST'],\n"
+            "        'kernel': cfg['KERNEL'],\n"
+            "        'driver': '620.70.06',\n"
+            "        'runtime_sha256': cfg['RUNTIME_HASH'],\n"
+            "        'early_sha256': 'c' * 64,\n"
+            "        'status': 'loaded',\n"
+            "    }))\n"
+            "elif code == 2:\n"
+            "    (handoff / 'partial-load-failed.json').write_text('{}')\n"
+            "if code:\n"
+            "    sys.stderr.write(cfg.get('LOAD_ERR', 'load failed\\n'))\n"
+            "sys.exit(code)\n"
+        )
+        self.load.chmod(0o755)
+
+        self.modprobe = self.root / "modprobe"
+        self.modprobe.write_text(
+            "#!/usr/bin/python3\n"
+            "import json, sys\n"
+            f"with open({str(self.log)!r}, 'a') as f: f.write(json.dumps(['modprobe', sys.argv[1:]]) + '\\n')\n"
+        )
+        self.modprobe.chmod(0o755)
+
+        self.udevadm = self.root / "udevadm"
+        self.udevadm.write_text(
+            "#!/usr/bin/python3\n"
+            "import json, sys\n"
+            f"with open({str(self.log)!r}, 'a') as f: f.write(json.dumps(['udevadm', sys.argv[1:]]) + '\\n')\n"
+        )
+        self.udevadm.chmod(0o755)
+
+        self.restorecon = self.root / "restorecon"
+        self.restorecon.write_text(
+            "#!/usr/bin/python3\n"
+            "import json, sys\n"
+            f"with open({str(self.log)!r}, 'a') as f: f.write(json.dumps(['restorecon', sys.argv[1:]]) + '\\n')\n"
+        )
+        self.restorecon.chmod(0o755)
+
+    def _write_cfg(self, **extra):
+        self.cfg_path.write_text(
+            json.dumps(
+                {
+                    "DIGEST": self.digest,
+                    "MANIFEST": self.manifest,
+                    "KERNEL": self.kernel,
+                    "RUNTIME_HASH": self.runtime_hash,
+                    **extra,
+                }
+            )
+        )
+
+    def enable(self):
+        (self.store / "enabled").touch()
+
+    def run_activate(self, extra_args=(), **extra_env):
+        self._write_cfg(**extra_env)
+        command = [
+            str(SCRIPT),
+            "--handoff-dir",
+            str(self.handoff),
+            "--extensions-dir",
+            str(self.extensions),
+            "--store",
+            str(self.store),
+            "--cmdline-path",
+            str(self.cmdline),
+            "--modprobe-conf",
+            str(self.modprobe_conf),
+            "--firmware-dir",
+            str(self.firmware_dir),
+            "--firmware-path-param",
+            str(self.firmware_param),
+            "--keyring",
+            str(self.root / "keyring"),
+            "--verify-pair",
+            str(self.verify),
+            "--load-pair",
+            str(self.load),
+            "--modprobe-cmd",
+            str(self.modprobe),
+            "--udevadm-cmd",
+            str(self.udevadm),
+            "--restorecon-cmd",
+            str(self.restorecon),
+            "--proc-dir",
+            str(self.proc_dir),
+            "--dev-dir",
+            str(self.dev_dir),
+            "--booted-digest",
+            self.digest,
+            "--booted-kernel",
+            self.kernel,
+            "--sysext-cmd",
+            "/bin/true",
+            *extra_args,
+        ]
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=15, check=False
+        )
+        calls = (
+            [json.loads(line) for line in self.log.read_text().splitlines()]
+            if self.log.exists()
+            else []
+        )
+        return result, calls
+
+    def test_defaults_use_generic_firmware_path_and_libexec_helpers(self):
+        module = runpy.run_path(str(SCRIPT))
+        self.assertEqual(module["DEFAULT_FIRMWARE_DIR"], "/run/luminusos/firmware")
+        self.assertEqual(
+            module["DEFAULT_MODPROBE_CONF"], "/run/modprobe.d/luminusos-nvidia.conf"
+        )
+        self.assertEqual(
+            module["DEFAULT_VERIFY_PAIR"], "/usr/libexec/luminusos/verify-pair"
+        )
+        self.assertEqual(
+            module["DEFAULT_LOAD_PAIR"], "/usr/libexec/luminusos/load-pair"
+        )
+
+    def test_safe_mode_removes_blacklist_and_stays_inactive(self):
+        self.enable()
+        self.cmdline.write_text("quiet luminusos.nvidia=1 luminusos.safe-mode=1\n")
+        result, calls = self.run_activate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"status": "inactive"})
+        self.assertFalse(self.modprobe_conf.exists())
+        self.assertEqual(calls, [])
+
+    def test_missing_opt_in_falls_back_to_nouveau(self):
+        result, calls = self.run_activate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"status": "inactive"})
+        self.assertFalse(self.modprobe_conf.exists())
+        self.assertEqual(calls[0], ["udevadm", ["control", "--reload"]])
+        self.assertEqual(calls[1], ["modprobe", ["-q", "nouveau"]])
+        self.assertEqual(calls[2][0], "udevadm")
+        self.assertIn("--settle", calls[2][1])
+
+    def test_symlink_enabled_marker_falls_back_to_nouveau(self):
+        target = self.root / "target"
+        target.touch()
+        (self.store / "enabled").symlink_to(target)
+        result, calls = self.run_activate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"status": "inactive"})
+        self.assertFalse(self.modprobe_conf.exists())
+        self.assertEqual(calls[0], ["udevadm", ["control", "--reload"]])
+        self.assertEqual(calls[1], ["modprobe", ["-q", "nouveau"]])
+
+    def test_happy_path_verifies_loads_and_activates(self):
+        self.enable()
+        result, calls = self.run_activate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["status"], "activated")
+        self.assertEqual(
+            [c[0] for c in calls],
+            ["verify-pair", "modprobe", "modprobe", "modprobe", "load-pair"],
+        )
+        self.assertEqual(
+            [c[1] for c in calls if c[0] == "modprobe"],
+            [["-q", "video"], ["-q", "drm_display_helper"], ["-q", "drm_ttm_helper"]],
+        )
+        self.assertEqual(
+            self.firmware_param.read_bytes(), os.fsencode(self.firmware_dir)
+        )
+        self.assertTrue((self.extensions / "luminus-nvidia.raw").is_file())
+        self.assertTrue((self.handoff / "runtime-activated.json").is_file())
+        self.assertTrue(self.modprobe_conf.exists())
+
+    def test_verify_failure_sanitizes_stderr_and_falls_back_to_nouveau(self):
+        self.enable()
+        result, calls = self.run_activate(
+            VERIFY_CODE=1, VERIFY_ERR="bad\x1b[31m" + "x" * 260 + "\n"
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("\x1b", result.stderr)
+        self.assertIn("bad?[31m", result.stderr)
+        self.assertFalse(self.modprobe_conf.exists())
+        self.assertEqual(
+            [c[0] for c in calls], ["verify-pair", "udevadm", "modprobe", "udevadm"]
+        )
+        self.assertEqual(calls[1], ["udevadm", ["control", "--reload"]])
+        self.assertEqual(calls[2], ["modprobe", ["-q", "nouveau"]])
+        self.assertIn("--settle", calls[3][1])
+        self.assertFalse((self.extensions / "luminus-nvidia.raw").exists())
+
+    def test_load_failure_exit_1_rolls_back_firmware_and_falls_back(self):
+        self.enable()
+        result, calls = self.run_activate(LOAD_CODE=1, LOAD_ERR="insmod EKEYREJECTED\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("insmod EKEYREJECTED", result.stderr)
+        self.assertEqual(self.firmware_param.read_bytes(), b"\0")
+        self.assertFalse(self.firmware_dir.exists())
+        self.assertFalse(self.firmware_dir.parent.exists())
+        self.assertFalse(self.modprobe_conf.exists())
+        self.assertIn(["modprobe", ["-q", "nouveau"]], calls)
+        self.assertFalse((self.extensions / "luminus-nvidia.raw").exists())
+
+    def test_load_failure_exit_2_preserves_firmware_and_skips_nouveau(self):
+        self.enable()
+        result, calls = self.run_activate(LOAD_CODE=2, LOAD_ERR="partial\n")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(
+            self.firmware_param.read_bytes(), os.fsencode(self.firmware_dir)
+        )
+        self.assertTrue(self.firmware_dir.is_dir())
+        self.assertTrue(self.modprobe_conf.exists())
+        self.assertNotIn(["modprobe", ["-q", "nouveau"]], calls)
+        self.assertFalse((self.extensions / "luminus-nvidia.raw").exists())
+
+    def test_unsafe_firmware_configuration_falls_back_to_nouveau(self):
+        for kind in ("symlink", "conflict", "too-long", "dotdot"):
+            with self.subTest(kind=kind):
+                self.setUp()
+                self.enable()
+                if kind == "symlink":
+                    target = self.root / "fw-target"
+                    target.mkdir()
+                    self.firmware_dir.parent.mkdir(parents=True)
+                    self.firmware_dir.symlink_to(target, target_is_directory=True)
+                elif kind == "conflict":
+                    self.firmware_param.write_text("/third-party\n")
+                elif kind == "too-long":
+                    self.firmware_dir = self.root / ("a" * 260)
+                else:
+                    self.firmware_dir = Path(str(self.root) + "/a/../firmware")
+                result, calls = self.run_activate()
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn("load-pair", [c[0] for c in calls])
+                self.assertIn(["modprobe", ["-q", "nouveau"]], calls)
+                if kind == "conflict":
+                    self.assertEqual(self.firmware_param.read_text(), "/third-party\n")
+
+    def test_create_nvidia_device_nodes_uses_proc_majors_and_restorecon(self):
+        module = runpy.run_path(str(SCRIPT))
+        (self.proc_dir / "devices").write_text(
+            "Character devices:\n"
+            "  1 mem\n"
+            "195 nvidia-frontend\n"
+            "509 nvidia-uvm\n"
+            "\nBlock devices:\n"
+            "259 blkext\n"
+        )
+        gpu_dir = self.proc_dir / "driver/nvidia/gpus/0000:01:00.0"
+        gpu_dir.mkdir(parents=True)
+        (gpu_dir / "information").write_text(
+            "Model: NVIDIA GeForce RTX 3050 Laptop GPU\nDevice Minor: 0\n"
+        )
+        mknod_calls = []
+
+        def fake_mknod(name, mode, dev, *, dir_fd=None):
+            self.assertIsNotNone(dir_fd)
+            if name == "nvidiactl":
+                raise FileExistsError
+            mknod_calls.append((name, mode, os.major(dev), os.minor(dev)))
+
+        existing_stat = mock.Mock(
+            st_mode=stat.S_IFCHR | 0o666, st_rdev=os.makedev(195, 255)
+        )
+
+        with (
+            mock.patch.object(os, "mknod", side_effect=fake_mknod),
+            mock.patch.object(os, "lstat", return_value=existing_stat),
+        ):
+            nodes = module["create_nvidia_device_nodes"](
+                str(self.proc_dir), str(self.dev_dir), str(self.restorecon)
+            )
+        self.assertEqual(
+            mknod_calls,
+            [
+                ("nvidia-modeset", stat.S_IFCHR | 0o666, 195, 254),
+                ("nvidia0", stat.S_IFCHR | 0o666, 195, 0),
+                ("nvidia-uvm", stat.S_IFCHR | 0o666, 509, 0),
+                ("nvidia-uvm-tools", stat.S_IFCHR | 0o666, 509, 1),
+            ],
+        )
+        self.assertEqual(len(nodes), 5)
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        self.assertEqual(calls, [["restorecon", ["--", *nodes]]])
+
+    def test_sigterm_during_verify_forwards_term_without_nouveau_fallback(self):
+        self.enable()
+        ready = self.root / "verify-ready"
+        caught = self.root / "verify-caught"
+        self.verify.write_text(
+            "#!/usr/bin/python3\n"
+            "import pathlib, signal, time\n"
+            f"def stop(*_): pathlib.Path({str(caught)!r}).write_text('term'); raise SystemExit(0)\n"
+            "signal.signal(signal.SIGTERM, stop)\n"
+            f"pathlib.Path({str(ready)!r}).write_text('ready')\n"
+            "while True: time.sleep(1)\n"
+        )
+        self.verify.chmod(0o755)
+        self._write_cfg()
+        proc = subprocess.Popen(
+            [
+                str(SCRIPT),
+                "--handoff-dir",
+                str(self.handoff),
+                "--extensions-dir",
+                str(self.extensions),
+                "--store",
+                str(self.store),
+                "--cmdline-path",
+                str(self.cmdline),
+                "--modprobe-conf",
+                str(self.modprobe_conf),
+                "--firmware-dir",
+                str(self.firmware_dir),
+                "--firmware-path-param",
+                str(self.firmware_param),
+                "--keyring",
+                str(self.root / "keyring"),
+                "--verify-pair",
+                str(self.verify),
+                "--load-pair",
+                str(self.load),
+                "--modprobe-cmd",
+                str(self.modprobe),
+                "--udevadm-cmd",
+                str(self.udevadm),
+                "--restorecon-cmd",
+                str(self.restorecon),
+                "--proc-dir",
+                str(self.proc_dir),
+                "--dev-dir",
+                str(self.dev_dir),
+                "--booted-digest",
+                self.digest,
+                "--booted-kernel",
+                self.kernel,
+                "--sysext-cmd",
+                "/bin/true",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            deadline = time.monotonic() + 5
+            while not ready.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(ready.exists())
+            proc.send_signal(signal.SIGTERM)
+            _, stderr = proc.communicate(timeout=10)
+            self.assertEqual(proc.returncode, 1, stderr)
+            self.assertTrue(caught.exists())
+            self.assertTrue(self.modprobe_conf.exists())
+            self.assertFalse(self.log.exists())
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+    def test_sigterm_during_load_forwards_term_and_records_partial_load(self):
+        self.enable()
+        ready = self.root / "load-ready"
+        caught = self.root / "load-caught"
+        self.load.write_text(
+            "#!/usr/bin/python3\n"
+            "import pathlib, signal, time\n"
+            f"def stop(*_): pathlib.Path({str(caught)!r}).write_text('term'); raise SystemExit(0)\n"
+            "signal.signal(signal.SIGTERM, stop)\n"
+            f"pathlib.Path({str(ready)!r}).write_text('ready')\n"
+            "while True: time.sleep(1)\n"
+        )
+        self.load.chmod(0o755)
+        self._write_cfg()
+        proc = subprocess.Popen(
+            [
+                str(SCRIPT),
+                "--handoff-dir",
+                str(self.handoff),
+                "--extensions-dir",
+                str(self.extensions),
+                "--store",
+                str(self.store),
+                "--cmdline-path",
+                str(self.cmdline),
+                "--modprobe-conf",
+                str(self.modprobe_conf),
+                "--firmware-dir",
+                str(self.firmware_dir),
+                "--firmware-path-param",
+                str(self.firmware_param),
+                "--keyring",
+                str(self.root / "keyring"),
+                "--verify-pair",
+                str(self.verify),
+                "--load-pair",
+                str(self.load),
+                "--modprobe-cmd",
+                str(self.modprobe),
+                "--udevadm-cmd",
+                str(self.udevadm),
+                "--restorecon-cmd",
+                str(self.restorecon),
+                "--proc-dir",
+                str(self.proc_dir),
+                "--dev-dir",
+                str(self.dev_dir),
+                "--booted-digest",
+                self.digest,
+                "--booted-kernel",
+                self.kernel,
+                "--sysext-cmd",
+                "/bin/true",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            deadline = time.monotonic() + 5
+            while not ready.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(ready.exists())
+            proc.send_signal(signal.SIGTERM)
+            _, stderr = proc.communicate(timeout=10)
+            self.assertEqual(proc.returncode, 2, stderr)
+            self.assertTrue(caught.exists())
+            self.assertTrue((self.handoff / "partial-load-failed.json").is_file())
+            self.assertEqual(
+                self.firmware_param.read_bytes(), os.fsencode(self.firmware_dir)
+            )
+            self.assertTrue(self.modprobe_conf.exists())
+            self.assertFalse((self.extensions / "luminus-nvidia.raw").exists())
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
 
 
 if __name__ == "__main__":

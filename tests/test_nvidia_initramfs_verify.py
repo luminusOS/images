@@ -15,10 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-VERIFY = (
-    ROOT
-    / "editions/workstation/files/system/usr/lib/dracut/modules.d/95luminus-nvidia/verify-pair"
-)
+VERIFY = ROOT / "editions/workstation/files/system/usr/libexec/luminusos/verify-pair"
 PUBLISH = ROOT / "editions/workstation/files/system/usr/libexec/luminusos/nvidia-pair"
 GPG = [
     "gpg",
