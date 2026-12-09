@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import os
 import runpy
@@ -895,7 +896,8 @@ class UserspaceOrchestrationTests(unittest.TestCase):
         self.proc_dir = self.root / "proc"
         self.proc_dir.mkdir()
         self.dev_dir = self.root / "dev"
-        self.dev_dir.mkdir()
+        self.dev_dir.mkdir(mode=0o755)
+        self.dev_dir.chmod(0o755)
         self.log = self.root / "calls"
         self.cfg_path = self.root / "cfg.json"
         self._write_cfg()
@@ -992,9 +994,8 @@ class UserspaceOrchestrationTests(unittest.TestCase):
     def enable(self):
         (self.store / "enabled").touch()
 
-    def run_activate(self, extra_args=(), **extra_env):
-        self._write_cfg(**extra_env)
-        command = [
+    def _activate_argv(self, extra_args=()):
+        return [
             str(SCRIPT),
             "--handoff-dir",
             str(self.handoff),
@@ -1036,6 +1037,39 @@ class UserspaceOrchestrationTests(unittest.TestCase):
             str(self.sysext),
             *extra_args,
         ]
+
+    def _write_proc_nvidia(
+        self,
+        devices_text: str | None = None,
+        gpu_infos: dict[str, str | None] | None = None,
+    ) -> None:
+        if devices_text is None:
+            devices_text = (
+                "Character devices:\n"
+                "  1 mem\n"
+                "195 nvidia\n"
+                "195 nvidiactl\n"
+                "195 nvidia-modeset\n"
+                "509 nvidia-uvm\n"
+                "\nBlock devices:\n"
+                "259 blkext\n"
+            )
+        (self.proc_dir / "devices").write_text(devices_text)
+        if gpu_infos is None:
+            gpu_infos = {
+                "0000:01:00.0": "Model: NVIDIA GeForce RTX 3050 Laptop GPU\nDevice Minor: 0\n"
+            }
+        gpus_root = self.proc_dir / "driver/nvidia/gpus"
+        gpus_root.mkdir(parents=True, exist_ok=True)
+        for pci_id, info_text in gpu_infos.items():
+            gpu_dir = gpus_root / pci_id
+            gpu_dir.mkdir(parents=True, exist_ok=True)
+            if info_text is not None:
+                (gpu_dir / "information").write_text(info_text)
+
+    def run_activate(self, extra_args=(), **extra_env):
+        self._write_cfg(**extra_env)
+        command = self._activate_argv(extra_args)
         result = subprocess.run(
             command, capture_output=True, text=True, timeout=15, check=False
         )
@@ -1091,9 +1125,34 @@ class UserspaceOrchestrationTests(unittest.TestCase):
 
     def test_happy_path_verifies_loads_and_activates(self):
         self.enable()
-        result, calls = self.run_activate()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout)["status"], "activated")
+        self._write_proc_nvidia()
+        self._write_cfg()
+        mknod_calls = []
+
+        def fake_mknod(name, mode, dev, *, dir_fd=None):
+            self.assertIsNotNone(dir_fd)
+            fd = os.open(
+                name,
+                os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                mode & 0o777,
+                dir_fd=dir_fd,
+            )
+            os.close(fd)
+            mknod_calls.append((name, mode, os.major(dev), os.minor(dev)))
+
+        main = runpy.run_path(str(SCRIPT))["main"]
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with (
+            mock.patch.object(sys, "argv", self._activate_argv()),
+            mock.patch.object(os, "mknod", side_effect=fake_mknod),
+            mock.patch.object(sys, "stdout", stdout),
+            mock.patch.object(sys, "stderr", stderr),
+        ):
+            code = main()
+        self.assertEqual(code, 0, stderr.getvalue())
+        self.assertEqual(json.loads(stdout.getvalue())["status"], "activated")
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         self.assertEqual(
             [c[0] for c in calls],
             [
@@ -1102,6 +1161,7 @@ class UserspaceOrchestrationTests(unittest.TestCase):
                 "modprobe",
                 "modprobe",
                 "load-pair",
+                "restorecon",
                 "ldconfig",
             ],
         )
@@ -1109,6 +1169,24 @@ class UserspaceOrchestrationTests(unittest.TestCase):
             [c[1] for c in calls if c[0] == "modprobe"],
             [["-q", "video"], ["-q", "drm_display_helper"], ["-q", "drm_ttm_helper"]],
         )
+        self.assertEqual(
+            mknod_calls,
+            [
+                ("nvidiactl", stat.S_IFCHR | 0o666, 195, 255),
+                ("nvidia-modeset", stat.S_IFCHR | 0o666, 195, 254),
+                ("nvidia0", stat.S_IFCHR | 0o666, 195, 0),
+                ("nvidia-uvm", stat.S_IFCHR | 0o666, 509, 0),
+                ("nvidia-uvm-tools", stat.S_IFCHR | 0o666, 509, 1),
+            ],
+        )
+        for name in (
+            "nvidiactl",
+            "nvidia-modeset",
+            "nvidia0",
+            "nvidia-uvm",
+            "nvidia-uvm-tools",
+        ):
+            self.assertEqual(stat.S_IMODE((self.dev_dir / name).stat().st_mode), 0o666)
         self.assertEqual([c[1] for c in calls if c[0] == "ldconfig"], [["-X"]])
         self.assertEqual(
             self.firmware_param.read_bytes(), os.fsencode(self.firmware_dir)
@@ -1116,6 +1194,132 @@ class UserspaceOrchestrationTests(unittest.TestCase):
         self.assertTrue((self.extensions / "luminus-nvidia.raw").is_file())
         self.assertTrue((self.handoff / "runtime-activated.json").is_file())
         self.assertTrue(self.modprobe_conf.exists())
+
+    def test_missing_device_majors_fails_activation_without_publishing_runtime(self):
+        self.enable()
+        self._write_proc_nvidia(
+            devices_text=(
+                "Character devices:\n"
+                "  1 mem\n"
+                "509 nvidia-uvm\n"
+                "\nBlock devices:\n"
+                "259 blkext\n"
+            )
+        )
+        result, calls = self.run_activate()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("missing NVIDIA character device major(s)", result.stderr)
+        self.assertIn("nvidia, nvidiactl, nvidia-modeset", result.stderr)
+        self.assertFalse((self.extensions / "luminus-nvidia.raw").exists())
+        self.assertFalse((self.handoff / "runtime-activated.json").exists())
+        failure = json.loads((self.handoff / "runtime-handoff-failed.json").read_text())
+        self.assertEqual(failure["stage"], "device-nodes")
+        self.assertIn("missing NVIDIA character device major(s)", failure["cause"])
+        self.assertNotIn(["modprobe", ["-q", "nouveau"]], calls)
+
+    def test_device_nodes_failure_retry_re_runs_nodes_without_reloading_modules(self):
+        self.enable()
+        self._write_proc_nvidia(
+            devices_text=(
+                "Character devices:\n"
+                "  1 mem\n"
+                "509 nvidia-uvm\n"
+                "\nBlock devices:\n"
+                "259 blkext\n"
+            )
+        )
+        run1, calls1 = self.run_activate()
+        self.assertEqual(run1.returncode, 1)
+        self.assertEqual(run1.stdout, "")
+        self.assertTrue((self.handoff / "handoff.json").is_file())
+        failure1 = json.loads(
+            (self.handoff / "runtime-handoff-failed.json").read_text()
+        )
+        self.assertEqual(failure1["stage"], "device-nodes")
+        self.assertEqual(
+            [c[0] for c in calls1],
+            ["verify-pair", "modprobe", "modprobe", "modprobe", "load-pair"],
+        )
+
+        self.log.unlink()
+        run2, calls2 = self.run_activate()
+        self.assertEqual(run2.returncode, 1)
+        self.assertEqual(run2.stdout, "")
+        self.assertIn("missing NVIDIA character device major(s)", run2.stderr)
+        self.assertEqual(calls2, [])
+        self.assertFalse((self.extensions / "luminus-nvidia.raw").exists())
+        self.assertFalse((self.handoff / "runtime-activated.json").exists())
+        failure2 = json.loads(
+            (self.handoff / "runtime-handoff-failed.json").read_text()
+        )
+        self.assertEqual(failure2["stage"], "device-nodes")
+
+        self._write_proc_nvidia()
+        mknod_calls = []
+
+        def fake_mknod(name, mode, dev, *, dir_fd=None):
+            self.assertIsNotNone(dir_fd)
+            fd = os.open(
+                name,
+                os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                mode & 0o777,
+                dir_fd=dir_fd,
+            )
+            os.close(fd)
+            mknod_calls.append((name, mode, os.major(dev), os.minor(dev)))
+
+        main = runpy.run_path(str(SCRIPT))["main"]
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with (
+            mock.patch.object(sys, "argv", self._activate_argv()),
+            mock.patch.object(os, "mknod", side_effect=fake_mknod),
+            mock.patch.object(sys, "stdout", stdout),
+            mock.patch.object(sys, "stderr", stderr),
+        ):
+            code = main()
+        self.assertEqual(code, 0, stderr.getvalue())
+        self.assertEqual(json.loads(stdout.getvalue())["status"], "activated")
+        calls3 = [json.loads(line) for line in self.log.read_text().splitlines()]
+        self.assertEqual([c[0] for c in calls3], ["restorecon", "ldconfig"])
+        self.assertEqual(
+            mknod_calls,
+            [
+                ("nvidiactl", stat.S_IFCHR | 0o666, 195, 255),
+                ("nvidia-modeset", stat.S_IFCHR | 0o666, 195, 254),
+                ("nvidia0", stat.S_IFCHR | 0o666, 195, 0),
+                ("nvidia-uvm", stat.S_IFCHR | 0o666, 509, 0),
+                ("nvidia-uvm-tools", stat.S_IFCHR | 0o666, 509, 1),
+            ],
+        )
+        self.assertFalse((self.handoff / "runtime-handoff-failed.json").exists())
+        self.assertTrue((self.extensions / "luminus-nvidia.raw").is_file())
+        self.assertTrue((self.handoff / "runtime-activated.json").is_file())
+
+    def test_symlink_failure_record_is_rejected(self):
+        self.enable()
+        self.handoff.mkdir()
+        (self.handoff / "handoff.json").write_text(
+            json.dumps(
+                {
+                    "digest": self.digest,
+                    "kernel": self.kernel,
+                    "driver": "620.70.06",
+                    "runtime_sha256": self.runtime_hash,
+                    "early_sha256": "c" * 64,
+                    "status": "loaded",
+                }
+            )
+        )
+        target = self.root / "fake-failure.json"
+        target.write_text(json.dumps({"stage": "device-nodes", "cause": "x"}))
+        (self.handoff / "runtime-handoff-failed.json").symlink_to(target)
+        result, _ = self.run_activate()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertFalse((self.extensions / "luminus-nvidia.raw").exists())
+        self.assertFalse((self.handoff / "runtime-activated.json").exists())
 
     def test_verify_failure_sanitizes_stderr_and_falls_back_to_nouveau(self):
         self.enable()
@@ -1181,40 +1385,52 @@ class UserspaceOrchestrationTests(unittest.TestCase):
                 if kind == "conflict":
                     self.assertEqual(self.firmware_param.read_text(), "/third-party\n")
 
-    def test_create_nvidia_device_nodes_uses_proc_majors_and_restorecon(self):
+    def test_create_nvidia_device_nodes_620_layout_and_umask_077(self):
         module = runpy.run_path(str(SCRIPT))
-        (self.proc_dir / "devices").write_text(
-            "Character devices:\n"
-            "  1 mem\n"
-            "195 nvidia-frontend\n"
-            "509 nvidia-uvm\n"
-            "\nBlock devices:\n"
-            "259 blkext\n"
-        )
-        gpu_dir = self.proc_dir / "driver/nvidia/gpus/0000:01:00.0"
-        gpu_dir.mkdir(parents=True)
-        (gpu_dir / "information").write_text(
-            "Model: NVIDIA GeForce RTX 3050 Laptop GPU\nDevice Minor: 0\n"
-        )
+        self._write_proc_nvidia()
+        preexisting = self.dev_dir / "nvidiactl"
+        preexisting.touch()
+        preexisting.chmod(0o600)
+
         mknod_calls = []
+        observed_umasks = []
 
         def fake_mknod(name, mode, dev, *, dir_fd=None):
             self.assertIsNotNone(dir_fd)
+            active_umask = os.umask(0)
+            os.umask(active_umask)
+            observed_umasks.append(active_umask)
             if name == "nvidiactl":
                 raise FileExistsError
+            fd = os.open(
+                name,
+                os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                0o600,
+                dir_fd=dir_fd,
+            )
+            os.close(fd)
             mknod_calls.append((name, mode, os.major(dev), os.minor(dev)))
 
         existing_stat = mock.Mock(
-            st_mode=stat.S_IFCHR | 0o666, st_rdev=os.makedev(195, 255)
+            st_mode=stat.S_IFCHR | 0o600, st_rdev=os.makedev(195, 255)
         )
 
-        with (
-            mock.patch.object(os, "mknod", side_effect=fake_mknod),
-            mock.patch.object(os, "lstat", return_value=existing_stat),
-        ):
-            nodes = module["create_nvidia_device_nodes"](
-                str(self.proc_dir), str(self.dev_dir), str(self.restorecon)
-            )
+        old_umask = os.umask(0o077)
+        try:
+            with (
+                mock.patch.object(os, "mknod", side_effect=fake_mknod),
+                mock.patch.object(os, "lstat", return_value=existing_stat),
+            ):
+                nodes = module["create_nvidia_device_nodes"](
+                    str(self.proc_dir), str(self.dev_dir), str(self.restorecon)
+                )
+            current_umask = os.umask(0o077)
+            os.umask(current_umask)
+        finally:
+            os.umask(old_umask)
+
+        self.assertEqual(observed_umasks, [0, 0, 0, 0, 0])
+        self.assertEqual(current_umask, 0o077)
         self.assertEqual(
             mknod_calls,
             [
@@ -1224,9 +1440,364 @@ class UserspaceOrchestrationTests(unittest.TestCase):
                 ("nvidia-uvm-tools", stat.S_IFCHR | 0o666, 509, 1),
             ],
         )
-        self.assertEqual(len(nodes), 5)
+        self.assertEqual(
+            nodes,
+            [
+                str(self.dev_dir / name)
+                for name in (
+                    "nvidiactl",
+                    "nvidia-modeset",
+                    "nvidia0",
+                    "nvidia-uvm",
+                    "nvidia-uvm-tools",
+                )
+            ],
+        )
+        for node in nodes:
+            self.assertEqual(stat.S_IMODE(Path(node).stat().st_mode), 0o666)
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         self.assertEqual(calls, [["restorecon", ["--", *nodes]]])
+
+    def test_create_nvidia_device_nodes_legacy_nvidia_frontend(self):
+        module = runpy.run_path(str(SCRIPT))
+        self._write_proc_nvidia(
+            devices_text=(
+                "Character devices:\n"
+                "  1 mem\n"
+                "195 nvidia-frontend\n"
+                "509 nvidia-uvm\n"
+                "\nBlock devices:\n"
+                "259 blkext\n"
+            )
+        )
+        mknod_calls = []
+
+        def fake_mknod(name, mode, dev, *, dir_fd=None):
+            self.assertIsNotNone(dir_fd)
+            fd = os.open(
+                name,
+                os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                mode & 0o777,
+                dir_fd=dir_fd,
+            )
+            os.close(fd)
+            mknod_calls.append((name, mode, os.major(dev), os.minor(dev)))
+
+        with mock.patch.object(os, "mknod", side_effect=fake_mknod):
+            nodes = module["create_nvidia_device_nodes"](
+                str(self.proc_dir), str(self.dev_dir), str(self.restorecon)
+            )
+        self.assertEqual(
+            mknod_calls,
+            [
+                ("nvidiactl", stat.S_IFCHR | 0o666, 195, 255),
+                ("nvidia-modeset", stat.S_IFCHR | 0o666, 195, 254),
+                ("nvidia0", stat.S_IFCHR | 0o666, 195, 0),
+                ("nvidia-uvm", stat.S_IFCHR | 0o666, 509, 0),
+                ("nvidia-uvm-tools", stat.S_IFCHR | 0o666, 509, 1),
+            ],
+        )
+        self.assertEqual(len(nodes), 5)
+        for node in nodes:
+            self.assertEqual(stat.S_IMODE(Path(node).stat().st_mode), 0o666)
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        self.assertEqual(calls, [["restorecon", ["--", *nodes]]])
+
+    def test_create_nvidia_device_nodes_rejects_missing_majors_and_block_devices(self):
+        module = runpy.run_path(str(SCRIPT))
+        cases = (
+            ("missing-devices-file", None, "missing proc devices file"),
+            (
+                "missing-nvidia",
+                "Character devices:\n195 nvidiactl\n195 nvidia-modeset\n",
+                "nvidia",
+            ),
+            (
+                "missing-nvidiactl",
+                "Character devices:\n195 nvidia\n195 nvidia-modeset\n",
+                "nvidiactl",
+            ),
+            (
+                "missing-nvidia-modeset",
+                "Character devices:\n195 nvidia\n195 nvidiactl\n",
+                "nvidia-modeset",
+            ),
+            (
+                "zero-and-non-ascii-majors-ignored",
+                ("Character devices:\n  0 nvidia\n² nvidiactl\n195 nvidia-modeset\n"),
+                r"missing NVIDIA character device major\(s\)",
+            ),
+            (
+                "block-devices-ignored",
+                (
+                    "Character devices:\n"
+                    "  1 mem\n"
+                    "\nBlock devices:\n"
+                    "195 nvidia\n"
+                    "195 nvidiactl\n"
+                    "195 nvidia-modeset\n"
+                    "509 nvidia-uvm\n"
+                ),
+                r"missing NVIDIA character device major\(s\)",
+            ),
+        )
+        for case_name, devices_text, expected in cases:
+            with self.subTest(case=case_name):
+                self.setUp()
+                if devices_text is not None:
+                    self._write_proc_nvidia(devices_text=devices_text)
+                with (
+                    mock.patch.object(os, "mknod") as mknod_mock,
+                    self.assertRaisesRegex(RuntimeError, expected),
+                ):
+                    module["create_nvidia_device_nodes"](
+                        str(self.proc_dir), str(self.dev_dir), str(self.restorecon)
+                    )
+                mknod_mock.assert_not_called()
+
+    def test_create_nvidia_device_nodes_gpu_minor_validation_and_fallbacks(self):
+        module = runpy.run_path(str(SCRIPT))
+
+        for bad_minor in ("248", "254", "255", "-1", "abc", "²"):
+            with self.subTest(bad_minor=bad_minor):
+                self.setUp()
+                self._write_proc_nvidia(
+                    gpu_infos={"0000:01:00.0": f"Device Minor: {bad_minor}\n"}
+                )
+                with (
+                    mock.patch.object(os, "mknod") as mknod_mock,
+                    self.assertRaisesRegex(
+                        ValueError, "invalid NVIDIA GPU device minor"
+                    ),
+                ):
+                    module["create_nvidia_device_nodes"](
+                        str(self.proc_dir), str(self.dev_dir), str(self.restorecon)
+                    )
+                mknod_mock.assert_not_called()
+
+        with self.subTest(case="no-gpu-dirs"):
+            self.setUp()
+            self._write_proc_nvidia(gpu_infos={})
+            with (
+                mock.patch.object(os, "mknod") as mknod_mock,
+                self.assertRaisesRegex(RuntimeError, "no NVIDIA GPU device nodes"),
+            ):
+                module["create_nvidia_device_nodes"](
+                    str(self.proc_dir), str(self.dev_dir), str(self.restorecon)
+                )
+            mknod_mock.assert_not_called()
+
+        with self.subTest(case="multi-gpu-without-minor-does-not-fallback"):
+            self.setUp()
+            self._write_proc_nvidia(
+                gpu_infos={
+                    "0000:01:00.0": "Model: GPU0\n",
+                    "0000:02:00.0": "Model: GPU1\n",
+                }
+            )
+            with (
+                mock.patch.object(os, "mknod") as mknod_mock,
+                self.assertRaisesRegex(RuntimeError, "no NVIDIA GPU device nodes"),
+            ):
+                module["create_nvidia_device_nodes"](
+                    str(self.proc_dir), str(self.dev_dir), str(self.restorecon)
+                )
+            mknod_mock.assert_not_called()
+
+        with self.subTest(case="single-gpu-without-minor-falls-back-to-0-and-max-247"):
+            self.setUp()
+            self._write_proc_nvidia(
+                devices_text=(
+                    "Character devices:\n"
+                    "195 nvidia\n"
+                    "195 nvidiactl\n"
+                    "195 nvidia-modeset\n"
+                    "\nBlock devices:\n"
+                    "509 nvidia-uvm\n"
+                ),
+                gpu_infos={"0000:01:00.0": "Model: Single GPU\n"},
+            )
+            mknod_calls = []
+
+            def fake_mknod(name, mode, dev, *, dir_fd=None):
+                fd = os.open(
+                    name,
+                    os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                    mode & 0o777,
+                    dir_fd=dir_fd,
+                )
+                os.close(fd)
+                mknod_calls.append((name, os.major(dev), os.minor(dev)))
+
+            with mock.patch.object(os, "mknod", side_effect=fake_mknod):
+                nodes = module["create_nvidia_device_nodes"](
+                    str(self.proc_dir), str(self.dev_dir), str(self.restorecon)
+                )
+            self.assertEqual(
+                mknod_calls,
+                [
+                    ("nvidiactl", 195, 255),
+                    ("nvidia-modeset", 195, 254),
+                    ("nvidia0", 195, 0),
+                ],
+            )
+            self.assertEqual(len(nodes), 3)
+
+            self.setUp()
+            self._write_proc_nvidia(
+                devices_text=(
+                    "Character devices:\n"
+                    "195 nvidia\n"
+                    "195 nvidiactl\n"
+                    "195 nvidia-modeset\n"
+                ),
+                gpu_infos={"0000:01:00.0": "Device Minor: 247\n"},
+            )
+            mknod_calls.clear()
+            with mock.patch.object(os, "mknod", side_effect=fake_mknod):
+                nodes = module["create_nvidia_device_nodes"](
+                    str(self.proc_dir), str(self.dev_dir), str(self.restorecon)
+                )
+            self.assertIn(("nvidia247", 195, 247), mknod_calls)
+            self.assertEqual(len(nodes), 3)
+
+    def test_create_nvidia_device_nodes_multi_gpu_tab_padded_minors(self):
+        module = runpy.run_path(str(SCRIPT))
+        self._write_proc_nvidia(
+            gpu_infos={
+                "0000:01:00.0": "Model:\t\t NVIDIA GPU 0\nDevice Minor: \t 0\n",
+                "0000:02:00.0": "Model:\t\t NVIDIA GPU 1\nDevice Minor: \t 1\n",
+            }
+        )
+        mknod_calls = []
+
+        def fake_mknod(name, mode, dev, *, dir_fd=None):
+            fd = os.open(
+                name,
+                os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                mode & 0o777,
+                dir_fd=dir_fd,
+            )
+            os.close(fd)
+            mknod_calls.append((name, mode, os.major(dev), os.minor(dev)))
+
+        with mock.patch.object(os, "mknod", side_effect=fake_mknod):
+            nodes = module["create_nvidia_device_nodes"](
+                str(self.proc_dir), str(self.dev_dir), str(self.restorecon)
+            )
+        self.assertEqual(
+            mknod_calls,
+            [
+                ("nvidiactl", stat.S_IFCHR | 0o666, 195, 255),
+                ("nvidia-modeset", stat.S_IFCHR | 0o666, 195, 254),
+                ("nvidia0", stat.S_IFCHR | 0o666, 195, 0),
+                ("nvidia1", stat.S_IFCHR | 0o666, 195, 1),
+                ("nvidia-uvm", stat.S_IFCHR | 0o666, 509, 0),
+                ("nvidia-uvm-tools", stat.S_IFCHR | 0o666, 509, 1),
+            ],
+        )
+        self.assertEqual(len(nodes), 6)
+        for node in nodes:
+            self.assertEqual(stat.S_IMODE(Path(node).stat().st_mode), 0o666)
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        self.assertEqual(calls, [["restorecon", ["--", *nodes]]])
+
+    def test_create_nvidia_device_nodes_rejects_bad_existing_node_and_unsafe_dev_dir(
+        self,
+    ):
+        module = runpy.run_path(str(SCRIPT))
+
+        with self.subTest(case="preexisting-symlink"):
+            self.setUp()
+            self._write_proc_nvidia()
+            target = self.root / "symlink-target"
+            target.write_text("do-not-chmod")
+            target.chmod(0o600)
+            (self.dev_dir / "nvidia-modeset").symlink_to(target)
+            real_chmod = os.chmod
+            chmod_names = []
+
+            def track_chmod(name, mode, *, dir_fd=None):
+                chmod_names.append(name)
+                return real_chmod(name, mode, dir_fd=dir_fd)
+
+            def fake_mknod(name, mode, dev, *, dir_fd=None):
+                fd = os.open(
+                    name,
+                    os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                    mode & 0o777,
+                    dir_fd=dir_fd,
+                )
+                os.close(fd)
+
+            with (
+                mock.patch.object(os, "mknod", side_effect=fake_mknod),
+                mock.patch.object(os, "chmod", side_effect=track_chmod),
+                self.assertRaisesRegex(
+                    ValueError, "unexpected existing device node: nvidia-modeset"
+                ),
+            ):
+                module["create_nvidia_device_nodes"](
+                    str(self.proc_dir), str(self.dev_dir), str(self.restorecon)
+                )
+            self.assertNotIn("nvidia-modeset", chmod_names)
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
+            self.assertFalse((self.dev_dir / "nvidiactl").exists())
+            self.assertTrue((self.dev_dir / "nvidia-modeset").is_symlink())
+
+        with self.subTest(case="wrong-major-minor"):
+            self.setUp()
+            self._write_proc_nvidia()
+            real_chmod = os.chmod
+            chmod_names = []
+
+            def track_chmod(name, mode, *, dir_fd=None):
+                chmod_names.append(name)
+                return real_chmod(name, mode, dir_fd=dir_fd)
+
+            def fake_mknod(name, mode, dev, *, dir_fd=None):
+                if name == "nvidia-modeset":
+                    raise FileExistsError
+                fd = os.open(
+                    name,
+                    os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                    mode & 0o777,
+                    dir_fd=dir_fd,
+                )
+                os.close(fd)
+
+            wrong_stat = mock.Mock(
+                st_mode=stat.S_IFCHR | 0o666, st_rdev=os.makedev(195, 253)
+            )
+            with (
+                mock.patch.object(os, "mknod", side_effect=fake_mknod),
+                mock.patch.object(os, "lstat", return_value=wrong_stat),
+                mock.patch.object(os, "chmod", side_effect=track_chmod),
+                self.assertRaisesRegex(
+                    ValueError, "unexpected existing device node: nvidia-modeset"
+                ),
+            ):
+                module["create_nvidia_device_nodes"](
+                    str(self.proc_dir), str(self.dev_dir), str(self.restorecon)
+                )
+            self.assertNotIn("nvidia-modeset", chmod_names)
+            self.assertFalse((self.dev_dir / "nvidiactl").exists())
+
+        for bad_mode in (0o775, 0o777):
+            with self.subTest(bad_dev_dir_mode=oct(bad_mode)):
+                self.setUp()
+                self._write_proc_nvidia()
+                self.dev_dir.chmod(bad_mode)
+                with (
+                    mock.patch.object(os, "mknod") as mknod_mock,
+                    self.assertRaisesRegex(
+                        ValueError, "unsafe dev directory permissions"
+                    ),
+                ):
+                    module["create_nvidia_device_nodes"](
+                        str(self.proc_dir), str(self.dev_dir), str(self.restorecon)
+                    )
+                mknod_mock.assert_not_called()
 
     def test_sigterm_during_verify_forwards_term_without_nouveau_fallback(self):
         self.enable()
