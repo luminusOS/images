@@ -81,7 +81,7 @@ class PublishTests(unittest.TestCase):
                 "--verify-pair",
                 str(
                     ROOT
-                    / "editions/workstation/files/system/usr/lib/dracut/modules.d/95luminus-nvidia/verify-pair"
+                    / "editions/workstation/files/system/usr/libexec/luminusos/verify-pair"
                 ),
                 "--receipt-out",
                 str(self.root / "receipt.json"),

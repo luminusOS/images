@@ -146,8 +146,7 @@ class BindingTests(PairTestCase):
         store = self.root / "store"
         store.mkdir()
         verifier = (
-            ROOT
-            / "editions/workstation/files/system/usr/lib/dracut/modules.d/95luminus-nvidia/verify-pair"
+            ROOT / "editions/workstation/files/system/usr/libexec/luminusos/verify-pair"
         )
         bin_dir = self.root / "bin"
         bin_dir.mkdir()

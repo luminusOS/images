@@ -28,7 +28,11 @@ class NvidiaHandoffServiceTest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(UNIT.stat().st_mode), 0o644)
         self.assertEqual(set(self.config.sections()), {"Unit", "Service", "Install"})
         self.assertLessEqual(
-            set(self.config["Unit"]), {"Description", "After", "Before"}
+            set(self.config["Unit"]),
+            {"Description", "RequiresMountsFor", "After", "Before"},
+        )
+        self.assertEqual(
+            self.config["Unit"]["RequiresMountsFor"], "/var/lib/luminusos/nvidia"
         )
         self.assertLessEqual(
             set(self.config["Service"]),
@@ -52,6 +56,7 @@ class NvidiaHandoffServiceTest(unittest.TestCase):
         self.assertTrue(
             {
                 "local-fs.target",
+                "systemd-udevd.service",
                 "systemd-sysext.service",
                 "luminusos-sysext-activate.service",
             }
@@ -99,7 +104,7 @@ class NvidiaHandoffServiceTest(unittest.TestCase):
         timeout = self.config["Service"]["TimeoutStartSec"]
         self.assertRegex(timeout, r"^[0-9]+s$")
         self.assertLessEqual(60, int(timeout[:-1]))
-        self.assertLessEqual(int(timeout[:-1]), 120)
+        self.assertLessEqual(int(timeout[:-1]), 240)
         self.assertTrue(ENABLEMENT.is_symlink())
         requires = SYSTEM / "etc/systemd/system/multi-user.target.requires" / NAME
         self.assertFalse(requires.is_symlink())

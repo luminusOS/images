@@ -17,6 +17,12 @@ from pathlib import Path
 
 DRIVER = "620.70.06"
 MODULES = ("nvidia.ko", "nvidia-modeset.ko", "nvidia-drm.ko", "nvidia-uvm.ko")
+MODULE_ARGS = {
+    "nvidia.ko": ("NVreg_PreserveVideoMemoryAllocations=1",),
+    "nvidia-modeset.ko": (),
+    "nvidia-drm.ko": ("modeset=1",),
+    "nvidia-uvm.ko": (),
+}
 FIRMWARE = ("gsp_ga10x.bin", "ucodes_ga10x.bin")
 SIGNATURE = b"~Module signature appended~\n"
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
@@ -24,6 +30,14 @@ FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 CHUNK = 1 << 20
 UNCOMPRESSED_LIMIT = 1280 << 20
 INSMOD_TIMEOUT = 30
+SELINUX_ENFORCE = Path("/sys/fs/selinux/enforce")
+SELINUX_MODULE_CONTEXT = b"system_u:object_r:modules_object_t:s0\0"
+SELINUX_FIRMWARE_CONTEXT = b"system_u:object_r:lib_t:s0\0"
+
+
+def apply_selinux_context(path: Path, context: bytes) -> None:
+    if os.geteuid() == 0 and SELINUX_ENFORCE.exists():
+        os.setxattr(path, b"security.selinux", context, follow_symlinks=False)
 
 
 @contextlib.contextmanager
@@ -391,16 +405,6 @@ def main():
         "insmod",
     ):
         parser.add_argument(f"--{option}", required=True)
-    parser.add_argument("--probe-gate", required=True)
-    for option in (
-        "sysfs",
-        "state-dir",
-        "inert-store",
-        "opt-in",
-        "release-retries",
-        "retry-delay",
-    ):
-        parser.add_argument(f"--{option}")
     args = parser.parse_args()
     entry_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
     try:
@@ -413,6 +417,7 @@ def main():
     indeterminate = False
     failed_module = None
     scratch = None
+    firmware_parent = None
     firmware_path = None
     handoff = Path(args.handoff_dir)
     handoff_written = False
@@ -432,19 +437,25 @@ def main():
         with sigterm_blocked():
             scratch = Path(tempfile.mkdtemp(prefix=".load-pair-", dir=firmware_root))
         for name in MODULES:
-            (scratch / name).write_bytes(contents[name])
+            module_path = scratch / name
+            module_path.write_bytes(contents[name])
+            apply_selinux_context(module_path, SELINUX_MODULE_CONTEXT)
         parent = firmware_root / "nvidia"
-        parent.mkdir(mode=0o700, exist_ok=True)
+        parent.mkdir(mode=0o755, exist_ok=True)
         if parent.is_symlink() or not parent.is_dir() or parent.stat().st_mode & 0o022:
             raise ValueError("unsafe firmware parent")
+        firmware_parent = parent
+        apply_selinux_context(parent, SELINUX_FIRMWARE_CONTEXT)
         candidate = parent / DRIVER
         with sigterm_blocked():
-            candidate.mkdir(mode=0o700)
+            candidate.mkdir(mode=0o755)
             firmware_path = candidate
+        apply_selinux_context(candidate, SELINUX_FIRMWARE_CONTEXT)
         for name in FIRMWARE:
             path = firmware_path / name
             path.write_bytes(contents[name])
             path.chmod(0o644)
+            apply_selinux_context(path, SELINUX_FIRMWARE_CONTEXT)
         marker = {
             "digest": args.image_digest,
             "kernel": args.kernel,
@@ -457,7 +468,7 @@ def main():
             atomic_json(handoff, "handoff.json", marker, mark_handoff_written)
         for name in MODULES:
             failed_module = name
-            run_insmod([args.insmod, str(scratch / name)], in_flight)
+            run_insmod([args.insmod, str(scratch / name), *MODULE_ARGS[name]], in_flight)
             with sigterm_blocked():
                 loaded.append(name)
                 in_flight[0] = False
@@ -510,32 +521,15 @@ def main():
                     print(f"load-pair: cleanup failed: {failure}", file=sys.stderr)
                     if not error:
                         result = 2 if loaded else 1
+            if not loaded and not indeterminate and firmware_parent is not None:
+                with contextlib.suppress(OSError):
+                    firmware_parent.rmdir()
             if not loaded and not indeterminate and handoff_written:
                 try:
                     (handoff / "handoff.json").unlink(missing_ok=True)
                 except Exception as failure:  # noqa: BLE001
                     print(
                         f"load-pair: handoff cleanup failed: {failure}", file=sys.stderr
-                    )
-            if not loaded and not indeterminate and error:
-                command = [args.probe_gate, "release"]
-                for option in (
-                    "sysfs",
-                    "state-dir",
-                    "inert-store",
-                    "opt-in",
-                    "release-retries",
-                    "retry-delay",
-                ):
-                    value = getattr(args, option.replace("-", "_"))
-                    if value is not None:
-                        command.extend((f"--{option}", value))
-                try:
-                    subprocess.run(command, env=ENV, timeout=30, check=True)
-                except Exception as failure:  # noqa: BLE001
-                    print(
-                        f"load-pair: probe-gate release failed: {failure}",
-                        file=sys.stderr,
                     )
         finally:
             try:

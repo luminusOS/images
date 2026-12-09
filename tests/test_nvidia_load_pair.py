@@ -35,9 +35,7 @@ class LoadActivationTests(unittest.TestCase):
                 )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse((self.handoff / "handoff.json").exists())
-                if self.log.exists():
-                    self.assertEqual(self.log.read_text().splitlines(), ["release"])
-                    self.log.unlink()
+                self.assertFalse(self.log.exists())
 
     def test_binding_must_match_manifest(self):
         binding = self.snapshot / "binding.json"
@@ -79,8 +77,7 @@ class LoadActivationTests(unittest.TestCase):
                 binding.write_text(json.dumps(record))
                 result = self.run_loader()
                 self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertEqual(self.log.read_text().splitlines(), ["release"])
-                self.log.unlink()
+                self.assertFalse(self.log.exists())
                 self.assertFalse((self.handoff / "handoff.json").exists())
         for raw in (
             None,
@@ -94,8 +91,7 @@ class LoadActivationTests(unittest.TestCase):
                     binding.write_text(raw)
                 result = self.run_loader()
                 self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertEqual(self.log.read_text().splitlines(), ["release"])
-                self.log.unlink()
+                self.assertFalse(self.log.exists())
                 self.assertFalse((self.handoff / "handoff.json").exists())
 
     def test_loaded_handoff_activates_booted_image_runtime(self):
@@ -175,9 +171,8 @@ class LoadActivationTests(unittest.TestCase):
             binding.write_text(json.dumps(tampered))
             result = self.run_loader()
             self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertEqual(self.log.read_text().splitlines(), ["release"])
+            self.assertFalse(self.log.exists())
             self.assertFalse((self.handoff / "handoff.json").exists())
-            self.log.unlink()
             binding.write_text(authenticated_binding)
             extensions = self.root / "extensions"
             extensions.mkdir()
