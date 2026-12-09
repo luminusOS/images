@@ -15,6 +15,14 @@ import nvidia_pair_manifest as pair
 import nvidia_testing_snapshot as snapshot
 
 BINDING_NAMES = frozenset(("binding.json", "binding.json.gpg"))
+V2_FILE_NAMES = (
+    "early.cpio.gz",
+    "runtime.raw",
+    "source-and-notices.tar.gz",
+    "pair-manifest.json",
+    "snapshot.json",
+)
+MAX_CERT_SIZE = 1 << 20
 LIMITS = {
     **snapshot._limits(),
     "snapshot.json": 1 << 20,
@@ -335,6 +343,239 @@ def build_binding(
                 keyring=keyring,
                 image_digest=image_digest,
                 architecture=architecture,
+            )
+            early.sync_directory(output_dir)
+        except BaseException:
+            for path in reversed(created):
+                path.unlink(missing_ok=True)
+            raise
+        return binding
+
+
+def cert_sha256(cert_path):
+    data = snapshot._read(Path(cert_path), MAX_CERT_SIZE)
+    if not data:
+        raise ValueError("empty module signing certificate")
+    return hashlib.sha256(data).hexdigest()
+
+
+def identity_v2(
+    *,
+    channel,
+    revision,
+    architecture,
+    os_version_id,
+    module_signing_cert_sha256,
+):
+    if (
+        not isinstance(channel, str)
+        or not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", channel)
+        or type(revision) is not int
+        or not 1 <= revision <= 999999
+        or architecture != "x86_64"
+        or not isinstance(os_version_id, str)
+        or not re.fullmatch(r"[0-9]{1,8}", os_version_id)
+        or not isinstance(module_signing_cert_sha256, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", module_signing_cert_sha256)
+    ):
+        raise ValueError("invalid decoupled binding identity")
+
+
+def binding_document_v2(
+    directory,
+    doc,
+    *,
+    channel,
+    revision,
+    architecture,
+    os_version_id,
+    module_signing_cert_sha256,
+):
+    identity_v2(
+        channel=channel,
+        revision=revision,
+        architecture=architecture,
+        os_version_id=os_version_id,
+        module_signing_cert_sha256=module_signing_cert_sha256,
+    )
+    if doc["version"].split(".", 1)[0] != os_version_id:
+        raise ValueError("snapshot version does not match os_version_id")
+    return {
+        "schema": 2,
+        "channel": channel,
+        "feature": "nvidia",
+        "driver_version": doc["driver_version"],
+        "revision": revision,
+        "kernel": doc["kernel_release"],
+        "architecture": architecture,
+        "os_version_id": os_version_id,
+        "module_signing_cert_sha256": module_signing_cert_sha256,
+        "files": {
+            name: snapshot._hash(directory / name, LIMITS[name])["sha256"]
+            for name in sorted(V2_FILE_NAMES)
+        },
+    }
+
+
+def verify_binding_v2(
+    directory,
+    *,
+    binding,
+    binding_sig,
+    keyring,
+    channel,
+    revision,
+    architecture,
+    os_version_id,
+    module_signing_cert_sha256,
+):
+    identity_v2(
+        channel=channel,
+        revision=revision,
+        architecture=architecture,
+        os_version_id=os_version_id,
+        module_signing_cert_sha256=module_signing_cert_sha256,
+    )
+    with (
+        early.sigterm_guard(),
+        tempfile.TemporaryDirectory(
+            prefix=".binding-verify-", dir=Path(directory).parent
+        ) as tmp,
+    ):
+        stage = Path(tmp)
+        copy_snapshot(directory, stage, snapshot.ALL_NAMES)
+        for source, name in (
+            (binding, "binding.json"),
+            (binding_sig, "binding.json.gpg"),
+        ):
+            stream, _ = early.open_regular(Path(source), LIMITS[name])
+            with stream, (stage / name).open("xb") as output:
+                if os.fstat(stream.fileno()).st_nlink != 1:
+                    raise ValueError("hardlinked binding file")
+                shutil.copyfileobj(stream, output, 1 << 20)
+        doc = validate_snapshot(stage, keyring)
+        verify_signature(stage, keyring, doc["gpg_key_fingerprint"], "binding.json")
+        parsed = json.loads(
+            snapshot._read(stage / "binding.json", 1 << 20),
+            object_pairs_hook=snapshot._unique,
+        )
+        expected = binding_document_v2(
+            stage,
+            doc,
+            channel=channel,
+            revision=revision,
+            architecture=architecture,
+            os_version_id=os_version_id,
+            module_signing_cert_sha256=module_signing_cert_sha256,
+        )
+        if (
+            not isinstance(parsed, dict)
+            or type(parsed.get("schema")) is not int
+            or type(parsed.get("revision")) is not int
+            or parsed != expected
+        ):
+            raise ValueError("binding mismatch")
+        return parsed
+
+
+def build_binding_v2(
+    directory,
+    *,
+    output_dir,
+    keyring,
+    channel,
+    revision,
+    architecture,
+    os_version_id,
+    module_signing_cert_sha256,
+    signing_key,
+    passphrase="",
+):
+    identity_v2(
+        channel=channel,
+        revision=revision,
+        architecture=architecture,
+        os_version_id=os_version_id,
+        module_signing_cert_sha256=module_signing_cert_sha256,
+    )
+    if not isinstance(signing_key, bytes) or not signing_key:
+        raise ValueError("invalid signing key")
+    directory = Path(directory)
+    output_dir = Path(output_dir)
+    if (
+        output_dir.is_symlink()
+        or not output_dir.is_dir()
+        or output_dir.resolve() == directory.resolve()
+    ):
+        raise ValueError("invalid output directory")
+    if any(
+        (output_dir / name).exists() or (output_dir / name).is_symlink()
+        for name in BINDING_NAMES
+    ):
+        raise ValueError("binding output already exists")
+    with (
+        early.sigterm_guard(),
+        tempfile.TemporaryDirectory(
+            prefix=".binding-stage-", dir=directory.parent
+        ) as tmp,
+    ):
+        stage = Path(tmp)
+        copy_snapshot(directory, stage, snapshot.ALL_NAMES)
+        doc = validate_snapshot(stage, keyring)
+        binding = binding_document_v2(
+            stage,
+            doc,
+            channel=channel,
+            revision=revision,
+            architecture=architecture,
+            os_version_id=os_version_id,
+            module_signing_cert_sha256=module_signing_cert_sha256,
+        )
+        (stage / "binding.json").write_text(
+            json.dumps(binding, sort_keys=True, indent=2) + "\n"
+        )
+        with gpg_home(stage) as env:
+            gpg(["--import"], env, signing_key)
+            gpg(
+                [
+                    "--passphrase-fd",
+                    "0",
+                    "--local-user",
+                    doc["gpg_key_fingerprint"],
+                    "--output",
+                    str(stage / "binding.json.gpg"),
+                    "--detach-sign",
+                    str(stage / "binding.json"),
+                ],
+                env,
+                passphrase.encode() + b"\n",
+            )
+        verify_signature(stage, keyring, doc["gpg_key_fingerprint"], "binding.json")
+        for name in snapshot.ALL_NAMES:
+            if snapshot._hash(directory / name, LIMITS[name]) != snapshot._hash(
+                stage / name, LIMITS[name]
+            ):
+                raise ValueError("snapshot changed during binding")
+        created = []
+        try:
+            for name in ("binding.json", "binding.json.gpg"):
+                with early.sigterm_blocked():
+                    output = (output_dir / name).open("xb")
+                    created.append(output_dir / name)
+                with output:
+                    output.write((stage / name).read_bytes())
+                    output.flush()
+                    os.fsync(output.fileno())
+            verify_binding_v2(
+                directory,
+                binding=output_dir / "binding.json",
+                binding_sig=output_dir / "binding.json.gpg",
+                keyring=keyring,
+                channel=channel,
+                revision=revision,
+                architecture=architecture,
+                os_version_id=os_version_id,
+                module_signing_cert_sha256=module_signing_cert_sha256,
             )
             early.sync_directory(output_dir)
         except BaseException:

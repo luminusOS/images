@@ -398,3 +398,72 @@ sys.exit(2)
                 not proc.exists() or proc.read_text().split()[2] == "Z", pid
             )
             self.assertFalse(list(self.root.glob(".binding-*")))
+
+    def test_v2_binding_build_verify_and_tamper_rejection(self):
+        binding_mod = importlib.import_module("nvidia_testing_binding")
+        cert = self.root / "module-signing.der"
+        cert.write_bytes(b"test-cert-der-bytes")
+        cert_hash = binding_mod.cert_sha256(cert)
+        out_v2 = self.root / "binding-v2"
+        out_v2.mkdir()
+        os_version_id = VERSION.split(".", 1)[0]
+        doc = binding_mod.build_binding_v2(
+            self.output,
+            output_dir=out_v2,
+            keyring=self.keyring,
+            channel="testing",
+            revision=2,
+            architecture="x86_64",
+            os_version_id=os_version_id,
+            module_signing_cert_sha256=cert_hash,
+            signing_key=self.secret,
+        )
+        self.assertEqual(doc["schema"], 2)
+        self.assertEqual(doc["channel"], "testing")
+        self.assertEqual(doc["feature"], "nvidia")
+        self.assertEqual(doc["driver_version"], "620.70.06")
+        self.assertEqual(doc["revision"], 2)
+        self.assertEqual(doc["kernel"], KERNEL)
+        self.assertEqual(doc["architecture"], "x86_64")
+        self.assertEqual(doc["os_version_id"], os_version_id)
+        self.assertEqual(doc["module_signing_cert_sha256"], cert_hash)
+        self.assertEqual(set(doc["files"]), set(binding_mod.V2_FILE_NAMES))
+
+        verified = binding_mod.verify_binding_v2(
+            self.output,
+            binding=out_v2 / "binding.json",
+            binding_sig=out_v2 / "binding.json.gpg",
+            keyring=self.keyring,
+            channel="testing",
+            revision=2,
+            architecture="x86_64",
+            os_version_id=os_version_id,
+            module_signing_cert_sha256=cert_hash,
+        )
+        self.assertEqual(verified, doc)
+
+        with self.assertRaises(ValueError):
+            binding_mod.verify_binding_v2(
+                self.output,
+                binding=out_v2 / "binding.json",
+                binding_sig=out_v2 / "binding.json.gpg",
+                keyring=self.keyring,
+                channel="testing",
+                revision=2,
+                architecture="x86_64",
+                os_version_id=os_version_id,
+                module_signing_cert_sha256="f" * 64,
+            )
+
+        with self.assertRaises(ValueError):
+            binding_mod.verify_binding_v2(
+                self.output,
+                binding=out_v2 / "binding.json",
+                binding_sig=out_v2 / "binding.json.gpg",
+                keyring=self.keyring,
+                channel="testing",
+                revision=3,
+                architecture="x86_64",
+                os_version_id=os_version_id,
+                module_signing_cert_sha256=cert_hash,
+            )

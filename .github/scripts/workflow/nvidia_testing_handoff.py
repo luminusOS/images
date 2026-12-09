@@ -22,15 +22,27 @@ from urllib.parse import quote, urlsplit
 SIGNED_NAMES = frozenset(
     ("early.cpio.gz", "runtime.raw", "source-and-notices.tar.gz", "pair-manifest.json")
 )
-BUNDLE_NAMES = SIGNED_NAMES | frozenset(
-    (
-        "SHA256SUMS",
-        "SHA256SUMS.gpg",
-        "snapshot.json",
-        "binding.json",
-        "binding.json.gpg",
-    )
+REVISION_NAMES = SIGNED_NAMES | frozenset(
+    ("snapshot.json", "binding.json", "binding.json.gpg")
 )
+LEGACY_NAMES = REVISION_NAMES | frozenset(("SHA256SUMS", "SHA256SUMS.gpg"))
+# The sysupdate layout reuses these file names for different content, so they
+# travel in the bundle under a prefix.
+SYSUPDATE_MEMBER_PREFIX = "sysupdate-"
+SYSUPDATE_MEMBERS = frozenset(
+    SYSUPDATE_MEMBER_PREFIX + name
+    for name in ("binding.json", "binding.json.gpg", "SHA256SUMS", "SHA256SUMS.gpg")
+)
+BUNDLE_NAMES = LEGACY_NAMES | SYSUPDATE_MEMBERS
+DEFAULT_SYSUPDATE_CHANNEL = "testing"
+DEFAULT_BEST_BEFORE_DAYS = 30
+DEFAULT_MAX_REVISIONS = 5
+ARCH_TO_SYSUPDATE = {"x86_64": "x86-64"}
+ZERO_HASH = "0" * 64
+EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
+MAX_INDEX_BYTES = 1 << 20
+REV_DIR_RE = re.compile(r"rev_([0-9]+\.[0-9]+(?:\.[0-9]+)*)-([1-9][0-9]*)")
+BEST_BEFORE_RE = re.compile(r"BEST-BEFORE-([0-9]{4}-[0-9]{2}-[0-9]{2})")
 CERTIFICATE_SHA256 = "2ca997dfbf07eb866a9ff4bfde37c3980243712f02e399420aea38c6acb9eebc"
 RUNTIME_FILE_CONTEXTS = (
     "/.*\tsystem_u:object_r:usr_t:s0\n"
@@ -59,6 +71,8 @@ def _r2_request(
     size=0,
     token="",
     timeout=300,
+    *,
+    if_match=None,
 ):
     url = urlsplit(endpoint)
     if (
@@ -96,7 +110,10 @@ def _r2_request(
     if token:
         headers["x-amz-security-token"] = token
     if method == "PUT":
-        headers["if-none-match"] = "*"
+        if if_match is None:
+            headers["if-none-match"] = "*"
+        else:
+            headers["if-match"] = if_match
         headers["content-length"] = str(size)
     names = ";".join(sorted(headers))
     canonical_headers = "".join(f"{name}:{headers[name]}\n" for name in sorted(headers))
@@ -352,8 +369,9 @@ def prepare_runtime(archive: Path, tree: Path, output: Path, version: str) -> No
         release = tree / "usr/lib/extension-release.d"
         release.mkdir(mode=0o755, parents=True)
         release_file = release / "extension-release.luminus-nvidia"
+        os_version_id = version.split(".", 1)[0]
         release_file.write_text(
-            f"ID=fedora\nVERSION_ID=45\nSYSEXT_LEVEL={version}\n"
+            f"ID=fedora\nVERSION_ID={os_version_id}\n"
             "ARCHITECTURE=x86-64\nEXTENSION_RELOAD_MANAGER=1\n",
             encoding="utf-8",
         )
@@ -649,6 +667,441 @@ def cmd_sign_and_stage(args: argparse.Namespace) -> None:
             stream.write(lines)
 
 
+def sysupdate_prefix(
+    channel: str, kernel: str, architecture: str, cert_sha256: str
+) -> str:
+    if (
+        not isinstance(channel, str)
+        or not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", channel)
+        or not isinstance(kernel, str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", kernel)
+        or ".." in kernel
+        or architecture not in ARCH_TO_SYSUPDATE
+        or not isinstance(cert_sha256, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", cert_sha256)
+    ):
+        raise ValueError("invalid sysupdate prefix components")
+    return (
+        f"sysupdate/{channel}/nvidia/{kernel}/"
+        f"{ARCH_TO_SYSUPDATE[architecture]}/{cert_sha256[:16]}"
+    )
+
+
+def revision_dir_name(driver_version: str, revision: int) -> str:
+    if (
+        not isinstance(driver_version, str)
+        or not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)*", driver_version)
+        or type(revision) is not int
+        or not 1 <= revision <= 999999
+    ):
+        raise ValueError("invalid revision identity")
+    return f"rev_{driver_version}-{revision}"
+
+
+def parse_revision_sort_key(rev_dir: str) -> tuple[tuple[int, ...], int]:
+    match = REV_DIR_RE.fullmatch(rev_dir)
+    if not match:
+        raise ValueError("invalid revision directory name")
+    driver_parts = tuple(int(part) for part in match.group(1).split("."))
+    return driver_parts, int(match.group(2))
+
+
+def parse_sysupdate_sums(raw: bytes) -> tuple[str | None, dict[str, dict[str, str]]]:
+    try:
+        text = raw.decode("ascii")
+    except UnicodeDecodeError as error:
+        raise ValueError("non-ASCII SHA256SUMS") from error
+    if not text or not text.endswith("\n"):
+        raise ValueError("invalid SHA256SUMS format")
+    best_before: str | None = None
+    revisions: dict[str, dict[str, str]] = {}
+    for line in text.splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64}) [ *](.+)", line)
+        if not match:
+            raise ValueError("invalid SHA256SUMS line")
+        digest, relpath = match.groups()
+        bb_match = BEST_BEFORE_RE.fullmatch(relpath)
+        if bb_match:
+            if best_before is not None:
+                raise ValueError("duplicate BEST-BEFORE entry")
+            if digest not in (ZERO_HASH, EMPTY_SHA256):
+                raise ValueError("invalid BEST-BEFORE digest")
+            datetime.date.fromisoformat(bb_match.group(1))
+            best_before = bb_match.group(1)
+            continue
+        if (
+            relpath.startswith(("/", "./", "../"))
+            or "\\" in relpath
+            or "%" in relpath
+            or "//" in relpath
+            or "/./" in relpath
+            or "/../" in relpath
+        ):
+            raise ValueError("unsafe SHA256SUMS path")
+        parts = relpath.split("/")
+        if len(parts) != 2:
+            raise ValueError("invalid SHA256SUMS path depth")
+        rev_dir, filename = parts
+        if not REV_DIR_RE.fullmatch(rev_dir) or filename not in REVISION_NAMES:
+            raise ValueError("invalid SHA256SUMS entry")
+        entries = revisions.setdefault(rev_dir, {})
+        if filename in entries:
+            raise ValueError("duplicate SHA256SUMS entry")
+        entries[filename] = digest
+    if not revisions:
+        raise ValueError("empty SHA256SUMS")
+    for entries in revisions.values():
+        if set(entries) != REVISION_NAMES:
+            raise ValueError("incomplete revision in SHA256SUMS")
+    return best_before, revisions
+
+
+def merge_sysupdate_sums(
+    new_rev_dir: str,
+    new_hashes: dict[str, str],
+    *,
+    existing_sums: bytes | None = None,
+    best_before: datetime.date | None = None,
+    max_revisions: int = DEFAULT_MAX_REVISIONS,
+) -> bytes:
+    if (
+        not REV_DIR_RE.fullmatch(new_rev_dir)
+        or set(new_hashes) != REVISION_NAMES
+        or any(
+            not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+            for digest in new_hashes.values()
+        )
+        or type(max_revisions) is not int
+        or max_revisions < 1
+    ):
+        raise ValueError("invalid sysupdate revision inputs")
+    revisions: dict[str, dict[str, str]] = {}
+    if existing_sums is not None:
+        _existing_bb, existing_revs = parse_sysupdate_sums(existing_sums)
+        if new_rev_dir in existing_revs:
+            if existing_revs[new_rev_dir] != new_hashes:
+                raise ValueError("conflicting digest for existing revision")
+        elif parse_revision_sort_key(new_rev_dir) <= max(
+            map(parse_revision_sort_key, existing_revs)
+        ):
+            raise ValueError("new revision sorts below the newest published one")
+        revisions.update(existing_revs)
+    revisions[new_rev_dir] = dict(new_hashes)
+    kept_revs = sorted(revisions, key=parse_revision_sort_key, reverse=True)[
+        :max_revisions
+    ]
+    if best_before is None:
+        best_before = datetime.datetime.now(datetime.UTC).date() + datetime.timedelta(
+            days=DEFAULT_BEST_BEFORE_DAYS
+        )
+    lines = [f"{ZERO_HASH}  BEST-BEFORE-{best_before.isoformat()}\n"]
+    entries = sorted(
+        (f"{rev_dir}/{name}", revisions[rev_dir][name])
+        for rev_dir in kept_revs
+        for name in REVISION_NAMES
+    )
+    for relpath, digest in entries:
+        lines.append(f"{digest}  {relpath}\n")
+    return "".join(lines).encode("ascii")
+
+
+def check_index_successor(
+    new_sums: bytes, new_rev_dir: str, live_sums: bytes | None
+) -> None:
+    """Reject a signed index that would drop or alter what is already live."""
+    new_best_before, new_revs = parse_sysupdate_sums(new_sums)
+    if new_best_before is None:
+        raise ValueError("SHA256SUMS lacks BEST-BEFORE")
+    if len(new_revs) > DEFAULT_MAX_REVISIONS or new_rev_dir not in new_revs:
+        raise ValueError("invalid revision set in new index")
+    live_best_before, live_revs = (
+        parse_sysupdate_sums(live_sums) if live_sums is not None else (None, {})
+    )
+    if set(new_revs) - set(live_revs) - {new_rev_dir}:
+        raise ValueError("new index lists revisions that are not published")
+    if not live_revs:
+        return
+    if live_best_before is not None and new_best_before < live_best_before:
+        raise ValueError("new index expires before the published one")
+    if new_rev_dir not in live_revs and parse_revision_sort_key(new_rev_dir) <= max(
+        map(parse_revision_sort_key, live_revs)
+    ):
+        raise ValueError("new revision sorts below the newest published one")
+    oldest_kept = min(map(parse_revision_sort_key, new_revs))
+    for rev_dir, entries in live_revs.items():
+        if rev_dir in new_revs:
+            if new_revs[rev_dir] != entries:
+                raise ValueError("new index changes a published revision")
+        elif (
+            len(new_revs) < DEFAULT_MAX_REVISIONS
+            or parse_revision_sort_key(rev_dir) >= oldest_kept
+        ):
+            raise ValueError("new index drops a published revision")
+
+
+def _fetch_https_bytes(
+    base_url: str, key: str, *, max_bytes: int = MAX_INDEX_BYTES, timeout: int = 60
+) -> bytes | None:
+    url = urlsplit(base_url)
+    if (
+        url.scheme not in ("http", "https")
+        or not url.hostname
+        or url.username
+        or url.password
+        or url.query
+        or url.fragment
+        or not key
+        or any(part in ("", ".", "..") for part in key.split("/"))
+        or not re.fullmatch(r"[A-Za-z0-9_./+~-]+", key)
+    ):
+        raise ValueError("invalid index URL")
+    if url.scheme == "http":
+        try:
+            loopback = ipaddress.ip_address(url.hostname).is_loopback
+        except ValueError:
+            loopback = url.hostname == "localhost"
+        if not loopback:
+            raise ValueError("insecure index URL")
+    base_path = url.path.rstrip("/")
+    request_path = base_path + "/" + quote(key, safe="/-_.~")
+    cls = (
+        http.client.HTTPSConnection
+        if url.scheme == "https"
+        else http.client.HTTPConnection
+    )
+    connection = cls(url.hostname, url.port, timeout=timeout)
+    try:
+        connection.request("GET", request_path, headers={"Host": url.netloc})
+        response = connection.getresponse()
+        if response.status == 404:
+            return None
+        if response.status != 200:
+            raise ValueError(f"failed to fetch existing index ({response.status})")
+        chunks = []
+        total = 0
+        while chunk := response.read(min(65536, max_bytes + 1 - total)):
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError("existing index exceeds size limit")
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        connection.close()
+
+
+def _verify_detached_gpg(
+    data_path: Path,
+    sig_path: Path,
+    keyring: Path,
+    home_parent: Path,
+    *,
+    expected_fingerprint: str | None = None,
+) -> tuple[str, str]:
+    home = Path(tempfile.mkdtemp(prefix=".gpg-verify-", dir=home_parent))
+    env = {
+        "PATH": os.environ.get("PATH", os.defpath),
+        "HOME": str(home),
+        "GNUPGHOME": str(home),
+        "LC_ALL": "C",
+    }
+    try:
+        (home / "gpg-agent.conf").write_text(
+            "allow-loopback-pinentry\npinentry-program /bin/false\n"
+        )
+        with _open_regular(keyring) as stream:
+            key_bytes = stream.read(4 << 20)
+        imported = subprocess.run(
+            ["gpg", "--batch", "--no-tty", "--pinentry-mode", "loopback", "--import"],
+            input=key_bytes,
+            env=env,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        if imported.returncode:
+            raise ValueError("keyring import failed")
+        verified = subprocess.run(
+            [
+                "gpg",
+                "--batch",
+                "--no-tty",
+                "--pinentry-mode",
+                "loopback",
+                "--status-fd",
+                "1",
+                "--verify",
+                str(sig_path),
+                str(data_path),
+            ],
+            env=env,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        lines = [
+            line.split()
+            for line in verified.stdout.decode("ascii", "replace").splitlines()
+            if line.startswith("[GNUPG:] ")
+        ]
+        bad = {
+            "EXPKEYSIG",
+            "EXPSIG",
+            "REVKEYSIG",
+            "KEYEXPIRED",
+            "SIGEXPIRED",
+            "BADSIG",
+            "ERRSIG",
+            "NO_PUBKEY",
+        }
+        valid = [line for line in lines if len(line) > 2 and line[1] == "VALIDSIG"]
+        if (
+            verified.returncode
+            or len(valid) != 1
+            or any(len(line) > 1 and line[1] in bad for line in lines)
+        ):
+            raise ValueError("existing index signature invalid")
+        signers = (valid[0][2], valid[0][-1])
+        if expected_fingerprint is not None and expected_fingerprint not in signers:
+            raise ValueError("existing index signer mismatch")
+        return signers
+    finally:
+        subprocess.run(
+            ["gpgconf", "--homedir", str(home), "--kill", "gpg-agent"],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def fetch_verified_existing_sums(
+    base_url: str,
+    prefix: str,
+    keyring: Path,
+    home_parent: Path,
+    *,
+    expected_fingerprint: str,
+    timeout: int = 60,
+) -> bytes | None:
+    sums = _fetch_https_bytes(base_url, f"{prefix}/SHA256SUMS", timeout=timeout)
+    sig = _fetch_https_bytes(base_url, f"{prefix}/SHA256SUMS.gpg", timeout=timeout)
+    if sums is None and sig is None:
+        return None
+    if sums is None or sig is None:
+        raise ValueError("incomplete existing sysupdate index")
+    with tempfile.TemporaryDirectory(prefix=".existing-sums-", dir=home_parent) as tmp:
+        stage = Path(tmp)
+        sums_path = stage / "SHA256SUMS"
+        sig_path = stage / "SHA256SUMS.gpg"
+        sums_path.write_bytes(sums)
+        sig_path.write_bytes(sig)
+        _verify_detached_gpg(
+            sums_path,
+            sig_path,
+            keyring,
+            stage,
+            expected_fingerprint=expected_fingerprint,
+        )
+    _best_before, revisions = parse_sysupdate_sums(sums)
+    # The signature does not name the prefix, so an index signed for another
+    # kernel or certificate would verify here.
+    for rev_dir, entries in revisions.items():
+        binding_bytes = _fetch_https_bytes(
+            base_url, f"{prefix}/{rev_dir}/binding.json", timeout=timeout
+        )
+        if (
+            binding_bytes is None
+            or hashlib.sha256(binding_bytes).hexdigest() != entries["binding.json"]
+        ):
+            raise ValueError(f"existing revision {rev_dir} is not under this prefix")
+    return sums
+
+
+def sign_sysupdate_sums(
+    sums_bytes: bytes,
+    directory: Path,
+    signing_key: bytes,
+    fingerprint: str,
+    passphrase: str,
+    keyring: Path,
+) -> bytes:
+    home = Path(tempfile.mkdtemp(prefix=".gpg-sign-", dir=directory))
+    env = {
+        "PATH": os.environ.get("PATH", os.defpath),
+        "HOME": str(home),
+        "GNUPGHOME": str(home),
+        "LC_ALL": "C",
+    }
+    try:
+        (home / "gpg-agent.conf").write_text(
+            "allow-loopback-pinentry\npinentry-program /bin/false\n"
+        )
+        sums_path = home / "SHA256SUMS"
+        sig_path = home / "SHA256SUMS.gpg"
+        sums_path.write_bytes(sums_bytes)
+        imported = subprocess.run(
+            [
+                "gpg",
+                "--batch",
+                "--yes",
+                "--no-tty",
+                "--pinentry-mode",
+                "loopback",
+                "--import",
+            ],
+            input=signing_key,
+            env=env,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        if imported.returncode:
+            raise ValueError("OpenPGP key import failed")
+        signed = subprocess.run(
+            [
+                "gpg",
+                "--batch",
+                "--yes",
+                "--no-tty",
+                "--pinentry-mode",
+                "loopback",
+                "--passphrase-fd",
+                "0",
+                "--local-user",
+                fingerprint,
+                "--output",
+                str(sig_path),
+                "--detach-sign",
+                str(sums_path),
+            ],
+            input=passphrase.encode() + b"\n",
+            env=env,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        if signed.returncode:
+            raise ValueError("OpenPGP SHA256SUMS signing failed")
+        _verify_detached_gpg(
+            sums_path,
+            sig_path,
+            keyring,
+            directory,
+            expected_fingerprint=fingerprint,
+        )
+        return sig_path.read_bytes()
+    finally:
+        subprocess.run(
+            ["gpgconf", "--homedir", str(home), "--kill", "gpg-agent"],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        shutil.rmtree(home, ignore_errors=True)
+
+
 def cmd_snapshot_and_bundle(args: argparse.Namespace) -> None:
     import nvidia_testing_binding as binding
     import nvidia_testing_snapshot as snapshot
@@ -657,10 +1110,18 @@ def cmd_snapshot_and_bundle(args: argparse.Namespace) -> None:
         not re.fullmatch(r"(?:[0-9]+\.[0-9]{8}\.[0-9]+|45\.[0-9a-f]{12})", args.version)
         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", args.kernel)
         or ".." in args.kernel
+        or type(args.revision) is not int
+        or not 1 <= args.revision <= 999999
+        or not 1 <= args.best_before_days <= 365
         or args.run_id < 1
         or args.run_attempt < 1
     ):
         raise ValueError("invalid bundle identity")
+    cert_path = Path(args.cert)
+    verify_certificate(cert_path)
+    cert_sha256 = binding.cert_sha256(cert_path)
+    os_version_id = args.version.split(".", 1)[0]
+    channel = DEFAULT_SYSUPDATE_CHANNEL
     bucket = os.environ["TESTING_FEATURE_R2_BUCKET"]
     if bucket != "luminusos-testing-features":
         raise ValueError("invalid testing feature bucket")
@@ -801,6 +1262,66 @@ def cmd_snapshot_and_bundle(args: argparse.Namespace) -> None:
                 check=True,
                 env=env,
             )
+            rev_dir = revision_dir_name(document["driver_version"], args.revision)
+            prefix = sysupdate_prefix(channel, args.kernel, "x86_64", cert_sha256)
+            sysupdate_dir = directory / "sysupdate-binding"
+            sysupdate_dir.mkdir(mode=0o700)
+            binding.build_binding_v2(
+                snapshot_dir,
+                output_dir=sysupdate_dir,
+                keyring=args.keyring,
+                channel=channel,
+                revision=args.revision,
+                architecture="x86_64",
+                os_version_id=os_version_id,
+                module_signing_cert_sha256=cert_sha256,
+                signing_key=signing_key,
+                passphrase=passphrase,
+            )
+            for name in ("binding.json", "binding.json.gpg"):
+                shutil.copyfile(
+                    sysupdate_dir / name, verified / (SYSUPDATE_MEMBER_PREFIX + name)
+                )
+            rev_hashes = {}
+            for name in REVISION_NAMES:
+                member = (
+                    SYSUPDATE_MEMBER_PREFIX + name
+                    if name.startswith("binding.")
+                    else name
+                )
+                with _open_regular(verified / member) as stream:
+                    rev_hashes[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+            existing_sums = (
+                fetch_verified_existing_sums(
+                    args.existing_index_base_url,
+                    prefix,
+                    Path(args.keyring),
+                    directory,
+                    expected_fingerprint=fingerprint,
+                )
+                if args.existing_index_base_url
+                else None
+            )
+            parent_sums = merge_sysupdate_sums(
+                rev_dir,
+                rev_hashes,
+                existing_sums=existing_sums,
+                best_before=datetime.datetime.now(datetime.UTC).date()
+                + datetime.timedelta(days=args.best_before_days),
+            )
+            (verified / (SYSUPDATE_MEMBER_PREFIX + "SHA256SUMS")).write_bytes(
+                parent_sums
+            )
+            (verified / (SYSUPDATE_MEMBER_PREFIX + "SHA256SUMS.gpg")).write_bytes(
+                sign_sysupdate_sums(
+                    parent_sums,
+                    directory,
+                    signing_key,
+                    fingerprint,
+                    passphrase,
+                    Path(args.keyring),
+                )
+            )
             bundle = directory / "nvidia-testing-bundle.tar"
             pack_archive(verified, bundle, BUNDLE_NAMES)
             with _open_regular(bundle) as stream:
@@ -814,6 +1335,13 @@ def cmd_snapshot_and_bundle(args: argparse.Namespace) -> None:
                 "bundle_sha256": bundle_sha256,
                 "bundle_size": bundle.stat().st_size,
                 "artifacts": artifacts,
+                "channel": channel,
+                "driver_version": document["driver_version"],
+                "revision": args.revision,
+                "os_version_id": os_version_id,
+                "module_signing_cert_sha256": cert_sha256,
+                "sysupdate_prefix": prefix,
+                "revision_dir": rev_dir,
                 "version": args.version,
                 "kernel": args.kernel,
                 "image_digest": args.image_digest,
@@ -845,6 +1373,11 @@ def cmd_snapshot_and_bundle(args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    root = Path(__file__).resolve().parents[3]
+    default_cert = str(
+        root
+        / "editions/workstation/files/system/usr/share/luminusos/secureboot/nvidia-module-signing.der"
+    )
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
     sign = commands.add_parser("sign-and-stage")
@@ -890,6 +1423,12 @@ def main(argv: list[str] | None = None) -> None:
         "github-output",
     ):
         command.add_argument("--" + name, required=True)
+    command.add_argument("--revision", type=int, default=1)
+    command.add_argument("--cert", default=default_cert)
+    command.add_argument("--existing-index-base-url", default="")
+    command.add_argument(
+        "--best-before-days", type=int, default=DEFAULT_BEST_BEFORE_DAYS
+    )
     for name in ("signed-size", "run-id", "run-attempt"):
         command.add_argument("--" + name, type=int, required=True)
     command.set_defaults(func=cmd_snapshot_and_bundle)

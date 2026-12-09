@@ -19,6 +19,11 @@ on:
         description: Kernel release
         required: true
         type: string
+      revision:
+        description: Driver revision number for this kernel and driver version
+        required: false
+        default: '1'
+        type: string
       image_digest:
         description: Image manifest digest
         required: true
@@ -58,6 +63,7 @@ jobs:
           BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
           VERSION: ${{ inputs.version }}
           KERNEL: ${{ inputs.kernel }}
+          REVISION: ${{ inputs.revision }}
           IMAGE_DIGEST: ${{ inputs.image_digest }}
           DRY_RUN: ${{ inputs.dry_run }}
           TMPDIR: ${{ runner.temp }}/nvidia-testing-publish
@@ -71,6 +77,8 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
           [[ "$STAGING_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]
+          revision="${REVISION:-1}"
+          [[ "$revision" =~ ^[1-9][0-9]*$ ]]
           export NVIDIA_STAGING_R2_ENDPOINT="https://${STAGING_ACCOUNT_ID}.r2.cloudflarestorage.com"
           args=()
           if [[ "$DRY_RUN" == "true" ]]; then
@@ -82,7 +90,10 @@ jobs:
             --expected-version "$VERSION" \
             --expected-kernel "$KERNEL" \
             --expected-image-digest "$IMAGE_DIGEST" \
+            --expected-channel testing \
+            --expected-revision "$revision" \
             --expected-arch x86_64 \
+            --cert editions/workstation/files/system/usr/share/luminusos/secureboot/nvidia-module-signing.der \
             --keyring editions/workstation/sysext/testing-feature-staging.pgp \
             --nvidia-pair editions/workstation/files/system/usr/libexec/luminusos/nvidia-pair \
             --verify-pair editions/workstation/files/system/usr/libexec/luminusos/verify-pair \

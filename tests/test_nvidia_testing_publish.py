@@ -1,252 +1,743 @@
+import contextlib
+import datetime
 import hashlib
+import http.server
 import io
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from threading import Thread
 from unittest import mock
+
+from test_nvidia_pair_manifest import KERNEL, VERSION, PairTestCase
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".github/scripts/workflow"))
+import nvidia_testing_handoff as handoff
 import nvidia_testing_publish as publish
-from test_nvidia_pair_runtime import bundle, signing
+
+LIBEXEC = ROOT / "editions/workstation/files/system/usr/libexec/luminusos"
+IMAGE_DIGEST = "sha256:" + "a" * 64
+OTHER_IMAGE_DIGEST = "sha256:" + "b" * 64
+STAGING = "/luminusos-testing-features/"
+PUBLIC = "/luminus-downloads/"
+SYSUPDATE_BIN = Path("/usr/lib/systemd/systemd-sysupdate")
 
 
-class PublishTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        self.signing = signing(self.root)
-        self.keyring, self.fingerprint, self.sign = self.signing.__enter__()
-        self.addCleanup(self.signing.__exit__, None, None, None)
-        fixture = bundle(self.root, (self.keyring, self.fingerprint, self.sign))
-        self.source = fixture["source"]
-        self.binding = fixture["binding"]
-        self.digest = fixture["digest"]
-        self.files = {p.name: p.read_bytes() for p in self.source.iterdir()}
-        self.files["binding.json"] = self.binding.read_bytes()
-        self.files["binding.json.gpg"] = Path(str(self.binding) + ".gpg").read_bytes()
+class FakeR2:
+    """S3 subset with the conditional PutObject semantics documented for R2."""
+
+    def __init__(self):
         self.objects = {}
         self.puts = []
-        self.env = {
-            "NVIDIA_STAGING_R2_ENDPOINT": "https://stage.example",
-            "NVIDIA_STAGING_R2_BUCKET": "luminusos-testing-features",
-            "NVIDIA_STAGING_R2_ACCESS_KEY_ID": "access",
-            "NVIDIA_STAGING_R2_SECRET_ACCESS_KEY": "secret",
-            "R2_ENDPOINT": "https://public.example",
-            "R2_BUCKET": "luminus-downloads",
-            "R2_ACCESS_KEY_ID": "access",
-            "R2_SECRET_ACCESS_KEY": "secret",
-        }
+        self.failing = set()
+        self.before_put = {}
 
-    def run_publish(self, files=None, dry_run=False, digest=None, members=None):
-        archive = io.BytesIO()
-        with tarfile.open(fileobj=archive, mode="w") as tar:
-            for name, data in (files or self.files).items():
-                info = tarfile.TarInfo(name)
-                info.size = len(data)
-                tar.addfile(info, io.BytesIO(data))
-            for info, data in members or []:
-                tar.addfile(info, io.BytesIO(data))
-        data = archive.getvalue()
-        args = publish.parse_args(
+    @staticmethod
+    def etag(data):
+        return '"' + hashlib.md5(data, usedforsecurity=False).hexdigest() + '"'
+
+    @contextlib.contextmanager
+    def serve(self):
+        store = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def reply(self, status, data=b"", etag=None):
+                self.send_response(status)
+                if etag:
+                    self.send_header("ETag", etag)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                data = store.objects.get(self.path)
+                if data is None:
+                    self.reply(404)
+                else:
+                    self.reply(200, data, store.etag(data))
+
+            def do_PUT(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                headers = {k.lower(): v for k, v in self.headers.items()}
+                if self.path in store.before_put:
+                    store.before_put.pop(self.path)()
+                if self.path in store.failing:
+                    self.reply(500)
+                    return
+                current = store.objects.get(self.path)
+                if_match = headers.get("if-match")
+                if headers.get("if-none-match") == "*" and current is not None:
+                    self.reply(412)
+                    return
+                if if_match is not None and (
+                    current is None or store.etag(current) != if_match
+                ):
+                    self.reply(412)
+                    return
+                store.objects[self.path] = body
+                store.puts.append((self.path, headers))
+                self.reply(200)
+
+            def log_message(self, format, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            thread.join()
+            server.server_close()
+
+
+def pack(files):
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as tar:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buffer.getvalue()
+
+
+def unpack(data):
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        return {item.name: tar.extractfile(item).read() for item in tar}
+
+
+class PipelineCase(PairTestCase):
+    """Bundles come from the real candidate pipeline and a throwaway key."""
+
+    def setUp(self):
+        super().setUp()
+        self.manifest_path = self.bundle / "pair-manifest.json"
+        self.publish()
+        archive = self.root / "signed-pair.tar"
+        handoff.pack_archive(self.bundle, archive, handoff.SIGNED_NAMES)
+        self.signed = archive.read_bytes()
+        home = self.root / "gpg"
+        home.mkdir(mode=0o700)
+        (home / "gpg-agent.conf").write_text(
+            "allow-loopback-pinentry\npinentry-program /bin/false\n"
+        )
+        self.gpg_env = {
+            "PATH": os.environ.get("PATH", os.defpath),
+            "HOME": str(home),
+            "GNUPGHOME": str(home),
+        }
+        self.addCleanup(
+            subprocess.run,
+            ["gpgconf", "--kill", "gpg-agent"],
+            env=self.gpg_env,
+            capture_output=True,
+            check=False,
+        )
+        self.gpg(
+            "--passphrase",
+            "",
+            "--quick-generate-key",
+            "Test <test@example.invalid>",
+            "ed25519",
+            "sign",
+            "0",
+        )
+        listing = self.gpg("--with-colons", "--list-secret-keys").decode()
+        self.fingerprint = next(
+            line.split(":")[9]
+            for line in listing.splitlines()
+            if line.startswith("fpr:")
+        )
+        self.secret = self.gpg(
+            "--armor", "--export-secret-keys", self.fingerprint
+        ).decode()
+        self.keyring = self.root / "public.pgp"
+        self.keyring.write_bytes(self.gpg("--export", self.fingerprint))
+        self.r2 = FakeR2()
+        self.runs = 0
+        self.cert_sha256 = handoff.CERTIFICATE_SHA256
+        self.prefix = handoff.sysupdate_prefix(
+            "testing", KERNEL, "x86_64", self.cert_sha256
+        )
+
+    def gpg(self, *args):
+        return subprocess.run(
+            [
+                "gpg",
+                "--batch",
+                "--yes",
+                "--no-tty",
+                "--pinentry-mode",
+                "loopback",
+                *args,
+            ],
+            env=self.gpg_env,
+            capture_output=True,
+            check=True,
+        ).stdout
+
+    def sign(self, data):
+        path = self.root / "to-sign"
+        path.write_bytes(data)
+        self.gpg(
+            "--passphrase", "", "--output", f"{path}.gpg", "--detach-sign", str(path)
+        )
+        return Path(f"{path}.gpg").read_bytes()
+
+    def candidate(self, revision=1, *, image_digest=IMAGE_DIGEST, index=True):
+        self.runs += 1
+        staging = FakeR2()
+        staging.objects[f"{STAGING}nvidia-signed-staging/1/1/signed-pair.tar"] = (
+            self.signed
+        )
+        output = self.root / f"candidate-{self.runs}"
+        output.mkdir()
+        cdn = FakeR2()
+        cdn.objects = {
+            "/" + path.removeprefix(PUBLIC): data
+            for path, data in self.r2.objects.items()
+            if path.startswith(PUBLIC)
+        }
+        with staging.serve() as endpoint, cdn.serve() as base_url:
+            env = {
+                "TESTING_FEATURE_R2_ENDPOINT": endpoint,
+                "TESTING_FEATURE_R2_BUCKET": "luminusos-testing-features",
+                "TESTING_FEATURE_R2_ACCESS_KEY_ID": "test-id",
+                "TESTING_FEATURE_R2_SECRET_ACCESS_KEY": "test-secret",
+                "TESTING_FEATURE_OPENPGP_KEY": self.secret,
+                "TESTING_FEATURE_OPENPGP_PASSPHRASE": "",
+                "TESTING_FEATURE_OPENPGP_FINGERPRINT": self.fingerprint,
+            }
+            argv = [
+                "snapshot-and-bundle",
+                "--signed-key",
+                "nvidia-signed-staging/1/1/signed-pair.tar",
+                "--signed-sha256",
+                hashlib.sha256(self.signed).hexdigest(),
+                "--signed-size",
+                str(len(self.signed)),
+                "--image-digest",
+                image_digest,
+                "--version",
+                VERSION,
+                "--kernel",
+                KERNEL,
+                "--revision",
+                str(revision),
+                "--repository",
+                "a/b",
+                "--workflow",
+                "test",
+                "--sha",
+                "a" * 40,
+                "--run-id",
+                str(self.runs),
+                "--run-attempt",
+                "1",
+                "--keyring",
+                str(self.keyring),
+                "--receipt-out",
+                str(output / "receipt.json"),
+                "--github-output",
+                str(output / "github-output"),
+            ]
+            for option, name in (
+                ("--early-sha256", "early.cpio.gz"),
+                ("--runtime-sha256", "runtime.raw"),
+                ("--source-sha256", "source-and-notices.tar.gz"),
+                ("--manifest-sha256", "pair-manifest.json"),
+            ):
+                argv += [
+                    option,
+                    hashlib.sha256((self.bundle / name).read_bytes()).hexdigest(),
+                ]
+            if index:
+                argv += ["--existing-index-base-url", base_url]
+            with mock.patch.dict(os.environ, env):
+                handoff.main(argv)
+        (data,) = (
+            value
+            for path, value in staging.objects.items()
+            if path.endswith("nvidia-testing-bundle.tar")
+        )
+        return data
+
+    def args(self, endpoint, data, *, revision=1, image_digest=IMAGE_DIGEST, extra=()):
+        key = f"nvidia-testing-bundles/{VERSION}/{KERNEL}/1/1/nvidia-testing-bundle.tar"
+        self.r2.objects[STAGING + key] = data
+        return publish.parse_args(
             [
                 "--bundle-key",
-                "nvidia-testing-bundles/45.20261125.1/6.12.0-test/1/1/nvidia-testing-bundle.tar",
+                key,
                 "--expected-bundle-sha256",
-                digest or hashlib.sha256(data).hexdigest(),
+                hashlib.sha256(data).hexdigest(),
                 "--expected-version",
-                "45.20261125.1",
+                VERSION,
                 "--expected-kernel",
-                "6.12.0-test",
+                KERNEL,
                 "--expected-image-digest",
-                self.digest,
+                image_digest,
                 "--expected-arch",
                 "x86_64",
+                "--expected-revision",
+                str(revision),
                 "--keyring",
                 str(self.keyring),
                 "--nvidia-pair",
-                str(
-                    ROOT
-                    / "editions/workstation/files/system/usr/libexec/luminusos/nvidia-pair"
-                ),
+                str(LIBEXEC / "nvidia-pair"),
                 "--verify-pair",
-                str(
-                    ROOT
-                    / "editions/workstation/files/system/usr/libexec/luminusos/verify-pair"
-                ),
+                str(LIBEXEC / "verify-pair"),
                 "--receipt-out",
-                str(self.root / "receipt.json"),
+                str(self.root / "publication.json"),
+                *extra,
             ]
-            + (["--dry-run"] if dry_run else [])
         )
 
-        def download(client, key, dest, expected):
-            dest.write_bytes(data)
-            if hashlib.sha256(data).hexdigest() != expected:
-                raise ValueError("bundle digest mismatch")
+    def run_publish(self, data, **kwargs):
+        with self.r2.serve() as endpoint:
+            env = {
+                "NVIDIA_STAGING_R2_ENDPOINT": endpoint,
+                "NVIDIA_STAGING_R2_BUCKET": "luminusos-testing-features",
+                "NVIDIA_STAGING_R2_ACCESS_KEY_ID": "stage-key",
+                "NVIDIA_STAGING_R2_SECRET_ACCESS_KEY": "stage-secret",
+                "R2_ENDPOINT": endpoint,
+                "R2_BUCKET": "luminus-downloads",
+                "R2_ACCESS_KEY_ID": "pub-key",
+                "R2_SECRET_ACCESS_KEY": "pub-secret",
+            }
+            args = self.args(endpoint, data, **kwargs)
+            with mock.patch.dict(os.environ, env):
+                return publish.publish(args)
 
-        def get(client, key, limit):
-            data = self.objects.get(key)
-            return hashlib.sha256(data).hexdigest() if data is not None else None
+    def public(self, name):
+        return self.r2.objects.get(f"{PUBLIC}{self.prefix}/{name}")
 
-        def put(client, key, path, content_type):
-            self.puts.append(key)
-            self.objects[key] = path.read_bytes()
+    def index(self):
+        return self.public("SHA256SUMS"), self.public("SHA256SUMS.gpg")
 
-        with (
-            mock.patch.dict(os.environ, self.env),
-            mock.patch.object(publish, "download_bundle", side_effect=download),
-            mock.patch.object(publish, "get_object", side_effect=get),
-            mock.patch.object(publish, "put_object", side_effect=put),
-        ):
-            return publish.publish(args)
+    def published_revisions(self):
+        return set(handoff.parse_sysupdate_sums(self.public("SHA256SUMS"))[1])
 
-    def test_happy_path(self):
-        result = self.run_publish()
-        prefix = f"sysext/testing/nvidia/45.20261125.1/6.12.0-test/{self.digest[7:]}/"
-        self.assertEqual(set(self.puts), {prefix + name for name in self.files})
+    def public_puts(self):
+        return [item for item in self.r2.puts if item[0].startswith(PUBLIC)]
+
+
+class LegacyCompatibilityTests(PipelineCase):
+    def legacy_objects(self):
+        prefix = f"{PUBLIC}sysext/testing/nvidia/{VERSION}/{KERNEL}/{'a' * 64}/"
+        return {
+            path.removeprefix(prefix): data
+            for path, data in self.r2.objects.items()
+            if path.startswith(prefix)
+        }
+
+    def test_current_host_client_accepts_the_legacy_publication(self):
+        receipt = self.run_publish(self.candidate())
+        served = self.legacy_objects()
+        self.assertEqual(set(served), handoff.LEGACY_NAMES)
+        self.assertEqual(len(receipt["objects"]), 9)
+        self.assertEqual(json.loads(served["binding.json"])["schema"], 1)
         self.assertEqual(
-            self.puts[-2:], [prefix + "SHA256SUMS", prefix + "SHA256SUMS.gpg"]
+            json.loads(served["binding.json"])["image_digest"], IMAGE_DIGEST
         )
-        self.assertEqual(len(result["objects"]), 9)
 
-    def test_wrong_digest(self):
-        with self.assertRaises(ValueError):
-            self.run_publish(digest="0" * 64)
-        self.assertFalse(self.puts)
+        sysext = runpy.run_path(str(LIBEXEC / "sysext"))
+        download = sysext["nvidia_download_pair"]
+        channel = self.root / "sysext-channel"
+        channel.write_text("testing\n")
+        store = self.root / "host-store"
+        real_run = subprocess.run
+        requested = []
 
-    def test_wrong_channel(self):
-        files = self.files.copy()
-        snapshot = json.loads(files["snapshot.json"])
-        snapshot["channel"] = "stable"
-        files["snapshot.json"] = json.dumps(snapshot).encode()
-        sums = "".join(
-            f"{hashlib.sha256(files[name]).hexdigest()}  {name}\n"
-            for name in sorted(
-                (
-                    "early.cpio.gz",
-                    "runtime.raw",
-                    "source-and-notices.tar.gz",
-                    "pair-manifest.json",
-                    "snapshot.json",
-                )
+        def run(command, *args, **kwargs):
+            if command[0] != "curl":
+                return real_run(command, *args, **kwargs)
+            url, destination = command[-1], command[command.index("--output") + 1]
+            base, name = url.rsplit("/", 1)
+            requested.append(base)
+            data = served[name]
+            self.assertLessEqual(
+                len(data), int(command[command.index("--max-filesize") + 1])
             )
-        ).encode()
-        files["SHA256SUMS"] = sums
-        sums_path = self.root / "new-sums"
-        sums_path.write_bytes(sums)
-        self.sign(sums_path)
-        files["SHA256SUMS.gpg"] = Path(str(sums_path) + ".gpg").read_bytes()
-        binding = json.loads(files["binding.json"])
-        binding["snapshot_sha256"] = hashlib.sha256(files["snapshot.json"]).hexdigest()
-        binding_path = self.root / "new-binding"
-        binding_path.write_text(json.dumps(binding))
-        self.sign(binding_path)
-        files["binding.json"] = binding_path.read_bytes()
-        files["binding.json.gpg"] = Path(str(binding_path) + ".gpg").read_bytes()
-        with self.assertRaises((ValueError, subprocess.CalledProcessError)):
-            self.run_publish(files)
-        self.assertFalse(self.puts)
+            Path(destination).write_bytes(data)
+            return subprocess.CompletedProcess(command, 0)
 
-    def test_bad_signature(self):
-        files = self.files.copy()
-        files["binding.json.gpg"] = b"invalid"
-        with self.assertRaises(subprocess.CalledProcessError):
-            self.run_publish(files)
-        self.assertFalse(self.puts)
+        identity = {"digest": IMAGE_DIGEST, "version": VERSION}
+        uname = os.uname_result(("Linux", "host", KERNEL, "#1", "x86_64"))
+        with (
+            mock.patch.dict(
+                download.__globals__,
+                {
+                    "NVIDIA_CHANNEL": str(channel),
+                    "NVIDIA_STORE": str(store),
+                    "NVIDIA_PAIR": str(LIBEXEC / "nvidia-pair"),
+                    "NVIDIA_VERIFY": str(LIBEXEC / "verify-pair"),
+                    "KEYRING": str(self.keyring),
+                    "bootc_status": lambda **kwargs: {},
+                    "target_identity": lambda status, which: identity,
+                    "os_release_image_version": lambda: VERSION,
+                },
+            ),
+            mock.patch.object(os, "uname", return_value=uname),
+            mock.patch.object(subprocess, "run", side_effect=run),
+        ):
+            download()
+        base = "https://download.luminusos.org/sysext/testing/nvidia"
+        self.assertEqual(set(requested), {f"{base}/{VERSION}/{KERNEL}/{'a' * 64}"})
+
+        verified = self.root / "host-verified"
+        subprocess.run(
+            [
+                sys.executable,
+                str(LIBEXEC / "verify-pair"),
+                "--store",
+                str(store),
+                "--digest",
+                IMAGE_DIGEST,
+                "--kernel",
+                KERNEL,
+                "--arch",
+                "x86_64",
+                "--keyring",
+                str(self.keyring),
+                "--snapshot-dir",
+                str(verified),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        loader = runpy.run_path(str(LIBEXEC / "load-pair"))
+        manifest_digest = hashlib.sha256(
+            (verified / "pair-manifest.json").read_bytes()
+        ).hexdigest()
+        early, _early_sha, _runtime_sha = loader["snapshot"](
+            mock.Mock(
+                snapshot_dir=str(verified),
+                digest=manifest_digest,
+                image_digest=IMAGE_DIGEST,
+                kernel=KERNEL,
+            )
+        )
+        self.assertIn("nvidia.ko", loader["unpack"](early, KERNEL))
+
+
+class SysupdateIndexSafetyTests(PipelineCase):
+    def assert_rejected(self, data, pattern, **kwargs):
+        before = self.index()
+        with self.assertRaisesRegex(ValueError, pattern):
+            self.run_publish(data, **kwargs)
+        self.assertEqual(self.index(), before)
+
+    def test_layout_ordering_and_conditional_headers(self):
+        receipt = self.run_publish(self.candidate())
+        sysupdate = [
+            (path.removeprefix(PUBLIC + self.prefix + "/"), headers)
+            for path, headers in self.public_puts()
+            if path.startswith(PUBLIC + "sysupdate/")
+        ]
+        self.assertEqual(
+            [name for name, _headers in sysupdate],
+            [f"rev_620.70.06-1/{name}" for name in publish.REVISION_ORDER]
+            + list(publish.INDEX_ORDER),
+        )
+        for name, headers in sysupdate:
+            self.assertEqual(headers["if-none-match"], "*")
+            self.assertEqual(
+                headers["cache-control"],
+                publish.INDEX_CACHE_CONTROL
+                if name in publish.INDEX_ORDER
+                else publish.IMMUTABLE_CACHE_CONTROL,
+            )
+        binding = json.loads(self.public("rev_620.70.06-1/binding.json"))
+        self.assertEqual(binding["schema"], 2)
+        self.assertEqual(receipt["sysupdate"]["prefix"], self.prefix)
+        self.assertEqual(len(receipt["sysupdate"]["objects"]), 9)
+
+    def test_second_revision_replaces_index_with_if_match(self):
+        self.run_publish(self.candidate(1))
+        etags = [FakeR2.etag(data) for data in self.index()]
+        self.r2.puts.clear()
+        self.run_publish(
+            self.candidate(2, image_digest=OTHER_IMAGE_DIGEST),
+            revision=2,
+            image_digest=OTHER_IMAGE_DIGEST,
+        )
+        index_puts = [
+            headers
+            for path, headers in self.public_puts()
+            if path.startswith(f"{PUBLIC}{self.prefix}/SHA256SUMS")
+        ]
+        self.assertEqual([h.get("if-match") for h in index_puts], etags)
+        for headers in index_puts:
+            self.assertNotIn("if-none-match", headers)
+            self.assertIn("if-match", headers["authorization"])
+        self.assertEqual(
+            self.published_revisions(), {"rev_620.70.06-1", "rev_620.70.06-2"}
+        )
+        if SYSUPDATE_BIN.is_file():
+            self.assertEqual(self.sysupdate_list(), ["620.70.06-2", "620.70.06-1"])
+
+    def sysupdate_list(self):
+        definitions = self.root / "definitions"
+        definitions.mkdir()
+        target = self.root / "target"
+        target.mkdir()
+        with self.r2.serve() as endpoint:
+            for number, name in enumerate(publish.REVISION_ORDER, start=10):
+                (definitions / f"{number}-{name}.transfer").write_text(
+                    "[Transfer]\nMinVersion=0\n\n"
+                    f"[Source]\nType=url-file\nPath={endpoint}{PUBLIC}{self.prefix}\n"
+                    f"MatchPattern=rev_@v/{name}\n\n"
+                    f"[Target]\nType=regular-file\nPath={target}\n"
+                    f"MatchPattern=@v_{name}\n"
+                )
+            listed = subprocess.run(
+                [
+                    str(SYSUPDATE_BIN),
+                    f"--definitions={definitions}",
+                    "--verify=yes",
+                    "--json=short",
+                    "list",
+                ],
+                env={**os.environ, "SYSTEMD_OPENPGP_KEYRING": str(self.keyring)},
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        return json.loads(listed.stdout)["all"]
+
+    def test_candidates_built_before_either_was_published(self):
+        first = self.candidate(1)
+        second = self.candidate(2, image_digest=OTHER_IMAGE_DIGEST)
+        self.run_publish(first)
+        self.assert_rejected(
+            second,
+            "drops a published revision",
+            revision=2,
+            image_digest=OTHER_IMAGE_DIGEST,
+        )
+        self.assertIsNone(self.public("rev_620.70.06-2/runtime.raw"))
+
+    def test_republishing_an_older_bundle(self):
+        first = self.candidate(1)
+        self.run_publish(first)
+        self.run_publish(
+            self.candidate(2, image_digest=OTHER_IMAGE_DIGEST),
+            revision=2,
+            image_digest=OTHER_IMAGE_DIGEST,
+        )
+        self.assert_rejected(first, "drops a published revision")
+
+    def test_rerun_of_the_identical_bundle(self):
+        data = self.candidate()
+        self.run_publish(data)
+        before = dict(self.r2.objects)
+        self.r2.puts.clear()
+        self.run_publish(data)
+        self.assertEqual(self.public_puts(), [])
+        self.assertEqual(self.r2.objects, before)
+
+    def test_one_differing_file_leaves_the_index_alone(self):
+        data = self.candidate()
+        self.r2.objects[f"{PUBLIC}{self.prefix}/rev_620.70.06-1/runtime.raw"] = (
+            b"different"
+        )
+        self.assert_rejected(data, "immutable object conflict")
+        self.assertEqual(self.index(), (None, None))
+
+    def test_interrupted_first_index_write_is_recovered_by_rerun(self):
+        data = self.candidate()
+        signature = f"{PUBLIC}{self.prefix}/SHA256SUMS.gpg"
+        self.r2.failing.add(signature)
+        with self.assertRaisesRegex(ValueError, "upload rejected"):
+            self.run_publish(data)
+        self.assertIsNotNone(self.public("SHA256SUMS"))
+        self.assertIsNone(self.public("SHA256SUMS.gpg"))
+        self.r2.failing.clear()
+        self.run_publish(data)
+        self.assertIsNotNone(self.public("SHA256SUMS.gpg"))
+
+    def test_interrupted_index_update_blocks_others_and_is_recovered(self):
+        self.run_publish(self.candidate(1))
+        second = self.candidate(2, image_digest=OTHER_IMAGE_DIGEST)
+        third = self.candidate(3, image_digest="sha256:" + "c" * 64)
+        old_signature = self.public("SHA256SUMS.gpg")
+        signature = f"{PUBLIC}{self.prefix}/SHA256SUMS.gpg"
+        self.r2.failing.add(signature)
+        with self.assertRaisesRegex(ValueError, "upload rejected"):
+            self.run_publish(second, revision=2, image_digest=OTHER_IMAGE_DIGEST)
+        self.r2.failing.clear()
+        self.assertEqual(self.public("SHA256SUMS.gpg"), old_signature)
+        self.assert_rejected(
+            third,
+            "does not verify",
+            revision=3,
+            image_digest="sha256:" + "c" * 64,
+        )
+        self.run_publish(second, revision=2, image_digest=OTHER_IMAGE_DIGEST)
+        self.assertNotEqual(self.public("SHA256SUMS.gpg"), old_signature)
+
+    def test_live_index_from_an_unknown_signer_is_not_replaced(self):
+        data = self.candidate()
+        self.r2.objects[f"{PUBLIC}{self.prefix}/SHA256SUMS"] = b"foreign"
+        self.r2.objects[f"{PUBLIC}{self.prefix}/SHA256SUMS.gpg"] = b"foreign"
+        self.assert_rejected(data, "does not verify")
+
+    def test_index_created_concurrently_is_not_overwritten(self):
+        data = self.candidate()
+        path = f"{PUBLIC}{self.prefix}/SHA256SUMS"
+        self.r2.before_put[path] = lambda: self.r2.objects.__setitem__(path, b"other")
+        with self.assertRaisesRegex(ValueError, "changed during publication"):
+            self.run_publish(data)
+        self.assertEqual(self.index(), (b"other", None))
+
+    def test_index_updated_concurrently_is_not_overwritten(self):
+        self.run_publish(self.candidate(1))
+        second = self.candidate(2, image_digest=OTHER_IMAGE_DIGEST)
+        path = f"{PUBLIC}{self.prefix}/SHA256SUMS"
+        self.r2.before_put[path] = lambda: self.r2.objects.__setitem__(path, b"other")
+        with self.assertRaisesRegex(ValueError, "changed during publication"):
+            self.run_publish(second, revision=2, image_digest=OTHER_IMAGE_DIGEST)
+        self.assertEqual(self.public("SHA256SUMS"), b"other")
+
+    def test_only_the_testing_channel(self):
+        with self.assertRaisesRegex(ValueError, "invalid bundle identity"):
+            self.run_publish(self.candidate(), extra=("--expected-channel", "stable"))
+        self.assertEqual(self.public_puts(), [])
+
+    def replace_index(self, data, change):
+        files = unpack(data)
+        sums = change(files["sysupdate-SHA256SUMS"])
+        files["sysupdate-SHA256SUMS"] = sums
+        files["sysupdate-SHA256SUMS.gpg"] = self.sign(sums)
+        return pack(files)
+
+    def test_best_before_is_required_and_unexpired(self):
+        data = self.candidate()
+        for change, pattern in (
+            (lambda sums: sums.split(b"\n", 1)[1], "lacks BEST-BEFORE"),
+            (
+                lambda sums: re.sub(
+                    rb"BEST-BEFORE-[0-9-]+", b"BEST-BEFORE-2020-01-01", sums
+                ),
+                "is expired",
+            ),
+        ):
+            with self.subTest(pattern=pattern):
+                with self.assertRaisesRegex(ValueError, pattern):
+                    self.run_publish(self.replace_index(data, change))
+                self.assertEqual(self.public_puts(), [])
+
+    def test_earlier_expiry_does_not_replace_a_later_one(self):
+        data = self.candidate()
+        self.run_publish(data)
+        earlier = datetime.datetime.now(datetime.UTC).date() + datetime.timedelta(1)
+        stale = self.replace_index(
+            data,
+            lambda sums: re.sub(
+                rb"BEST-BEFORE-[0-9-]+",
+                f"BEST-BEFORE-{earlier.isoformat()}".encode(),
+                sums,
+            ),
+        )
+        self.assert_rejected(stale, "expires before")
+
+
+class PublishValidationTests(PipelineCase):
+    def setUp(self):
+        super().setUp()
+        self.files = unpack(self.candidate())
+
+    def assert_nothing_published(self, files, **kwargs):
+        with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+            self.run_publish(pack(files), **kwargs)
+        self.assertEqual(self.public_puts(), [])
+
+    def test_bad_signatures(self):
+        for name in (
+            "binding.json.gpg",
+            "sysupdate-binding.json.gpg",
+            "sysupdate-SHA256SUMS.gpg",
+        ):
+            with self.subTest(name=name):
+                self.assert_nothing_published({**self.files, name: b"invalid"})
+
+    def test_wrong_revision(self):
+        self.assert_nothing_published(self.files, revision=2)
+
+    def test_wrong_certificate(self):
+        other = self.root / "other.der"
+        other.write_bytes(b"different-certificate")
+        self.assert_nothing_published(self.files, extra=("--cert", str(other)))
 
     def test_extra_missing_and_traversal(self):
         for name in ("extra", "../escape", "missing"):
             with self.subTest(name=name):
-                files = self.files.copy()
+                files = dict(self.files)
                 if name == "missing":
-                    del files["binding.json"]
+                    del files["sysupdate-binding.json"]
                 else:
                     files[name] = b"x"
-                with self.assertRaises(ValueError):
-                    self.run_publish(files)
-                self.assertFalse(self.puts)
+                self.assert_nothing_published(files)
 
-    def test_symlink_member_rejected(self):
-        files = self.files.copy()
-        del files["binding.json"]
-        info = tarfile.TarInfo("binding.json")
-        info.type = tarfile.SYMTYPE
-        info.linkname = "../outside"
-        with self.assertRaises(ValueError):
-            self.run_publish(files, members=[(info, b"")])
-        self.assertFalse(self.puts)
-
-    def test_existing_conflict(self):
-        prefix = f"sysext/testing/nvidia/45.20261125.1/6.12.0-test/{self.digest[7:]}/"
-        self.objects[prefix + "SHA256SUMS"] = b"conflict"
-        with self.assertRaises(ValueError):
-            self.run_publish()
-        self.assertFalse(self.puts)
+    def test_symlink_member(self):
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w") as tar:
+            info = tarfile.TarInfo("binding.json")
+            info.type = tarfile.SYMTYPE
+            info.linkname = "../outside"
+            tar.addfile(info)
+        with self.assertRaisesRegex(ValueError, "invalid bundle member"):
+            self.run_publish(buffer.getvalue())
 
     def test_dry_run(self):
-        self.run_publish(dry_run=True)
-        self.assertFalse(self.puts)
+        self.run_publish(pack(self.files), extra=("--dry-run",))
+        self.assertEqual(self.public_puts(), [])
 
-    def test_workflow_hardening(self):
-        workflow = (ROOT / ".github/workflows/nvidia-testing-publish.yml").read_text()
-        self.assertIn("environment: testing-publish", workflow)
-        self.assertIn("R2_BUCKET: luminus-downloads", workflow)
-        self.assertIn("refs/heads/main", workflow)
-        self.assertIn("github.repository_id == '1118572971'", workflow)
-        self.assertNotIn("environment: stable", workflow)
-        lines = workflow.splitlines()
-        for index, line in enumerate(lines):
-            if not re.match(r"^\s+(?:-\s+)?run:", line):
-                continue
-            script = line.split("run:", 1)[1].strip()
-            if script == "|":
-                block = []
-                for following in lines[index + 1 :]:
-                    if following and not following.startswith("          "):
-                        break
-                    block.append(following[10:])
-                script = "\n".join(block)
-            self.assertNotIn("${{ inputs.", script)
-            subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+
+class PublishUnitTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
 
     def test_invalid_bundle_key_rejected(self):
-        with self.assertRaises(ValueError):
-            publish.validate_args(
-                publish.parse_args(
-                    [
-                        "--bundle-key",
-                        "nvidia-testing-bundles/45.20261125.1/6.12.0-test/../1/nvidia-testing-bundle.tar",
-                        "--expected-bundle-sha256",
-                        "0" * 64,
-                        "--expected-version",
-                        "45.20261125.1",
-                        "--expected-kernel",
-                        "6.12.0-test",
-                        "--expected-image-digest",
-                        self.digest,
-                        "--expected-arch",
-                        "x86_64",
-                        "--keyring",
-                        str(self.keyring),
-                        "--nvidia-pair",
-                        "pair",
-                        "--verify-pair",
-                        "verify",
-                        "--receipt-out",
-                        "receipt",
-                    ]
-                )
-            )
+        argv = []
+        for name, value in (
+            (
+                "bundle-key",
+                f"nvidia-testing-bundles/{VERSION}/{KERNEL}/../1/nvidia-testing-bundle.tar",
+            ),
+            ("expected-bundle-sha256", "0" * 64),
+            ("expected-version", VERSION),
+            ("expected-kernel", KERNEL),
+            ("expected-image-digest", IMAGE_DIGEST),
+            ("expected-arch", "x86_64"),
+            ("keyring", "keyring"),
+            ("nvidia-pair", "pair"),
+            ("verify-pair", "verify"),
+            ("receipt-out", "receipt"),
+        ):
+            argv += [f"--{name}", value]
+        with self.assertRaisesRegex(ValueError, "invalid bundle identity"):
+            publish.validate_args(publish.parse_args(argv))
+
+    def test_image_digest_is_required(self):
+        with (
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+            self.assertRaises(SystemExit),
+        ):
+            publish.parse_args([])
+        self.assertIn("--expected-image-digest", stderr.getvalue())
 
     def test_bounded_download_and_hash(self):
         class Connection:
@@ -277,35 +768,6 @@ class PublishTests(unittest.TestCase):
             )
             self.assertEqual(destination.read_bytes(), b"bundle")
 
-    def test_conditional_put_rejects_racing_conflict(self):
-        class Connection:
-            def request(self, method, path, body, headers):
-                self.headers = headers
-
-            def getresponse(self):
-                return type("Response", (), {"status": 412})()
-
-            def close(self):
-                pass
-
-        source = self.root / "object"
-        source.write_bytes(b"new")
-        connection = Connection()
-        with (
-            mock.patch.object(
-                publish,
-                "request",
-                return_value=(connection, "/", {"if-none-match": "*"}),
-            ),
-            mock.patch.object(publish, "get_object", return_value="0" * 64),
-            self.assertRaisesRegex(ValueError, "conflict"),
-        ):
-            publish.put_object(None, "key", source, "text/plain")
-        self.assertEqual(connection.headers["if-none-match"], "*")
-        self.assertEqual(
-            connection.headers["cache-control"], "public, max-age=31536000, immutable"
-        )
-
     def test_runtime_member_size_boundaries(self):
         for size in ((513 << 20), (2 << 30), (2 << 30) + 1):
             with self.subTest(size=size):
@@ -332,60 +794,49 @@ class PublishTests(unittest.TestCase):
                         self.assertEqual(copy.call_count, len(publish.NAMES))
 
     def test_streaming_put_over_http(self):
-        received = {}
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_PUT(self):
-                received["headers"] = self.headers
-                remaining = int(self.headers["Content-Length"])
-                digest = hashlib.sha256()
-                while remaining:
-                    chunk = self.rfile.read(min(65536, remaining))
-                    if not chunk:
-                        break
-                    remaining -= len(chunk)
-                    digest.update(chunk)
-                received["remaining"] = remaining
-                received["digest"] = digest.hexdigest()
-                self.send_response(200)
-                self.end_headers()
-
-            def log_message(self, format, *args):
-                pass
-
         source = self.root / "large-object"
-        block = bytes(range(256)) * 4096
-        with source.open("wb") as stream:
-            for _ in range(8):
-                stream.write(block)
-        expected = publish.file_hash(source)
-        server = HTTPServer(("127.0.0.1", 0), Handler)
-        thread = Thread(target=server.serve_forever)
-        thread.start()
-        try:
-            client = (
-                f"http://127.0.0.1:{server.server_port}",
-                "luminus-downloads",
-                "key",
-                "secret",
-            )
+        source.write_bytes(bytes(range(256)) * 32768)
+        store = FakeR2()
+        with store.serve() as endpoint:
             publish.put_object(
-                client, "testing/runtime.raw", source, "application/octet-stream"
+                (endpoint, "luminus-downloads", "key", "secret"),
+                "testing/runtime.raw",
+                source,
+                "application/octet-stream",
             )
-        finally:
-            server.shutdown()
-            thread.join()
-            server.server_close()
-        headers = received["headers"]
-        self.assertEqual(int(headers["Content-Length"]), source.stat().st_size)
-        self.assertEqual(headers["x-amz-content-sha256"], expected)
-        self.assertEqual(headers["If-None-Match"], "*")
-        self.assertEqual(
-            headers["Cache-Control"], "public, max-age=31536000, immutable"
+        ((_path, headers),) = store.puts
+        self.assertEqual(int(headers["content-length"]), source.stat().st_size)
+        self.assertEqual(headers["x-amz-content-sha256"], publish.file_hash(source))
+        self.assertEqual(headers["if-none-match"], "*")
+        self.assertEqual(headers["cache-control"], publish.IMMUTABLE_CACHE_CONTROL)
+
+    def test_workflow_hardening(self):
+        workflow = (ROOT / ".github/workflows/nvidia-testing-publish.yml").read_text()
+        self.assertIn("environment: testing-publish", workflow)
+        self.assertIn("R2_BUCKET: luminus-downloads", workflow)
+        self.assertIn("refs/heads/main", workflow)
+        self.assertIn("github.repository_id == '1118572971'", workflow)
+        self.assertNotIn("environment: stable", workflow)
+        self.assertIn("revision:", workflow)
+        self.assertRegex(
+            workflow,
+            r"(?m)^      image_digest:\n(?:        .*\n)*?        required: true$",
         )
-        self.assertEqual(headers["Content-Type"], "application/octet-stream")
-        self.assertEqual(received["remaining"], 0)
-        self.assertEqual(received["digest"], expected)
+        self.assertIn('--expected-image-digest "$IMAGE_DIGEST"', workflow)
+        lines = workflow.splitlines()
+        for index, line in enumerate(lines):
+            if not re.match(r"^\s+(?:-\s+)?run:", line):
+                continue
+            script = line.split("run:", 1)[1].strip()
+            if script == "|":
+                block = []
+                for following in lines[index + 1 :]:
+                    if following and not following.startswith("          "):
+                        break
+                    block.append(following[10:])
+                script = "\n".join(block)
+            self.assertNotIn("${{ inputs.", script)
+            subprocess.run(["bash", "-n"], input=script, text=True, check=True)
 
 
 if __name__ == "__main__":

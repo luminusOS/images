@@ -1,4 +1,5 @@
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import hardware_relay_contract as contract
+import nvidia_testing_binding as binding_mod
 import nvidia_testing_handoff as handoff
 
 LIMITS = {
@@ -24,6 +26,10 @@ LIMITS = {
     "SHA256SUMS.gpg": 1 << 20,
     "binding.json": 1 << 20,
     "binding.json.gpg": 1 << 20,
+    "sysupdate-binding.json": 1 << 20,
+    "sysupdate-binding.json.gpg": 1 << 20,
+    "sysupdate-SHA256SUMS": 1 << 20,
+    "sysupdate-SHA256SUMS.gpg": 1 << 20,
 }
 MAX_BUNDLE_SIZE = (
     (sum(512 + ((size + 511) // 512) * 512 for size in LIMITS.values()) + 1024 + 10239)
@@ -42,7 +48,23 @@ ORDER = (
     "SHA256SUMS",
     "SHA256SUMS.gpg",
 )
+REVISION_ORDER = (
+    "early.cpio.gz",
+    "runtime.raw",
+    "source-and-notices.tar.gz",
+    "pair-manifest.json",
+    "snapshot.json",
+    "binding.json",
+    "binding.json.gpg",
+)
+INDEX_ORDER = ("SHA256SUMS", "SHA256SUMS.gpg")
+IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
+INDEX_CACHE_CONTROL = "public, max-age=300"
 EMPTY_HASH = hashlib.sha256(b"").hexdigest()
+DEFAULT_CERT = (
+    Path(__file__).resolve().parents[3]
+    / "editions/workstation/files/system/usr/share/luminusos/secureboot/nvidia-module-signing.der"
+)
 
 
 def file_hash(path):
@@ -63,10 +85,18 @@ def client(prefix, bucket):
     )
 
 
-def request(client_info, key, method, digest=EMPTY_HASH, size=0):
+def request(client_info, key, method, digest=EMPTY_HASH, size=0, *, if_match=None):
     endpoint, bucket, access, secret = client_info
     return handoff._r2_request(
-        endpoint, bucket, key, access, secret, method, digest, size
+        endpoint,
+        bucket,
+        key,
+        access,
+        secret,
+        method,
+        digest,
+        size,
+        if_match=if_match,
     )
 
 
@@ -113,20 +143,55 @@ def get_object(client_info, key, limit):
         connection.close()
 
 
-def put_object(client_info, key, source, content_type):
+def read_index_object(client_info, key):
+    connection, path, headers = request(client_info, key, "GET")
+    try:
+        connection.request("GET", path, headers=headers)
+        response = connection.getresponse()
+        if response.status == 404:
+            return None
+        if response.status != 200:
+            raise ValueError("published index read rejected")
+        data = response.read(handoff.MAX_INDEX_BYTES + 1)
+        etag = response.getheader("ETag")
+        if len(data) > handoff.MAX_INDEX_BYTES or not etag:
+            raise ValueError("invalid published index object")
+        return data, etag
+    finally:
+        connection.close()
+
+
+def put_object(
+    client_info,
+    key,
+    source,
+    content_type,
+    *,
+    cache_control=IMMUTABLE_CACHE_CONTROL,
+    if_match=None,
+):
     digest = file_hash(source)
     connection, path, headers = request(
-        client_info, key, "PUT", digest, source.stat().st_size
+        client_info,
+        key,
+        "PUT",
+        digest,
+        source.stat().st_size,
+        if_match=if_match,
     )
     headers["content-type"] = content_type
-    headers["cache-control"] = "public, max-age=31536000, immutable"
+    headers["cache-control"] = cache_control
     try:
         with source.open("rb") as stream:
             connection.request("PUT", path, body=stream, headers=headers)
             response = connection.getresponse()
             status = response.status
         if status in (409, 412):
-            if get_object(client_info, key, source.stat().st_size) != digest:
+            if cache_control == INDEX_CACHE_CONTROL:
+                current = read_index_object(client_info, key)
+                if current is None or hashlib.sha256(current[0]).hexdigest() != digest:
+                    raise ValueError("published index changed during publication")
+            elif get_object(client_info, key, source.stat().st_size) != digest:
                 raise ValueError("immutable object conflict")
         elif status not in (200, 201):
             raise ValueError("public object upload rejected")
@@ -164,7 +229,7 @@ def content_type(name):
         return "application/pgp-signature"
     if name.endswith(".gz"):
         return "application/gzip"
-    if name == "SHA256SUMS":
+    if name.endswith("SHA256SUMS"):
         return "text/plain"
     return "application/octet-stream"
 
@@ -179,12 +244,146 @@ def validate_args(args):
         or not re.fullmatch(r"[0-9a-f]{64}", args.expected_bundle_sha256)
         or not re.fullmatch(contract.TARGET["manifest"], args.expected_image_digest)
         or args.expected_arch != "x86_64"
+        or args.expected_channel != handoff.DEFAULT_SYSUPDATE_CHANNEL
+        or not 1 <= args.expected_revision <= 999999
         or not re.fullmatch(
             rf"nvidia-testing-bundles/{re.escape(version)}/{re.escape(kernel)}/[1-9][0-9]*/[1-9][0-9]*/nvidia-testing-bundle\.tar",
             args.bundle_key,
         )
     ):
         raise ValueError("invalid bundle identity")
+
+
+def verify_sysupdate(args, unpacked, source, verified, work, snapshot):
+    members = work / "sysupdate"
+    members.mkdir(mode=0o700)
+    for name in handoff.SYSUPDATE_MEMBERS:
+        shutil.copyfile(
+            unpacked / name,
+            members / name.removeprefix(handoff.SYSUPDATE_MEMBER_PREFIX),
+        )
+    cert_sha256 = binding_mod.cert_sha256(Path(args.cert))
+    binding = binding_mod.verify_binding_v2(
+        source,
+        binding=members / "binding.json",
+        binding_sig=members / "binding.json.gpg",
+        keyring=args.keyring,
+        channel=args.expected_channel,
+        revision=args.expected_revision,
+        architecture=args.expected_arch,
+        os_version_id=args.expected_version.split(".", 1)[0],
+        module_signing_cert_sha256=cert_sha256,
+    )
+    files = {
+        name: members / name
+        if name.startswith(("binding.", "SHA256SUMS"))
+        else verified / name
+        for name in (*REVISION_ORDER, *INDEX_ORDER)
+    }
+    handoff._verify_detached_gpg(
+        files["SHA256SUMS"],
+        files["SHA256SUMS.gpg"],
+        Path(args.keyring),
+        work,
+        expected_fingerprint=snapshot["gpg_key_fingerprint"],
+    )
+    best_before, revisions = handoff.parse_sysupdate_sums(
+        files["SHA256SUMS"].read_bytes()
+    )
+    if best_before is None:
+        raise ValueError("SHA256SUMS lacks BEST-BEFORE")
+    if (
+        datetime.date.fromisoformat(best_before)
+        < datetime.datetime.now(datetime.UTC).date()
+    ):
+        raise ValueError("SHA256SUMS BEST-BEFORE is expired")
+    rev_dir = handoff.revision_dir_name(binding["driver_version"], binding["revision"])
+    if revisions.get(rev_dir) != {
+        name: file_hash(files[name]) for name in REVISION_ORDER
+    }:
+        raise ValueError("SHA256SUMS revision digest mismatch")
+    prefix = handoff.sysupdate_prefix(
+        args.expected_channel, args.expected_kernel, args.expected_arch, cert_sha256
+    )
+    return {
+        "binding": binding,
+        "files": files,
+        "prefix": prefix,
+        "revision_dir": rev_dir,
+        "fingerprint": snapshot["gpg_key_fingerprint"],
+        "keys": {
+            name: f"{prefix}/{name}"
+            if name in INDEX_ORDER
+            else f"{prefix}/{rev_dir}/{name}"
+            for name in (*REVISION_ORDER, *INDEX_ORDER)
+        },
+    }
+
+
+def plan_index(public, update, keyring, work):
+    live = {
+        name: read_index_object(public, update["keys"][name]) for name in INDEX_ORDER
+    }
+    new = {name: update["files"][name].read_bytes() for name in INDEX_ORDER}
+    live_sums, live_sig = live["SHA256SUMS"], live["SHA256SUMS.gpg"]
+    # Identical sums with a stale or missing signature is our own interrupted
+    # publication; its predecessor was already checked before it was written.
+    if live_sums is None or live_sums[0] != new["SHA256SUMS"]:
+        if live_sums is None:
+            if live_sig is not None:
+                raise ValueError("published index signature has no SHA256SUMS")
+        else:
+            stage = work / "live-index"
+            stage.mkdir(mode=0o700)
+            (stage / "SHA256SUMS").write_bytes(live_sums[0])
+            (stage / "SHA256SUMS.gpg").write_bytes(live_sig[0] if live_sig else b"")
+            try:
+                handoff._verify_detached_gpg(
+                    stage / "SHA256SUMS",
+                    stage / "SHA256SUMS.gpg",
+                    Path(keyring),
+                    work,
+                    expected_fingerprint=update["fingerprint"],
+                )
+            except ValueError as error:
+                raise ValueError(
+                    "published index does not verify; re-run the publisher with "
+                    "the bundle that wrote it"
+                ) from error
+        handoff.check_index_successor(
+            new["SHA256SUMS"],
+            update["revision_dir"],
+            live_sums[0] if live_sums else None,
+        )
+    return [
+        (name, live[name][1] if live[name] else None)
+        for name in INDEX_ORDER
+        if live[name] is None or live[name][0] != new[name]
+    ]
+
+
+def publish_sysupdate(public, update, keyring, work, dry_run):
+    for name in REVISION_ORDER:
+        source = update["files"][name]
+        existing = get_object(public, update["keys"][name], source.stat().st_size)
+        if existing is not None and existing != file_hash(source):
+            raise ValueError("immutable object conflict")
+    writes = plan_index(public, update, keyring, work)
+    if dry_run:
+        return
+    for name in REVISION_ORDER:
+        put_object(
+            public, update["keys"][name], update["files"][name], content_type(name)
+        )
+    for name, etag in writes:
+        put_object(
+            public,
+            update["keys"][name],
+            update["files"][name],
+            content_type(name),
+            cache_control=INDEX_CACHE_CONTROL,
+            if_match=etag,
+        )
 
 
 def publish(args):
@@ -199,7 +398,7 @@ def publish(args):
         extract(archive, unpacked)
         source = root / "source"
         source.mkdir(mode=0o700)
-        for name in NAMES - {"binding.json", "binding.json.gpg"}:
+        for name in handoff.LEGACY_NAMES - {"binding.json", "binding.json.gpg"}:
             shutil.copyfile(unpacked / name, source / name)
         store = root / "store"
         store.mkdir(mode=0o700)
@@ -268,6 +467,7 @@ def publish(args):
             or snapshot["channel"] != "testing-feature-staging"
         ):
             raise ValueError("verified identity mismatch")
+        update = verify_sysupdate(args, unpacked, source, verified, root, snapshot)
         prefix = f"sysext/testing/nvidia/{args.expected_version}/{args.expected_kernel}/{args.expected_image_digest[7:]}"
         hashes = {name: file_hash(verified / name) for name in ORDER}
         for name in ORDER:
@@ -281,6 +481,7 @@ def publish(args):
                 put_object(
                     public, f"{prefix}/{name}", verified / name, content_type(name)
                 )
+        publish_sysupdate(public, update, args.keyring, root, args.dry_run)
         receipt = {
             "channel": "testing",
             "dry_run": args.dry_run,
@@ -293,6 +494,23 @@ def publish(args):
                 }
                 for name in ORDER
             ],
+            "sysupdate": {
+                "prefix": update["prefix"],
+                "revision_dir": update["revision_dir"],
+                "driver_version": update["binding"]["driver_version"],
+                "revision": update["binding"]["revision"],
+                "module_signing_cert_sha256": update["binding"][
+                    "module_signing_cert_sha256"
+                ],
+                "objects": [
+                    {
+                        "key": key,
+                        "url": "https://download.luminusos.org/" + quote(key, safe="/"),
+                        "sha256": file_hash(update["files"][name]),
+                    }
+                    for name, key in update["keys"].items()
+                ],
+            },
         }
         Path(args.receipt_out).write_text(
             json.dumps(receipt, indent=2, sort_keys=True) + "\n"
@@ -315,6 +533,9 @@ def parse_args(argv=None):
         "receipt-out",
     ):
         parser.add_argument("--" + name, required=True)
+    parser.add_argument("--expected-channel", default=handoff.DEFAULT_SYSUPDATE_CHANNEL)
+    parser.add_argument("--expected-revision", type=int, default=1)
+    parser.add_argument("--cert", default=str(DEFAULT_CERT))
     parser.add_argument("--dry-run", action="store_true")
     return parser.parse_args(argv)
 
