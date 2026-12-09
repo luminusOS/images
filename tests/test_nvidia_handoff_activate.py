@@ -18,6 +18,29 @@ SCRIPT = (
 )
 
 
+def make_fake_sysext(path: Path, *, merged: list[str] | None = None) -> Path:
+    entries = [
+        {"hierarchy": "/opt", "extensions": [], "since": None},
+        {
+            "hierarchy": "/usr",
+            "extensions": ["luminus-nvidia"] if merged is None else merged,
+            "since": None,
+        },
+    ]
+    path.write_text(
+        "#!/usr/bin/python3\n"
+        "import json, sys\n"
+        "if sys.argv[1:] == ['refresh']:\n"
+        "    raise SystemExit(0)\n"
+        "if sys.argv[1:] == ['status', '--json=short']:\n"
+        f"    print({json.dumps(entries)!r})\n"
+        "    raise SystemExit(0)\n"
+        "raise SystemExit(2)\n"
+    )
+    path.chmod(0o755)
+    return path
+
+
 class ActivationTests(unittest.TestCase):
     def test_missing_handoff_is_inactive(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -111,6 +134,7 @@ class ActivationTests(unittest.TestCase):
                     }
                 )
             )
+            fake_sysext = make_fake_sysext(root / "sysext")
             result = subprocess.run(
                 [
                     str(SCRIPT),
@@ -124,8 +148,10 @@ class ActivationTests(unittest.TestCase):
                     digest,
                     "--booted-kernel",
                     kernel,
-                    "--sysext-cmd",
+                    "--ldconfig-cmd",
                     "/bin/true",
+                    "--sysext-cmd",
+                    str(fake_sysext),
                 ],
                 capture_output=True,
                 text=True,
@@ -164,6 +190,7 @@ class HandoffValidationTests(unittest.TestCase):
             "status": "loaded",
         }
         self.write_record()
+        self.sysext = make_fake_sysext(self.root / "sysext")
         self.command = [
             str(SCRIPT),
             "--handoff-dir",
@@ -176,8 +203,10 @@ class HandoffValidationTests(unittest.TestCase):
             self.kernel,
             "--booted-digest",
             self.digest,
-            "--sysext-cmd",
+            "--ldconfig-cmd",
             "/bin/true",
+            "--sysext-cmd",
+            str(self.sysext),
         ]
 
     def write_record(self):
@@ -257,6 +286,186 @@ class HandoffValidationTests(unittest.TestCase):
             failure["cleanup_refresh_error"], "systemd-sysext refresh failed"
         )
 
+    def test_refresh_failure_captures_and_sanitizes_stderr(self):
+        fake = self.root / "sysext-err"
+        fake.write_text(
+            "#!/usr/bin/python3\n"
+            "import sys\n"
+            "sys.stderr.write('first line\\nFailed to mount \\x1b[31mraw\\n')\n"
+            "raise SystemExit(1)\n"
+        )
+        fake.chmod(0o755)
+        result = self.run_command(self.command[:-1] + [str(fake)])
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("\x1b", result.stderr)
+        self.assertIn(
+            "systemd-sysext refresh failed: Failed to mount ?[31mraw", result.stderr
+        )
+        self.assertFalse((self.extensions / "luminus-nvidia.raw").exists())
+        failure = json.loads((self.handoff / "runtime-handoff-failed.json").read_text())
+        self.assertEqual(
+            failure["cause"],
+            "systemd-sysext refresh failed: Failed to mount ?[31mraw",
+        )
+
+    def test_ignored_extension_triggers_rollback_and_skips_ldconfig(self):
+        calls = self.root / "calls"
+        fake_sysext = self.root / "sysext-ignored"
+        fake_sysext.write_text(
+            "#!/usr/bin/python3\n"
+            "import json, sys\n"
+            f"with open({str(calls)!r}, 'a') as f: f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            "if sys.argv[1:] == ['refresh']:\n"
+            "    raise SystemExit(0)\n"
+            "if sys.argv[1:] == ['status', '--json=short']:\n"
+            "    print(json.dumps([{'hierarchy': '/usr', 'extensions': [], 'since': None}]))\n"
+            "    raise SystemExit(0)\n"
+            "raise SystemExit(2)\n"
+        )
+        fake_sysext.chmod(0o755)
+        ldconfig_ran = self.root / "ldconfig-ran"
+        fake_ldconfig = self.root / "ldconfig"
+        fake_ldconfig.write_text(
+            f"#!/usr/bin/python3\nopen({str(ldconfig_ran)!r}, 'w').write('ran')\n"
+        )
+        fake_ldconfig.chmod(0o755)
+        command = self.command.copy()
+        command[command.index("--ldconfig-cmd") + 1] = str(fake_ldconfig)
+        command[command.index("--sysext-cmd") + 1] = str(fake_sysext)
+        result = self.run_command(command)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("luminus-nvidia extension not merged into /usr", result.stderr)
+        self.assertFalse((self.extensions / "luminus-nvidia.raw").exists())
+        self.assertFalse((self.handoff / "runtime-activated.json").exists())
+        self.assertFalse(ldconfig_ran.exists())
+        failure = json.loads((self.handoff / "runtime-handoff-failed.json").read_text())
+        self.assertEqual(
+            failure["cause"], "luminus-nvidia extension not merged into /usr"
+        )
+        self.assertEqual(
+            [json.loads(line) for line in calls.read_text().splitlines()],
+            [["refresh"], ["status", "--json=short"], ["refresh"]],
+        )
+
+    def test_status_error_or_invalid_json_triggers_rollback(self):
+        cases = (
+            (
+                "status-fail",
+                "sys.stderr.write('dbus error\\n'); raise SystemExit(1)",
+                "systemd-sysext status failed: dbus error",
+            ),
+            ("bad-json", "print('not-json')", "invalid systemd-sysext status output"),
+            (
+                "wrong-hierarchy",
+                'print(\'[{"hierarchy":"/opt","extensions":["luminus-nvidia"]}]\')',
+                "luminus-nvidia extension not merged into /usr",
+            ),
+        )
+        for name, body, expected in cases:
+            with self.subTest(case=name):
+                self.setUp()
+                fake = self.root / f"sysext-{name}"
+                fake.write_text(
+                    "#!/usr/bin/python3\n"
+                    "import sys\n"
+                    "if sys.argv[1:] == ['refresh']: raise SystemExit(0)\n"
+                    f"{body}\n"
+                )
+                fake.chmod(0o755)
+                result = self.run_command(self.command[:-1] + [str(fake)])
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(expected, result.stderr)
+                self.assertFalse((self.extensions / "luminus-nvidia.raw").exists())
+                self.assertFalse((self.handoff / "runtime-activated.json").exists())
+                failure = json.loads(
+                    (self.handoff / "runtime-handoff-failed.json").read_text()
+                )
+                self.assertEqual(failure["cause"], expected)
+
+    def test_ldconfig_invocation_failure_warning_and_missing_skip(self):
+        ran = self.root / "ldconfig-ran"
+        fake_ldconfig = self.root / "ldconfig"
+        fake_ldconfig.write_text(
+            "#!/usr/bin/python3\n"
+            "import json, os, sys\n"
+            f"open({str(ran)!r}, 'w').write(json.dumps({{'argv': sys.argv[1:], 'env': dict(os.environ)}}))\n"
+        )
+        fake_ldconfig.chmod(0o755)
+        command = self.command.copy()
+        command[command.index("--ldconfig-cmd") + 1] = str(fake_ldconfig)
+        result = self.run_command(command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        recorded = json.loads(ran.read_text())
+        self.assertEqual(recorded["argv"], ["-X"])
+        self.assertEqual(set(recorded["env"]), {"PATH", "LC_ALL"})
+
+        failing_ldconfig = self.root / "ldconfig-fail"
+        failing_ldconfig.write_text(
+            "#!/usr/bin/python3\n"
+            "import sys\n"
+            "sys.stderr.write('cache write \\x1b[31mfailed\\n')\n"
+            "raise SystemExit(1)\n"
+        )
+        failing_ldconfig.chmod(0o755)
+        command[command.index("--ldconfig-cmd") + 1] = str(failing_ldconfig)
+        result = self.run_command(command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ldconfig failed (1): cache write ?[31mfailed", result.stderr)
+        self.assertTrue((self.handoff / "runtime-activated.json").is_file())
+
+        command[command.index("--ldconfig-cmd") + 1] = str(
+            self.root / "missing-ldconfig"
+        )
+        result = self.run_command(command)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+
+    def test_sigterm_during_sysext_status_rolls_back(self):
+        ready = self.root / "status-ready"
+        received = self.root / "status-term"
+        calls = self.root / "status-calls"
+        fake = self.root / "sysext-status-hang"
+        fake.write_text(
+            "#!/usr/bin/python3\n"
+            "import json, signal, sys, time\n"
+            f"with open({str(calls)!r}, 'a') as f: f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            "if sys.argv[1:] == ['refresh']:\n"
+            "    raise SystemExit(0)\n"
+            "if sys.argv[1:] == ['status', '--json=short']:\n"
+            f"    signal.signal(signal.SIGTERM, lambda *_: open({str(received)!r}, 'w').write('term'))\n"
+            f"    open({str(ready)!r}, 'w').write('ready')\n"
+            "    while True:\n"
+            "        time.sleep(1)\n"
+            "raise SystemExit(2)\n"
+        )
+        fake.chmod(0o755)
+        command = self.command[:-1] + [str(fake)]
+        process = subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        )
+        try:
+            deadline = time.monotonic() + 5
+            while not ready.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertTrue(ready.exists())
+            process.send_signal(signal.SIGTERM)
+            _, stderr = process.communicate(timeout=5)
+            self.assertEqual(process.returncode, 1, stderr)
+            self.assertEqual(stderr, "nvidia-handoff-activate: SIGTERM\n")
+            self.assertTrue(received.exists())
+            self.assertFalse((self.extensions / "luminus-nvidia.raw").exists())
+            self.assertFalse((self.handoff / "runtime-activated.json").exists())
+            self.assertTrue((self.handoff / "runtime-handoff-failed.json").exists())
+            self.assertEqual(
+                [json.loads(line) for line in calls.read_text().splitlines()],
+                [["refresh"], ["status", "--json=short"], ["refresh"]],
+            )
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
     def test_bootc_status_and_minimal_refresh_environment(self):
         marker = self.root / "environment.json"
         fake_bootc = self.root / "bootc"
@@ -271,8 +480,12 @@ class HandoffValidationTests(unittest.TestCase):
         fake_sysext.write_text(
             "#!/usr/bin/python3\n"
             "import json, os, sys\n"
-            "assert sys.argv[1:] == ['refresh']\n"
-            f"open({str(marker)!r}, 'w').write(json.dumps(dict(os.environ)))\n"
+            "if sys.argv[1:] == ['refresh']:\n"
+            f"    open({str(marker)!r}, 'w').write(json.dumps(dict(os.environ)))\n"
+            "elif sys.argv[1:] == ['status', '--json=short']:\n"
+            "    print(json.dumps([{'hierarchy': '/usr', 'extensions': ['luminus-nvidia'], 'since': None}]))\n"
+            "else:\n"
+            "    raise SystemExit(2)\n"
         )
         fake_sysext.chmod(0o755)
         command = self.command.copy()
@@ -599,7 +812,13 @@ class HandoffValidationTests(unittest.TestCase):
         fake = self.root / "refresh"
         fake.write_text(
             "#!/usr/bin/python3\n"
-            f"with open({str(marker)!r}, 'a') as output: output.write('refresh\\n')\n"
+            "import json, sys\n"
+            "if sys.argv[1:] == ['refresh']:\n"
+            f"    with open({str(marker)!r}, 'a') as output: output.write('refresh\\n')\n"
+            "elif sys.argv[1:] == ['status', '--json=short']:\n"
+            "    print(json.dumps([{'hierarchy': '/usr', 'extensions': ['luminus-nvidia'], 'since': None}]))\n"
+            "else:\n"
+            "    raise SystemExit(2)\n"
         )
         fake.chmod(0o755)
         command = self.command[:-1] + [str(fake)]
@@ -748,6 +967,15 @@ class UserspaceOrchestrationTests(unittest.TestCase):
         )
         self.restorecon.chmod(0o755)
 
+        self.sysext = make_fake_sysext(self.root / "sysext")
+        self.ldconfig = self.root / "ldconfig"
+        self.ldconfig.write_text(
+            "#!/usr/bin/python3\n"
+            "import json, sys\n"
+            f"with open({str(self.log)!r}, 'a') as f: f.write(json.dumps(['ldconfig', sys.argv[1:]]) + '\\n')\n"
+        )
+        self.ldconfig.chmod(0o755)
+
     def _write_cfg(self, **extra):
         self.cfg_path.write_text(
             json.dumps(
@@ -794,6 +1022,8 @@ class UserspaceOrchestrationTests(unittest.TestCase):
             str(self.udevadm),
             "--restorecon-cmd",
             str(self.restorecon),
+            "--ldconfig-cmd",
+            str(self.ldconfig),
             "--proc-dir",
             str(self.proc_dir),
             "--dev-dir",
@@ -803,7 +1033,7 @@ class UserspaceOrchestrationTests(unittest.TestCase):
             "--booted-kernel",
             self.kernel,
             "--sysext-cmd",
-            "/bin/true",
+            str(self.sysext),
             *extra_args,
         ]
         result = subprocess.run(
@@ -866,12 +1096,20 @@ class UserspaceOrchestrationTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)["status"], "activated")
         self.assertEqual(
             [c[0] for c in calls],
-            ["verify-pair", "modprobe", "modprobe", "modprobe", "load-pair"],
+            [
+                "verify-pair",
+                "modprobe",
+                "modprobe",
+                "modprobe",
+                "load-pair",
+                "ldconfig",
+            ],
         )
         self.assertEqual(
             [c[1] for c in calls if c[0] == "modprobe"],
             [["-q", "video"], ["-q", "drm_display_helper"], ["-q", "drm_ttm_helper"]],
         )
+        self.assertEqual([c[1] for c in calls if c[0] == "ldconfig"], [["-X"]])
         self.assertEqual(
             self.firmware_param.read_bytes(), os.fsencode(self.firmware_dir)
         )

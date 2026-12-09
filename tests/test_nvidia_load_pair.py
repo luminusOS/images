@@ -125,6 +125,14 @@ class LoadActivationTests(unittest.TestCase):
                 "status": "loaded",
             },
         )
+        fake_sysext = self.root / "sysext"
+        fake_sysext.write_text(
+            "#!/usr/bin/python3\n"
+            "import json, sys\n"
+            "if sys.argv[1:] == ['status', '--json=short']:\n"
+            "    print(json.dumps([{'hierarchy': '/usr', 'extensions': ['luminus-nvidia'], 'since': None}]))\n"
+        )
+        fake_sysext.chmod(0o755)
         result = subprocess.run(
             [
                 str(ACTIVATE),
@@ -138,8 +146,10 @@ class LoadActivationTests(unittest.TestCase):
                 image_digest,
                 "--booted-kernel",
                 "test-kernel",
-                "--sysext-cmd",
+                "--ldconfig-cmd",
                 "/bin/true",
+                "--sysext-cmd",
+                str(fake_sysext),
             ],
             capture_output=True,
             text=True,
@@ -178,6 +188,14 @@ class LoadActivationTests(unittest.TestCase):
             extensions.mkdir()
             result = self.run_loader()
             self.assertEqual(result.returncode, 0, result.stderr)
+            fake_sysext = self.root / "sysext"
+            fake_sysext.write_text(
+                "#!/usr/bin/python3\n"
+                "import json, sys\n"
+                "if sys.argv[1:] == ['status', '--json=short']:\n"
+                "    print(json.dumps([{'hierarchy': '/usr', 'extensions': ['luminus-nvidia'], 'since': None}]))\n"
+            )
+            fake_sysext.chmod(0o755)
             result = subprocess.run(
                 [
                     str(ACTIVATE),
@@ -191,8 +209,10 @@ class LoadActivationTests(unittest.TestCase):
                     self.image_digest,
                     "--booted-kernel",
                     verifier.kernel,
-                    "--sysext-cmd",
+                    "--ldconfig-cmd",
                     "/bin/true",
+                    "--sysext-cmd",
+                    str(fake_sysext),
                 ],
                 capture_output=True,
                 text=True,

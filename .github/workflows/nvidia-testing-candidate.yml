@@ -320,6 +320,7 @@ jobs:
           python3 - <<'PY'
           import json
           import os
+          import re
           from pathlib import Path
 
           receipt = json.loads((Path(os.environ["SCRATCH"]) / "receipt.json").read_text())
@@ -329,6 +330,24 @@ jobs:
                   if len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
                       raise ValueError("invalid public digest")
                   output.write(f"{name}={value}\n")
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              bundle_key = receipt["bundle_key"]
+              bundle_sha256 = receipt["bundle_sha256"]
+              if not isinstance(bundle_key, str) or not re.fullmatch(
+                  r"[A-Za-z0-9_./+~-]+", bundle_key
+              ):
+                  raise ValueError("invalid public bundle key")
+              if (
+                  not isinstance(bundle_sha256, str)
+                  or len(bundle_sha256) != 64
+                  or any(c not in "0123456789abcdef" for c in bundle_sha256)
+              ):
+                  raise ValueError("invalid public digest")
+              with open(summary_path, "a", encoding="utf-8") as summary:
+                  summary.write("### NVIDIA Testing Bundle\n\n")
+                  summary.write(f"- `bundle_key`: `{bundle_key}`\n")
+                  summary.write(f"- `bundle_sha256`: `{bundle_sha256}`\n")
           PY
       - name: Attest public receipt
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6

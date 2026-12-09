@@ -148,6 +148,14 @@ class NvidiaHandoffServiceTest(unittest.TestCase):
             extensions.chmod(int(service["RuntimeDirectoryMode"], 8))
             self.assertEqual(stat.S_IMODE(extensions.stat().st_mode), 0o755)
             self.assertEqual(list(extensions.iterdir()), [])
+            fake_sysext = root / "sysext"
+            fake_sysext.write_text(
+                "#!/usr/bin/python3\n"
+                "import json, sys\n"
+                "if sys.argv[1:] == ['status', '--json=short']:\n"
+                "    print(json.dumps([{'hierarchy': '/usr', 'extensions': ['luminus-nvidia'], 'since': None}]))\n"
+            )
+            fake_sysext.chmod(0o755)
             result = subprocess.run(
                 [
                     str(SYSTEM / service["ExecStart"].lstrip("/")),
@@ -161,8 +169,10 @@ class NvidiaHandoffServiceTest(unittest.TestCase):
                     digest,
                     "--booted-kernel",
                     kernel,
-                    "--sysext-cmd",
+                    "--ldconfig-cmd",
                     "/bin/true",
+                    "--sysext-cmd",
+                    str(fake_sysext),
                 ],
                 capture_output=True,
                 text=True,

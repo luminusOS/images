@@ -21,6 +21,7 @@ HASH = re.compile(r"[0-9a-f]{64}")
 LIMIT = 2 << 30
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 EXTENSION = "luminus-nvidia.raw"
+EXTENSION_NAME = EXTENSION.removesuffix(".raw")
 MODULE_DEPS = ("video", "drm_display_helper", "drm_ttm_helper")
 DEFAULT_FIRMWARE_DIR = "/run/luminusos/firmware"
 DEFAULT_FIRMWARE_PARAM = "/sys/module/firmware_class/parameters/path"
@@ -28,6 +29,7 @@ DEFAULT_MODPROBE_CONF = "/run/modprobe.d/luminusos-nvidia.conf"
 DEFAULT_KEYRING = "/usr/share/luminusos/sysupdate/luminusos.pgp"
 DEFAULT_VERIFY_PAIR = "/usr/libexec/luminusos/verify-pair"
 DEFAULT_LOAD_PAIR = "/usr/libexec/luminusos/load-pair"
+DEFAULT_LDCONFIG = "/usr/sbin/ldconfig"
 SELINUX_ENFORCE = Path("/sys/fs/selinux/enforce")
 SELINUX_FIRMWARE_CONTEXT = b"system_u:object_r:lib_t:s0\0"
 HELPER_TERM_GRACE = 5.0
@@ -503,56 +505,146 @@ def run_helper_command(
         return code, stderr_text
 
 
-def run_child(command: list[str], timeout: float, *, cancellation: bool = True) -> None:
+def _run_managed(
+    command: list[str],
+    timeout: float,
+    *,
+    cancellation: bool = True,
+    capture_stdout: bool = False,
+) -> tuple[int, str, str]:
     def child_setup() -> None:
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
         signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
 
-    oldmask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
-    try:
-        process = subprocess.Popen(
-            command,
-            env=ENV,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-            preexec_fn=child_setup,  # noqa: PLW1509
+    with contextlib.ExitStack() as stack:
+        stdout_file = (
+            stack.enter_context(tempfile.TemporaryFile()) if capture_stdout else None
         )
-    except BaseException:
-        signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
-        raise
+        stderr_file = stack.enter_context(tempfile.TemporaryFile())
+        oldmask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+        try:
+            process = subprocess.Popen(
+                command,
+                env=ENV,
+                stdin=subprocess.DEVNULL,
+                stdout=stdout_file if stdout_file is not None else subprocess.DEVNULL,
+                stderr=stderr_file,
+                start_new_session=True,
+                preexec_fn=child_setup,  # noqa: PLW1509
+            )
+        except BaseException:
+            signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
+            raise
+        try:
+            signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
+            deadline = time.monotonic() + timeout
+            while True:
+                if cancellation and signal.SIGTERM in signal.sigpending():
+                    signal.sigwait({signal.SIGTERM})
+                    raise InterruptedError("SIGTERM")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command[0], timeout)
+                try:
+                    result = process.wait(timeout=min(0.1, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException:
+            term_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+            try:
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    process.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait()
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, term_mask)
+            raise
+        stdout_text = ""
+        if stdout_file is not None:
+            stdout_file.seek(0)
+            stdout_text = stdout_file.read(65536).decode("utf-8", errors="replace")
+        stderr_file.seek(0)
+        stderr_text = stderr_file.read(65536).decode("utf-8", errors="replace")
+        return result, stdout_text, stderr_text
+
+
+def run_child(command: list[str], timeout: float, *, cancellation: bool = True) -> None:
+    result, _stdout, stderr_text = _run_managed(
+        command, timeout, cancellation=cancellation
+    )
+    if result:
+        detail = sanitize_detail(stderr_text)
+        msg = (
+            f"systemd-sysext refresh failed: {detail}"
+            if detail
+            else "systemd-sysext refresh failed"
+        )
+        raise RuntimeError(msg)
+
+
+def verify_sysext_merged(sysext_cmd: str, timeout: float) -> None:
+    result, stdout_text, stderr_text = _run_managed(
+        [sysext_cmd, "status", "--json=short"],
+        timeout,
+        capture_stdout=True,
+    )
+    if result:
+        detail = sanitize_detail(stderr_text)
+        msg = (
+            f"systemd-sysext status failed: {detail}"
+            if detail
+            else "systemd-sysext status failed"
+        )
+        raise RuntimeError(msg)
     try:
-        signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
-        deadline = time.monotonic() + timeout
-        while True:
-            if cancellation and signal.SIGTERM in signal.sigpending():
-                signal.sigwait({signal.SIGTERM})
-                raise InterruptedError("SIGTERM")
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise subprocess.TimeoutExpired(command[0], timeout)
-            try:
-                result = process.wait(timeout=min(0.1, remaining))
-                break
-            except subprocess.TimeoutExpired:
-                continue
-        if result:
-            raise RuntimeError("systemd-sysext refresh failed")
-    except BaseException:
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        try:
-            process.wait(timeout=1)
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.wait()
+        entries = json.loads(
+            stdout_text,
+            object_pairs_hook=unique_object,
+            parse_constant=lambda _: (_ for _ in ()).throw(ValueError("invalid JSON")),
+        )
+    except ValueError as error:
+        raise RuntimeError("invalid systemd-sysext status output") from error
+    if not isinstance(entries, list):
+        raise RuntimeError("invalid systemd-sysext status output")  # noqa: TRY004
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("hierarchy") != "/usr":
+            continue
+        extensions = entry.get("extensions")
+        if isinstance(extensions, list) and EXTENSION_NAME in extensions:
+            return
+    raise RuntimeError(f"{EXTENSION_NAME} extension not merged into /usr")
+
+
+def run_ldconfig(ldconfig_cmd: str, timeout: float) -> None:
+    if not ldconfig_cmd or not os.access(ldconfig_cmd, os.X_OK):
+        return
+    try:
+        result, _stdout, stderr_text = _run_managed([ldconfig_cmd, "-X"], timeout)
+    except InterruptedError:
         raise
+    except (OSError, subprocess.SubprocessError) as error:
+        print(
+            f"nvidia-handoff-activate: ldconfig failed: {error}",
+            file=sys.stderr,
+        )
+        return
+    if result != 0:
+        detail = sanitize_detail(stderr_text)
+        msg = (
+            f"ldconfig failed ({result}): {detail}"
+            if detail
+            else f"ldconfig failed ({result})"
+        )
+        print(f"nvidia-handoff-activate: {msg}", file=sys.stderr)
 
 
 def booted_digest(command: str) -> str:
@@ -780,7 +872,9 @@ def verify_and_load_modules(
                 fallback_to_nouveau(
                     args.modprobe_conf, args.modprobe_cmd, args.udevadm_cmd
                 )
-                msg = f"module load failed: {detail}" if detail else "module load failed"
+                msg = (
+                    f"module load failed: {detail}" if detail else "module load failed"
+                )
                 print(f"nvidia-handoff-activate: {msg}", file=sys.stderr)
                 return 1
             ensure_partial_load_marker(
@@ -816,9 +910,7 @@ def verify_and_load_modules(
                 restore_param=True,
             )
         elif created_fw_dirs:
-            rollback_firmware(
-                firmware_param, b"", created_fw_dirs, restore_param=False
-            )
+            rollback_firmware(firmware_param, b"", created_fw_dirs, restore_param=False)
         print(f"nvidia-handoff-activate: {error}", file=sys.stderr)
         return 1
     except (
@@ -851,9 +943,7 @@ def verify_and_load_modules(
                 restore_param=True,
             )
         elif created_fw_dirs:
-            rollback_firmware(
-                firmware_param, b"", created_fw_dirs, restore_param=False
-            )
+            rollback_firmware(firmware_param, b"", created_fw_dirs, restore_param=False)
         fallback_to_nouveau(args.modprobe_conf, args.modprobe_cmd, args.udevadm_cmd)
         print(f"nvidia-handoff-activate: {error}", file=sys.stderr)
         return 1
@@ -914,6 +1004,8 @@ def activate(
             raise InterruptedError("SIGTERM")
         sysext_attempted = True
         run_child([args.sysext_cmd, "refresh"], args.timeout)
+        verify_sysext_merged(args.sysext_cmd, args.timeout)
+        run_ldconfig(args.ldconfig_cmd, args.timeout)
         result = {
             key: record[key] for key in ("digest", "kernel", "driver", "runtime_sha256")
         }
@@ -1044,6 +1136,7 @@ def main() -> int:
     parser.add_argument("--modprobe-cmd", default="/usr/sbin/modprobe")
     parser.add_argument("--udevadm-cmd", default="/usr/bin/udevadm")
     parser.add_argument("--restorecon-cmd", default="/usr/sbin/restorecon")
+    parser.add_argument("--ldconfig-cmd", default=DEFAULT_LDCONFIG)
     parser.add_argument("--dev-dir", default="/dev")
     parser.add_argument("--proc-dir", default="/proc")
     parser.add_argument("--booted-digest")
