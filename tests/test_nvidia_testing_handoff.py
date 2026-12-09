@@ -1,3 +1,4 @@
+import datetime
 import gzip
 import hashlib
 import http.server
@@ -290,6 +291,7 @@ class WorkflowHardeningTests(unittest.TestCase):
             receipt = {
                 "bundle_key": bundle_key,
                 "bundle_sha256": bundle_sha,
+                "revision": 7,
                 "artifacts": {
                     "snapshot.json": "b" * 64,
                     "binding.json": "c" * 64,
@@ -312,6 +314,7 @@ class WorkflowHardeningTests(unittest.TestCase):
             summary_text = gh_summary.read_text()
             self.assertIn(bundle_key, summary_text)
             self.assertIn(bundle_sha, summary_text)
+            self.assertIn("- `revision`: `7`", summary_text)
 
 
 @contextmanager
@@ -609,7 +612,7 @@ class ArchiveTests(unittest.TestCase):
             )
             self.assertEqual(
                 release.read_text(),
-                "ID=fedora\nVERSION_ID=45\nSYSEXT_LEVEL=45.abcdef123456\nARCHITECTURE=x86-64\nEXTENSION_RELOAD_MANAGER=1\n",
+                "ID=fedora\nVERSION_ID=45\nARCHITECTURE=x86-64\nEXTENSION_RELOAD_MANAGER=1\n",
             )
 
     def test_runtime_permissions_and_file_contexts_under_umask_077(self):
@@ -1209,8 +1212,11 @@ class SignStageTests(unittest.TestCase):
                     Path(command[-1])
                     / "usr/lib/extension-release.d/extension-release.luminus-nvidia"
                 )
-                self.assertIn("SYSEXT_LEVEL=45.abcdef123456", release.read_text())
-                self.assertIn("ARCHITECTURE=x86-64", release.read_text())
+                release_text = release.read_text()
+                self.assertNotIn("SYSEXT_LEVEL=", release_text)
+                self.assertIn("ID=fedora\n", release_text)
+                self.assertIn("VERSION_ID=45\n", release_text)
+                self.assertIn("ARCHITECTURE=x86-64\n", release_text)
                 Path(command[-2]).write_bytes(
                     b"\0" * 1024 + bytes.fromhex("e2e1f5e0") + b"\0" * 124
                 )
@@ -1421,6 +1427,29 @@ class SnapshotHandoffTests(PairTestCase):
                 self.assertEqual(data["image_digest"], "sha256:" + "a" * 64)
                 self.assertEqual(data["version"], VERSION)
                 self.assertEqual(data["kernel"], KERNEL)
+                self.assertEqual(data["revision"], 1)
+                self.assertEqual(data["revision_dir"], "rev_620.70.06-1")
+                self.assertEqual(
+                    data["sysupdate_prefix"],
+                    f"sysupdate/testing/nvidia/{KERNEL}/x86-64/"
+                    f"{handoff.CERTIFICATE_SHA256[:16]}",
+                )
+                self.assertEqual(json.loads(files["binding.json"])["schema"], 1)
+                self.assertEqual(
+                    json.loads(files["sysupdate-binding.json"])["schema"], 2
+                )
+                _best_before, revisions = handoff.parse_sysupdate_sums(
+                    files["sysupdate-SHA256SUMS"]
+                )
+                self.assertEqual(
+                    revisions["rev_620.70.06-1"],
+                    {
+                        name: data["artifacts"][
+                            f"sysupdate-{name}" if name.startswith("binding.") else name
+                        ]
+                        for name in handoff.REVISION_NAMES
+                    },
+                )
                 self.assertEqual(
                     data["bundle_key"], handler.received_path.split("/", 2)[2]
                 )
@@ -1439,6 +1468,262 @@ class SnapshotHandoffTests(PairTestCase):
                 capture_output=True,
                 check=True,
             )
+
+
+class SysupdateIndexTests(unittest.TestCase):
+    def _rev_hashes(self, tag: str) -> dict[str, str]:
+        return {
+            name: hashlib.sha256(f"{tag}:{name}".encode()).hexdigest()
+            for name in handoff.REVISION_NAMES
+        }
+
+    def test_merge_retains_revisions_prunes_oldest_and_formats_best_before(self):
+        rev1 = self._rev_hashes("r1")
+        sums1 = handoff.merge_sysupdate_sums(
+            "rev_620.70.06-1",
+            rev1,
+            best_before=datetime.date(2027, 1, 8),
+        )
+        lines1 = sums1.decode("ascii").splitlines()
+        self.assertEqual(
+            lines1[0],
+            f"{'0' * 64}  BEST-BEFORE-2027-01-08",
+        )
+        bb1, parsed1 = handoff.parse_sysupdate_sums(sums1)
+        self.assertEqual(bb1, "2027-01-08")
+        self.assertEqual(parsed1, {"rev_620.70.06-1": rev1})
+
+        # Idempotent re-merge with identical digests succeeds
+        sums_same = handoff.merge_sysupdate_sums(
+            "rev_620.70.06-1",
+            rev1,
+            existing_sums=sums1,
+            best_before=datetime.date(2027, 1, 9),
+        )
+        bb_same, parsed_same = handoff.parse_sysupdate_sums(sums_same)
+        self.assertEqual(bb_same, "2027-01-09")
+        self.assertEqual(parsed_same, {"rev_620.70.06-1": rev1})
+
+        # Conflicting digest for existing rev 1 fails closed
+        bad_rev1 = {**rev1, "runtime.raw": "f" * 64}
+        with self.assertRaisesRegex(ValueError, "conflicting digest"):
+            handoff.merge_sysupdate_sums(
+                "rev_620.70.06-1",
+                bad_rev1,
+                existing_sums=sums1,
+            )
+
+        # Merging rev 2..6 with max_revisions=5 keeps latest 5 (drops rev 1)
+        current = sums1
+        for i in range(2, 7):
+            current = handoff.merge_sysupdate_sums(
+                f"rev_620.70.06-{i}",
+                self._rev_hashes(f"r{i}"),
+                existing_sums=current,
+                best_before=datetime.date(2027, 1, 15),
+                max_revisions=5,
+            )
+        _bb, parsed = handoff.parse_sysupdate_sums(current)
+        self.assertEqual(
+            set(parsed),
+            {f"rev_620.70.06-{i}" for i in range(2, 7)},
+        )
+
+    def test_parse_rejects_malformed_and_traversal_sums(self):
+        rev1 = self._rev_hashes("r1")
+        valid = handoff.merge_sysupdate_sums(
+            "rev_620.70.06-1", rev1, best_before=datetime.date(2027, 1, 8)
+        ).decode("ascii")
+        bad_cases = [
+            b"",
+            b"not a checksum\n",
+            f"{'1' * 64}  BEST-BEFORE-2027-01-08\n{valid}".encode(),
+            f"{'0' * 64}  BEST-BEFORE-2027-02-30\n{valid}".encode(),
+            f"{'0' * 64}  BEST-BEFORE-2027-01-08\n{valid}".encode(),
+            f"{'a' * 64}  ../escape/runtime.raw\n".encode(),
+            f"{'a' * 64}  rev_620.70.06-1/runtime.raw\n".encode(),
+        ]
+        for payload in bad_cases:
+            with self.subTest(payload=payload[:40]), self.assertRaises(ValueError):
+                handoff.parse_sysupdate_sums(payload)
+
+    def merge(self, rev_dir, existing=None):
+        return handoff.merge_sysupdate_sums(
+            rev_dir,
+            self._rev_hashes(rev_dir),
+            existing_sums=existing,
+            best_before=datetime.date(2027, 1, 8),
+        )
+
+    def revisions(self, sums):
+        return set(handoff.parse_sysupdate_sums(sums)[1])
+
+    def test_revisions_order_numerically(self):
+        for older, newer in (
+            ("rev_620.70.06-9", "rev_620.70.06-10"),
+            ("rev_999.10-1", "rev_1000.10-1"),
+        ):
+            with self.subTest(newer=newer):
+                sums = self.merge(newer, self.merge(older))
+                self.assertEqual(self.revisions(sums), {older, newer})
+                with self.assertRaisesRegex(ValueError, "sorts below"):
+                    self.merge(older, self.merge(newer))
+
+    def test_retention_prunes_the_numerically_lowest(self):
+        for names in (
+            [f"rev_620.70.06-{i}" for i in range(7, 13)],
+            [f"rev_{i}.10-1" for i in range(997, 1003)],
+        ):
+            with self.subTest(newest=names[-1]):
+                sums = None
+                for name in names:
+                    previous, sums = sums, self.merge(name, sums)
+                self.assertEqual(self.revisions(sums), set(names[1:]))
+                handoff.check_index_successor(sums, names[-1], previous)
+
+    def test_index_successor_only_allows_additions_and_retention(self):
+        one = self.merge("rev_620.70.06-1")
+        two = self.merge("rev_620.70.06-2", one)
+        three = self.merge("rev_620.70.06-3", two)
+        handoff.check_index_successor(three, "rev_620.70.06-3", two)
+        for new, rev_dir, live, pattern in (
+            (self.merge("rev_620.70.06-2"), "rev_620.70.06-2", one, "drops"),
+            (three, "rev_620.70.06-3", one, "not published"),
+            (one, "rev_620.70.06-1", two, "drops"),
+            (
+                handoff.merge_sysupdate_sums(
+                    "rev_620.70.06-1",
+                    self._rev_hashes("other"),
+                    best_before=datetime.date(2027, 1, 8),
+                ),
+                "rev_620.70.06-1",
+                one,
+                "changes",
+            ),
+        ):
+            with (
+                self.subTest(pattern=pattern),
+                self.assertRaisesRegex(ValueError, pattern),
+            ):
+                handoff.check_index_successor(new, rev_dir, live)
+
+    def test_fetch_verified_existing_sums(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            home = root / "gpg"
+            home.mkdir(mode=0o700)
+            env = {
+                "PATH": os.environ.get("PATH", os.defpath),
+                "HOME": str(home),
+                "GNUPGHOME": str(home),
+            }
+
+            def gpg(*args):
+                return subprocess.run(
+                    ["gpg", "--batch", "--yes", "--pinentry-mode", "loopback", *args],
+                    env=env,
+                    check=True,
+                    capture_output=True,
+                ).stdout
+
+            def sign(data, user):
+                (root / "data").write_bytes(data)
+                gpg(
+                    "--passphrase",
+                    "",
+                    "--local-user",
+                    user,
+                    "--output",
+                    str(root / "data.gpg"),
+                    "--detach-sign",
+                    str(root / "data"),
+                )
+                return (root / "data.gpg").read_bytes()
+
+            try:
+                fingerprints = []
+                for user in ("expected@example.invalid", "other@example.invalid"):
+                    gpg(
+                        "--passphrase",
+                        "",
+                        "--quick-generate-key",
+                        user,
+                        "ed25519",
+                        "sign",
+                        "0",
+                    )
+                    listing = gpg("--with-colons", "--list-secret-keys", user)
+                    fingerprints.append(
+                        next(
+                            line.split(":")[9]
+                            for line in listing.decode().splitlines()
+                            if line.startswith("fpr:")
+                        )
+                    )
+                expected, other = fingerprints
+                keyring = root / "pub.pgp"
+                keyring.write_bytes(gpg("--export"))
+                binding = b"binding\n"
+                hashes = self._rev_hashes("r1")
+                hashes["binding.json"] = hashlib.sha256(binding).hexdigest()
+                sums = handoff.merge_sysupdate_sums(
+                    "rev_620.70.06-1",
+                    hashes,
+                    best_before=datetime.date(2027, 1, 8),
+                )
+                prefix = handoff.sysupdate_prefix(
+                    "testing", "7.3.8-300.fc45.x86_64", "x86_64", "a" * 64
+                )
+                served = {
+                    f"/{prefix}/SHA256SUMS": sums,
+                    f"/{prefix}/SHA256SUMS.gpg": sign(sums, expected),
+                    f"/{prefix}/rev_620.70.06-1/binding.json": binding,
+                }
+
+                with r2_server() as (url, handler):
+
+                    def fetch(objects):
+                        handler.objects = objects
+                        return handoff.fetch_verified_existing_sums(
+                            url,
+                            prefix,
+                            keyring,
+                            root,
+                            expected_fingerprint=expected,
+                        )
+
+                    self.assertIsNone(fetch({"/unrelated": b"x"}))
+                    self.assertEqual(fetch(served), sums)
+                    binding_key = f"/{prefix}/rev_620.70.06-1/binding.json"
+                    without_binding = dict(served)
+                    del without_binding[binding_key]
+                    for objects, pattern in (
+                        (
+                            {**served, f"/{prefix}/SHA256SUMS": sums + b"#\n"},
+                            "signature invalid",
+                        ),
+                        (
+                            {**served, f"/{prefix}/SHA256SUMS.gpg": sign(sums, other)},
+                            "signer mismatch",
+                        ),
+                        ({f"/{prefix}/SHA256SUMS": sums}, "incomplete existing"),
+                        (without_binding, "not under this prefix"),
+                        (
+                            {**served, binding_key: b"another kernel"},
+                            "not under this prefix",
+                        ),
+                    ):
+                        with (
+                            self.subTest(pattern=pattern),
+                            self.assertRaisesRegex(ValueError, pattern),
+                        ):
+                            fetch(objects)
+            finally:
+                subprocess.run(
+                    ["gpgconf", "--homedir", str(home), "--kill", "gpg-agent"],
+                    env=env,
+                    check=False,
+                )
 
 
 if __name__ == "__main__":

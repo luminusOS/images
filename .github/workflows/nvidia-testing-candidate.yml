@@ -47,6 +47,11 @@ on:
         description: HTTPS URL of the matching kernel-devel RPM
         required: true
         type: string
+      revision:
+        description: Driver revision number for this kernel and driver version
+        required: false
+        default: '1'
+        type: string
 
 permissions: {}
 
@@ -295,6 +300,7 @@ jobs:
           IMAGE_DIGEST: ${{ needs.sign-modules.outputs.image_digest }}
           VERSION: ${{ needs.sign-modules.outputs.version }}
           KERNEL: ${{ needs.sign-modules.outputs.kernel }}
+          REVISION: ${{ inputs.revision }}
           TESTING_FEATURE_OPENPGP_KEY: ${{ secrets.TESTING_FEATURE_OPENPGP_KEY }}
           TESTING_FEATURE_OPENPGP_PASSPHRASE: ${{ secrets.TESTING_FEATURE_OPENPGP_PASSPHRASE }}
           TESTING_FEATURE_OPENPGP_FINGERPRINT: ${{ vars.TESTING_FEATURE_OPENPGP_FINGERPRINT }}
@@ -308,11 +314,16 @@ jobs:
           umask 077
           export TMPDIR="$SCRATCH"
           test "$TESTING_FEATURE_R2_BUCKET" = luminusos-testing-features
+          revision="${REVISION:-1}"
+          [[ "$revision" =~ ^[1-9][0-9]*$ ]]
           python3 .github/scripts/workflow/nvidia_testing_handoff.py snapshot-and-bundle \
             --signed-key "$SIGNED_KEY" --signed-sha256 "$SIGNED_SHA256" --signed-size "$SIGNED_SIZE" \
             --early-sha256 "$EARLY_SHA256" --runtime-sha256 "$RUNTIME_SHA256" \
             --source-sha256 "$SOURCE_SHA256" --manifest-sha256 "$MANIFEST_SHA256" \
             --image-digest "$IMAGE_DIGEST" --version "$VERSION" --kernel "$KERNEL" \
+            --revision "$revision" \
+            --cert editions/workstation/files/system/usr/share/luminusos/secureboot/nvidia-module-signing.der \
+            --existing-index-base-url https://download.luminusos.org \
             --repository "$GITHUB_REPOSITORY" --workflow .github/workflows/nvidia-testing-candidate.yml \
             --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --keyring editions/workstation/sysext/testing-feature-staging.pgp \
@@ -348,6 +359,10 @@ jobs:
                   summary.write("### NVIDIA Testing Bundle\n\n")
                   summary.write(f"- `bundle_key`: `{bundle_key}`\n")
                   summary.write(f"- `bundle_sha256`: `{bundle_sha256}`\n")
+                  revision = receipt["revision"]
+                  if type(revision) is not int or not 1 <= revision <= 999999:
+                      raise ValueError("invalid public revision")
+                  summary.write(f"- `revision`: `{revision}`\n")
           PY
       - name: Attest public receipt
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
