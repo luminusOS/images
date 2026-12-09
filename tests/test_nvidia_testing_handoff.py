@@ -8,6 +8,8 @@ import os
 import re
 import runpy
 import shutil
+import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -270,6 +272,47 @@ class WorkflowHardeningTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(scripts)
 
+    def test_stage_snapshot_writes_public_bundle_summary(self):
+        job = self.jobs["stage-snapshot"]
+        source = job.split("          python3 - <<'PY'\n", 1)[1].split(
+            "\n          PY", 1
+        )[0]
+        source = textwrap.dedent(source)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            script = root / "summary.py"
+            script.write_text(source)
+            bundle_key = (
+                "nvidia-testing-bundles/45.20261209.1/7.3.8-300.fc45.x86_64/1/1/"
+                "nvidia-testing-bundle.tar"
+            )
+            bundle_sha = "a" * 64
+            receipt = {
+                "bundle_key": bundle_key,
+                "bundle_sha256": bundle_sha,
+                "artifacts": {
+                    "snapshot.json": "b" * 64,
+                    "binding.json": "c" * 64,
+                },
+            }
+            (root / "receipt.json").write_text(json.dumps(receipt))
+            gh_output = root / "github-output"
+            gh_summary = root / "github-summary"
+            env = {
+                "SCRATCH": temp,
+                "GITHUB_OUTPUT": str(gh_output),
+                "GITHUB_STEP_SUMMARY": str(gh_summary),
+            }
+            with patch.dict(os.environ, env):
+                runpy.run_path(str(script))
+            self.assertEqual(
+                gh_output.read_text(),
+                f"snapshot_sha256={'b' * 64}\nbinding_sha256={'c' * 64}\n",
+            )
+            summary_text = gh_summary.read_text()
+            self.assertIn(bundle_key, summary_text)
+            self.assertIn(bundle_sha, summary_text)
+
 
 @contextmanager
 def r2_server():
@@ -510,7 +553,7 @@ class ArchiveTests(unittest.TestCase):
                         tar.addfile(entry)
 
                 def mkfs(args, **kwargs):
-                    Path(args[3]).write_bytes(
+                    Path(args[-2]).write_bytes(
                         b"\0" * 1024 + bytes.fromhex("e2e1f5e0") + b"\0" * 124
                     )
 
@@ -545,8 +588,14 @@ class ArchiveTests(unittest.TestCase):
                 tar.addfile(link)
 
             def fake_mkfs(args, **kwargs):
-                self.assertEqual(args[:3], ["mkfs.erofs", "--quiet", "-zlz4hc"])
-                Path(args[3]).write_bytes(
+                self.assertEqual(
+                    args[:4], ["mkfs.erofs", "--quiet", "-zlz4hc", "--all-root"]
+                )
+                self.assertTrue(args[4].startswith("--file-contexts="))
+                fc_path = Path(args[4].split("=", 1)[1])
+                self.assertEqual(fc_path.parent, root)
+                self.assertTrue(fc_path.is_file())
+                Path(args[-2]).write_bytes(
                     b"\0" * 1024 + bytes.fromhex("e2e1f5e0") + b"\0" * 124
                 )
 
@@ -560,8 +609,228 @@ class ArchiveTests(unittest.TestCase):
             )
             self.assertEqual(
                 release.read_text(),
-                "ID=fedora\nVERSION_ID=45\nSYSEXT_LEVEL=45.abcdef123456\nARCHITECTURE=x86_64\nEXTENSION_RELOAD_MANAGER=1\n",
+                "ID=fedora\nVERSION_ID=45\nSYSEXT_LEVEL=45.abcdef123456\nARCHITECTURE=x86-64\nEXTENSION_RELOAD_MANAGER=1\n",
             )
+
+    def test_runtime_permissions_and_file_contexts_under_umask_077(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "runtime.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                for name, mode, data in (
+                    ("usr/bin/nvidia-smi", 0o755, b"bin"),
+                    ("usr/lib64/libEGL_nvidia.so.620.70.06", 0o755, b"egl"),
+                    ("usr/lib64/libcuda.so.1", 0o755, b"cuda"),
+                    ("usr/lib64/gbm/nvidia-drm_gbm.so", 0o755, b"gbm"),
+                    ("usr/share/vulkan/icd.d/nvidia_icd.json", 0o644, b"{}"),
+                ):
+                    entry = tarfile.TarInfo(name)
+                    entry.mode = mode
+                    entry.size = len(data)
+                    tar.addfile(entry, io.BytesIO(data))
+                link = tarfile.TarInfo("usr/lib64/libEGL_nvidia.so.0")
+                link.type = tarfile.SYMTYPE
+                link.linkname = "libEGL_nvidia.so.620.70.06"
+                tar.addfile(link)
+
+            seen_fc: list[Path] = []
+            fc_content: list[str] = []
+
+            def fake_mkfs(args, **kwargs):
+                self.assertEqual(
+                    args[:4], ["mkfs.erofs", "--quiet", "-zlz4hc", "--all-root"]
+                )
+                self.assertTrue(args[4].startswith("--file-contexts="))
+                fc_path = Path(args[4].split("=", 1)[1])
+                self.assertEqual(fc_path.parent, root)
+                self.assertNotIn(root / "tree", fc_path.parents)
+                seen_fc.append(fc_path)
+                fc_content.append(fc_path.read_text(encoding="utf-8"))
+                Path(args[-2]).write_bytes(
+                    b"\0" * 1024 + bytes.fromhex("e2e1f5e0") + b"\0" * 124
+                )
+
+            old_umask = os.umask(0o077)
+            try:
+                with patch.object(handoff.subprocess, "run", side_effect=fake_mkfs):
+                    handoff.prepare_runtime(
+                        archive, root / "tree", root / "runtime.raw", "45.abcdef123456"
+                    )
+            finally:
+                os.umask(old_umask)
+
+            self.assertEqual(len(seen_fc), 1)
+            self.assertFalse(seen_fc[0].exists())
+            self.assertIn("system_u:object_r:root_t:s0", fc_content[0])
+            self.assertIn("system_u:object_r:bin_t:s0", fc_content[0])
+            self.assertIn("system_u:object_r:xserver_exec_t:s0", fc_content[0])
+            self.assertIn("system_u:object_r:lib_t:s0", fc_content[0])
+            self.assertIn("system_u:object_r:textrel_shlib_t:s0", fc_content[0])
+            self.assertIn("system_u:object_r:usr_t:s0", fc_content[0])
+
+            tree = root / "tree"
+            for rel_dir in (
+                ".",
+                "usr",
+                "usr/bin",
+                "usr/lib",
+                "usr/lib/extension-release.d",
+                "usr/lib64",
+                "usr/lib64/gbm",
+                "usr/share",
+                "usr/share/vulkan",
+                "usr/share/vulkan/icd.d",
+            ):
+                self.assertEqual(
+                    stat.S_IMODE((tree / rel_dir).stat().st_mode), 0o755, rel_dir
+                )
+            for rel_file, expected_mode in (
+                ("usr/bin/nvidia-smi", 0o755),
+                ("usr/lib64/libEGL_nvidia.so.620.70.06", 0o755),
+                ("usr/lib64/libcuda.so.1", 0o755),
+                ("usr/lib64/gbm/nvidia-drm_gbm.so", 0o755),
+                ("usr/share/vulkan/icd.d/nvidia_icd.json", 0o644),
+                (
+                    "usr/lib/extension-release.d/extension-release.luminus-nvidia",
+                    0o644,
+                ),
+            ):
+                self.assertEqual(
+                    stat.S_IMODE((tree / rel_file).stat().st_mode),
+                    expected_mode,
+                    rel_file,
+                )
+
+    @unittest.skipUnless(
+        shutil.which("mkfs.erofs") and shutil.which("dump.erofs"),
+        "erofs-utils required",
+    )
+    def test_runtime_real_erofs_under_umask_077(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "runtime.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                for name, mode, data in (
+                    ("usr/bin/nvidia-smi", 0o755, b"bin"),
+                    ("usr/lib64/libEGL_nvidia.so.620.70.06", 0o755, b"egl"),
+                    ("usr/lib64/libcuda.so.1", 0o755, b"cuda"),
+                    ("usr/lib64/gbm/nvidia-drm_gbm.so", 0o755, b"gbm"),
+                    ("usr/share/vulkan/icd.d/nvidia_icd.json", 0o644, b"{}"),
+                ):
+                    entry = tarfile.TarInfo(name)
+                    entry.mode = mode
+                    entry.size = len(data)
+                    tar.addfile(entry, io.BytesIO(data))
+                link = tarfile.TarInfo("usr/lib64/libEGL_nvidia.so.0")
+                link.type = tarfile.SYMTYPE
+                link.linkname = "libEGL_nvidia.so.620.70.06"
+                tar.addfile(link)
+
+            output = root / "runtime.raw"
+            old_umask = os.umask(0o077)
+            try:
+                handoff.prepare_runtime(
+                    archive, root / "tree", output, "45.abcdef123456"
+                )
+            finally:
+                os.umask(old_umask)
+
+            release_text = subprocess.check_output(
+                [
+                    "dump.erofs",
+                    "--cat",
+                    "--path=/usr/lib/extension-release.d/extension-release.luminus-nvidia",
+                    str(output),
+                ],
+                text=True,
+            )
+            self.assertIn("ARCHITECTURE=x86-64\n", release_text)
+
+            data = output.read_bytes()
+            magic, _csum, _compat, blkszbits = struct.unpack_from("<IIIB", data, 1024)
+            self.assertEqual(magic, 0xE0F5E1E2)
+            blksz = 1 << blkszbits
+            meta_blkaddr, xattr_blkaddr = struct.unpack_from("<II", data, 1024 + 40)
+
+            def parse_xattr(pos):
+                name_len, name_index, val_size = struct.unpack_from("<BBH", data, pos)
+                name = data[pos + 4 : pos + 4 + name_len].decode("ascii", "replace")
+                val = data[pos + 4 + name_len : pos + 4 + name_len + val_size]
+                next_pos = (pos + 4 + name_len + val_size + 3) & ~3
+                return name_index, name, val, next_pos
+
+            def inspect_path(path):
+                dump = subprocess.check_output(
+                    ["dump.erofs", f"--path={path}", str(output)], text=True
+                )
+                nid = int(re.search(r"NID:\s*(\d+)", dump).group(1))
+                off = meta_blkaddr * blksz + nid * 32
+                i_format, xcnt, i_mode = struct.unpack_from("<HHH", data, off)
+                if (i_format & 1) == 0:
+                    uid, gid = struct.unpack_from("<HH", data, off + 12)
+                    isize = 32
+                else:
+                    uid, gid = struct.unpack_from("<II", data, off + 24)
+                    isize = 64
+                self.assertGreater(xcnt, 0, path)
+                xoff = off + isize
+                xtotal = (xcnt - 1) * 4 + 12
+                shared_count = data[xoff + 4]
+                pos = xoff + 12
+                selinux = None
+                for _ in range(shared_count):
+                    sid = struct.unpack_from("<I", data, pos)[0]
+                    pos += 4
+                    idx, name, val, _ = parse_xattr(xattr_blkaddr * blksz + sid * 4)
+                    if idx == 6 and name == "selinux":
+                        selinux = val
+                end = xoff + xtotal
+                while pos < end:
+                    idx, name, val, pos = parse_xattr(pos)
+                    if idx == 6 and name == "selinux":
+                        selinux = val
+                return uid, gid, i_mode & 0o777, selinux
+
+            expected = {
+                "/": (0o755, b"system_u:object_r:root_t:s0"),
+                "/usr": (0o755, b"system_u:object_r:usr_t:s0"),
+                "/usr/bin": (0o755, b"system_u:object_r:bin_t:s0"),
+                "/usr/bin/nvidia-smi": (0o755, b"system_u:object_r:xserver_exec_t:s0"),
+                "/usr/lib": (0o755, b"system_u:object_r:lib_t:s0"),
+                "/usr/lib/extension-release.d": (0o755, b"system_u:object_r:lib_t:s0"),
+                "/usr/lib/extension-release.d/extension-release.luminus-nvidia": (
+                    0o644,
+                    b"system_u:object_r:lib_t:s0",
+                ),
+                "/usr/lib64": (0o755, b"system_u:object_r:lib_t:s0"),
+                "/usr/lib64/libEGL_nvidia.so.620.70.06": (
+                    0o755,
+                    b"system_u:object_r:lib_t:s0",
+                ),
+                "/usr/lib64/libEGL_nvidia.so.0": (
+                    0o777,
+                    b"system_u:object_r:lib_t:s0",
+                ),
+                "/usr/lib64/libcuda.so.1": (
+                    0o755,
+                    b"system_u:object_r:textrel_shlib_t:s0",
+                ),
+                "/usr/lib64/gbm": (0o755, b"system_u:object_r:lib_t:s0"),
+                "/usr/lib64/gbm/nvidia-drm_gbm.so": (
+                    0o755,
+                    b"system_u:object_r:lib_t:s0",
+                ),
+                "/usr/share": (0o755, b"system_u:object_r:usr_t:s0"),
+                "/usr/share/vulkan/icd.d/nvidia_icd.json": (
+                    0o644,
+                    b"system_u:object_r:usr_t:s0",
+                ),
+            }
+            for path, (expected_mode, expected_label) in expected.items():
+                uid, gid, mode, selinux = inspect_path(path)
+                self.assertEqual((uid, gid), (0, 0), path)
+                self.assertEqual(mode, expected_mode, path)
+                self.assertEqual(selinux, expected_label, path)
 
     def test_canonical_runtime_wrapper_and_metadata(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -579,7 +848,7 @@ class ArchiveTests(unittest.TestCase):
                     tar.addfile(entry, io.BytesIO(data))
 
             def mkfs(args, **kwargs):
-                Path(args[3]).write_bytes(
+                Path(args[-2]).write_bytes(
                     b"\0" * 1024 + bytes.fromhex("e2e1f5e0") + b"\0" * 124
                 )
 
@@ -715,7 +984,7 @@ class SignStageTests(unittest.TestCase):
             mkfs = root / "mkfs.erofs"
             mkfs.write_text(
                 "#!/usr/bin/env python3\nimport pathlib,sys\n"
-                "pathlib.Path(sys.argv[3]).write_bytes(b'\\0'*1024 + "
+                "pathlib.Path(sys.argv[-2]).write_bytes(b'\\0'*1024 + "
                 "bytes.fromhex('e2e1f5e0') + b'\\0'*124)\n"
             )
             mkfs.chmod(0o755)
@@ -937,11 +1206,12 @@ class SignStageTests(unittest.TestCase):
 
             def mkfs(command, **kwargs):
                 release = (
-                    Path(command[4])
+                    Path(command[-1])
                     / "usr/lib/extension-release.d/extension-release.luminus-nvidia"
                 )
                 self.assertIn("SYSEXT_LEVEL=45.abcdef123456", release.read_text())
-                Path(command[3]).write_bytes(
+                self.assertIn("ARCHITECTURE=x86-64", release.read_text())
+                Path(command[-2]).write_bytes(
                     b"\0" * 1024 + bytes.fromhex("e2e1f5e0") + b"\0" * 124
                 )
 

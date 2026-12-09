@@ -32,6 +32,20 @@ BUNDLE_NAMES = SIGNED_NAMES | frozenset(
     )
 )
 CERTIFICATE_SHA256 = "2ca997dfbf07eb866a9ff4bfde37c3980243712f02e399420aea38c6acb9eebc"
+RUNTIME_FILE_CONTEXTS = (
+    "/.*\tsystem_u:object_r:usr_t:s0\n"
+    "/\t-d\tsystem_u:object_r:root_t:s0\n"
+    "/usr\t-d\tsystem_u:object_r:usr_t:s0\n"
+    "/usr/bin(/.*)?\tsystem_u:object_r:bin_t:s0\n"
+    "/usr/bin/nvidia.*\t--\tsystem_u:object_r:xserver_exec_t:s0\n"
+    "/usr/lib(/.*)?\tsystem_u:object_r:lib_t:s0\n"
+    "/usr/lib64(/.*)?\tsystem_u:object_r:lib_t:s0\n"
+    r"/usr/lib64/libcuda\.so(\.[^/]*)*"
+    "\t--\tsystem_u:object_r:textrel_shlib_t:s0\n"
+    r"/usr/lib64/libnvidia\.so(\.[^/]*)*"
+    "\t--\tsystem_u:object_r:textrel_shlib_t:s0\n"
+    "/usr/share(/.*)?\tsystem_u:object_r:usr_t:s0\n"
+)
 
 
 def _r2_request(
@@ -208,7 +222,8 @@ def prepare_runtime(archive: Path, tree: Path, output: Path, version: str) -> No
         raise ValueError("invalid version")
     if output.exists() or output.is_symlink():
         raise ValueError("runtime already exists")
-    tree.mkdir(mode=0o700)
+    tree.mkdir(mode=0o755)
+    os.chmod(tree, 0o755)
     try:
         with (
             _open_regular(archive) as stream,
@@ -322,26 +337,49 @@ def prepare_runtime(archive: Path, tree: Path, output: Path, version: str) -> No
                     source = tar.extractfile(entry)
                     if source is None:
                         raise ValueError("missing runtime payload")
+                    file_mode = entry.mode & 0o755
                     fd = os.open(
                         destination,
                         os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                        entry.mode & 0o755,
+                        file_mode,
                     )
                     with source, os.fdopen(fd, "wb") as target:
+                        os.fchmod(target.fileno(), file_mode)
                         shutil.copyfileobj(source, target, 1024 * 1024)
         for ancestor in (tree / "usr", tree / "usr/lib"):
             if ancestor.is_symlink():
                 raise ValueError("symlink in extension release path")
         release = tree / "usr/lib/extension-release.d"
         release.mkdir(mode=0o755, parents=True)
-        (release / "extension-release.luminus-nvidia").write_text(
+        release_file = release / "extension-release.luminus-nvidia"
+        release_file.write_text(
             f"ID=fedora\nVERSION_ID=45\nSYSEXT_LEVEL={version}\n"
-            "ARCHITECTURE=x86_64\nEXTENSION_RELOAD_MANAGER=1\n",
+            "ARCHITECTURE=x86-64\nEXTENSION_RELOAD_MANAGER=1\n",
             encoding="utf-8",
         )
-        subprocess.run(
-            ["mkfs.erofs", "--quiet", "-zlz4hc", str(output), str(tree)], check=True
-        )
+        os.chmod(release_file, 0o644)
+        for dirpath, _dirnames, _filenames in os.walk(tree):
+            os.chmod(dirpath, 0o755)
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            prefix=".runtime-file-contexts-",
+            dir=tree.parent,
+        ) as file_contexts:
+            file_contexts.write(RUNTIME_FILE_CONTEXTS)
+            file_contexts.flush()
+            subprocess.run(
+                [
+                    "mkfs.erofs",
+                    "--quiet",
+                    "-zlz4hc",
+                    "--all-root",
+                    f"--file-contexts={file_contexts.name}",
+                    str(output),
+                    str(tree),
+                ],
+                check=True,
+            )
         with _open_regular(output) as image:
             size = os.fstat(image.fileno()).st_size
             image.seek(1024)
