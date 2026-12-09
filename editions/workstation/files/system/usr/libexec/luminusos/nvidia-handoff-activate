@@ -33,6 +33,7 @@ DEFAULT_LDCONFIG = "/usr/sbin/ldconfig"
 SELINUX_ENFORCE = Path("/sys/fs/selinux/enforce")
 SELINUX_FIRMWARE_CONTEXT = b"system_u:object_r:lib_t:s0\0"
 HELPER_TERM_GRACE = 5.0
+NVIDIA_GPU_MINOR_MAX = 247
 
 
 def interrupted(_signum: int, _frame: object) -> None:
@@ -285,7 +286,10 @@ def create_nvidia_device_nodes(
 ) -> list[str]:
     devices_path = Path(proc_dir) / "devices"
     if not devices_path.is_file():
-        return []
+        raise RuntimeError(f"missing proc devices file: {devices_path}")
+    nvidia_major: int | None = None
+    nvidiactl_major: int | None = None
+    modeset_major: int | None = None
     frontend_major: int | None = None
     uvm_major: int | None = None
     in_char = False
@@ -301,50 +305,99 @@ def create_nvidia_device_nodes(
         if not in_char or not line:
             continue
         parts = line.split()
-        if len(parts) != 2 or not parts[0].isdigit():
+        if len(parts) != 2 or not (parts[0].isascii() and parts[0].isdigit()):
             continue
         major = int(parts[0])
-        if parts[1] == "nvidia-frontend":
+        if major <= 0:
+            continue
+        if parts[1] == "nvidia":
+            nvidia_major = major
+        elif parts[1] == "nvidiactl":
+            nvidiactl_major = major
+        elif parts[1] == "nvidia-modeset":
+            modeset_major = major
+        elif parts[1] == "nvidia-frontend":
             frontend_major = major
         elif parts[1] == "nvidia-uvm":
             uvm_major = major
 
-    nodes: list[tuple[str, int, int]] = []
     if frontend_major is not None:
-        nodes.append(("nvidiactl", frontend_major, 255))
-        nodes.append(("nvidia-modeset", frontend_major, 254))
-        gpus_dir = Path(proc_dir) / "driver/nvidia/gpus"
-        if gpus_dir.is_dir():
-            minors: list[int] = []
-            for gpu in sorted(gpus_dir.iterdir()):
-                info_file = gpu / "information"
-                if not info_file.is_file():
-                    continue
-                text = info_file.read_text(encoding="utf-8", errors="replace")
-                match = re.search(r"^\s*Device Minor:\s*(\d+)\s*$", text, re.MULTILINE)
-                if match:
-                    minor = int(match.group(1))
-                    if 0 <= minor <= 253 and minor not in minors:
-                        minors.append(minor)
-            for minor in minors:
-                nodes.append((f"nvidia{minor}", frontend_major, minor))
+        if nvidia_major is None:
+            nvidia_major = frontend_major
+        if nvidiactl_major is None:
+            nvidiactl_major = frontend_major
+        if modeset_major is None:
+            modeset_major = frontend_major
+
+    if nvidia_major is None or nvidiactl_major is None or modeset_major is None:
+        missing = [
+            name
+            for name, value in (
+                ("nvidia", nvidia_major),
+                ("nvidiactl", nvidiactl_major),
+                ("nvidia-modeset", modeset_major),
+            )
+            if value is None
+        ]
+        raise RuntimeError(
+            "missing NVIDIA character device major(s) in /proc/devices: "
+            + ", ".join(missing)
+        )
+
+    gpus_dir = Path(proc_dir) / "driver/nvidia/gpus"
+    gpu_dirs = (
+        [entry for entry in sorted(gpus_dir.iterdir()) if entry.is_dir()]
+        if gpus_dir.is_dir()
+        else []
+    )
+    minors: list[int] = []
+    for gpu in gpu_dirs:
+        info_file = gpu / "information"
+        if not info_file.is_file():
+            continue
+        text = info_file.read_text(encoding="utf-8", errors="replace")
+        match = re.search(r"^\s*Device Minor:(.*)$", text, re.MULTILINE)
+        if match:
+            raw_minor = match.group(1).strip()
+            if not (raw_minor.isascii() and raw_minor.isdigit()):
+                raise ValueError(f"invalid NVIDIA GPU device minor: {raw_minor!r}")
+            minor = int(raw_minor)
+            if not 0 <= minor <= NVIDIA_GPU_MINOR_MAX:
+                raise ValueError(f"invalid NVIDIA GPU device minor: {minor}")
+            if minor not in minors:
+                minors.append(minor)
+    if not minors and len(gpu_dirs) == 1:
+        minors = [0]
+    if not minors:
+        raise RuntimeError(
+            "no NVIDIA GPU device nodes found under /proc/driver/nvidia/gpus"
+        )
+
+    nodes: list[tuple[str, int, int]] = [
+        ("nvidiactl", nvidiactl_major, 255),
+        ("nvidia-modeset", modeset_major, 254),
+    ]
+    for minor in minors:
+        nodes.append((f"nvidia{minor}", nvidia_major, minor))
     if uvm_major is not None:
         nodes.append(("nvidia-uvm", uvm_major, 0))
         nodes.append(("nvidia-uvm-tools", uvm_major, 1))
 
-    if not nodes:
-        return []
-
     target_nodes: list[str] = []
     dev_root = Path(dev_dir)
     dev_fd = directory_path(dev_dir)
+    created_nodes: list[str] = []
     try:
+        dev_info = os.fstat(dev_fd)
+        if dev_info.st_uid not in (0, os.geteuid()) or (dev_info.st_mode & 0o022) != 0:
+            raise ValueError("unsafe dev directory permissions")
         old_umask = os.umask(0)
         try:
             for name, major, minor in nodes:
                 expected_dev = os.makedev(major, minor)
                 try:
                     os.mknod(name, stat.S_IFCHR | 0o666, expected_dev, dir_fd=dev_fd)
+                    created_nodes.append(name)
                 except FileExistsError:
                     info = os.lstat(name, dir_fd=dev_fd)
                     if (
@@ -355,7 +408,13 @@ def create_nvidia_device_nodes(
                         raise ValueError(
                             f"unexpected existing device node: {name}"
                         ) from None
+                os.chmod(name, 0o666, dir_fd=dev_fd)
                 target_nodes.append(str(dev_root / name))
+        except BaseException:
+            for name in reversed(created_nodes):
+                with contextlib.suppress(OSError):
+                    os.unlink(name, dir_fd=dev_fd)
+            raise
         finally:
             os.umask(old_umask)
     finally:
@@ -379,6 +438,8 @@ def create_nvidia_device_nodes(
                     f"nvidia-handoff-activate: restorecon failed ({relabeled.returncode}): {detail}",
                     file=sys.stderr,
                 )
+        except InterruptedError:
+            raise
         except (OSError, subprocess.SubprocessError) as error:
             print(
                 f"nvidia-handoff-activate: restorecon failed: {error}",
@@ -399,6 +460,33 @@ def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
             raise ValueError("duplicate JSON key")
         result[key] = value
     return result
+
+
+def needs_device_nodes_retry(directory: int) -> bool:
+    try:
+        fd = os.open("runtime-handoff-failed.json", FILE_FLAGS, dir_fd=directory)
+    except FileNotFoundError:
+        return False
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 65536:
+            raise ValueError("invalid failure record file")
+        with os.fdopen(os.dup(fd), "rb") as source:
+            data = source.read(65537)
+        if len(data) > 65536:
+            raise ValueError("invalid failure record file")
+    finally:
+        os.close(fd)
+    record = json.loads(
+        data,
+        object_pairs_hook=unique_object,
+        parse_constant=lambda _: (_ for _ in ()).throw(ValueError("invalid JSON")),
+    )
+    if not isinstance(record, dict) or not all(
+        isinstance(value, str) for value in record.values()
+    ):
+        raise ValueError("invalid failure record schema")
+    return record.get("stage") == "device-nodes"
 
 
 def read_handoff(directory: int) -> dict[str, str] | None:
@@ -1160,11 +1248,14 @@ def main() -> int:
         except FileNotFoundError:
             handoff_fd = None
         try:
+            need_device_nodes = False
             if handoff_fd is not None:
                 info = os.fstat(handoff_fd)
                 if info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022:
                     raise ValueError("unsafe handoff directory")
                 record = read_handoff(handoff_fd)
+                if record is not None:
+                    need_device_nodes = needs_device_nodes_retry(handoff_fd)
             if record is None:
                 nvidia_enabled, safe_mode = parse_cmdline(args.cmdline_path)
                 if safe_mode:
@@ -1205,12 +1296,29 @@ def main() -> int:
                 )
                 if code != 0:
                     return code
-                create_nvidia_device_nodes(
-                    args.proc_dir, args.dev_dir, args.restorecon_cmd
-                )
+                need_device_nodes = True
                 record = read_handoff(handoff_fd)
                 if record is None:
                     raise ValueError("missing handoff record after module load")
+            if need_device_nodes:
+                try:
+                    create_nvidia_device_nodes(
+                        args.proc_dir, args.dev_dir, args.restorecon_cmd
+                    )
+                except (OSError, ValueError, RuntimeError) as error:
+                    with contextlib.suppress(OSError):
+                        atomic_json(
+                            handoff_fd,
+                            "runtime-handoff-failed.json",
+                            {"stage": "device-nodes", "cause": str(error)},
+                        )
+                    raise
+                try:
+                    os.unlink("runtime-handoff-failed.json", dir_fd=handoff_fd)
+                except FileNotFoundError:
+                    pass
+                else:
+                    os.fsync(handoff_fd)
             result = activate(
                 args, handoff_fd, record, previous, resolved_digest=resolved_digest
             )
