@@ -494,6 +494,7 @@ class VerifyPairTests(unittest.TestCase):
             arch=self.arch,
             keyring=str(self.keyring),
             snapshot_dir=str(self.dest),
+            revision=None,
         )
         original_rename = module.rename_noreplace
         original_fsync = os.fsync
@@ -603,6 +604,7 @@ class VerifyPairTests(unittest.TestCase):
             arch=self.arch,
             keyring=str(self.keyring),
             snapshot_dir=str(self.dest),
+            revision=None,
         )
         original_pending = signal.sigpending
         original_open = os.open
@@ -683,6 +685,146 @@ class VerifyPairTests(unittest.TestCase):
                 )
                 for home in stage.iterdir():
                     shutil.rmtree(home)
+
+
+class VerifyRevisionTests(unittest.TestCase):
+    """The layout systemd-sysupdate downloads: one directory per revision."""
+
+    def setUp(self):
+        self.pair = VerifyPairTests()
+        self.pair.setUp()
+        self.addCleanup(self.pair.doCleanups)
+        self.revision = make_revision(self.pair)
+        self.certificate = self.pair.root / "certificate.der"
+
+    def invoke(self, **overrides):
+        values = {
+            "store": self.pair.store,
+            "kernel": self.pair.kernel,
+            "arch": self.pair.arch,
+            "keyring": self.pair.keyring,
+            "snapshot-dir": self.pair.dest,
+            "revision": self.revision.name,
+            "channel": "testing",
+            "os-version-id": "45",
+            "certificate": self.certificate,
+            **overrides,
+        }
+        command = [str(VERIFY)]
+        for name, value in values.items():
+            command += [f"--{name}", str(value)]
+        return subprocess.run(
+            command, text=True, capture_output=True, check=False, env=safe_env()
+        )
+
+    def test_signed_revision_is_accepted(self):
+        result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            sorted(path.name for path in self.pair.dest.iterdir()),
+            sorted(path.name for path in self.revision.iterdir()),
+        )
+
+    def test_interrupted_download_temporaries_are_ignored(self):
+        (self.revision / ".#sysupdateruntime.rawabc").write_text("partial")
+        result = self.invoke()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_incomplete_revision_is_rejected(self):
+        (self.revision / "runtime.raw").unlink()
+        self.assertIn("unexpected pair contents", self.invoke().stderr)
+
+    def test_changed_file_is_rejected(self):
+        (self.revision / "source-and-notices.tar.gz").write_bytes(b"other")
+        self.assertIn("binding identity mismatch", self.invoke().stderr)
+        self.assertFalse(self.pair.dest.exists())
+
+    def test_unsigned_binding_change_is_rejected(self):
+        binding = self.revision / "binding.json"
+        binding.write_text(binding.read_text() + " ")
+        self.assertIn("signature invalid", self.invoke().stderr)
+
+    def test_identity_must_match_this_host(self):
+        other = self.pair.root / "other.der"
+        other.write_bytes(b"another certificate")
+        for name, value in (
+            ("channel", "stable"),
+            ("os-version-id", "46"),
+            ("arch", "aarch64"),
+            ("certificate", other),
+        ):
+            with self.subTest(name=name):
+                result = self.invoke(**{name: value})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("binding identity mismatch", result.stderr)
+
+    def test_revision_must_match_its_directory(self):
+        renamed = self.revision.rename(self.revision.with_name("rev_620.70.06-2"))
+        result = self.invoke(revision=renamed.name)
+        self.assertIn("binding identity mismatch", result.stderr)
+
+    def test_revision_names_cannot_escape_the_store(self):
+        for name in ("..", "rev_620.70.06-0", "rev_620.70.06-1/..", "current"):
+            with self.subTest(name=name):
+                self.assertIn(
+                    "invalid expected identity", self.invoke(revision=name).stderr
+                )
+
+
+def make_revision(pair, name="rev_620.70.06-1", certificate=b"certificate"):
+    """Turns a signed pair bundle into a signed sysupdate revision directory."""
+    bundle, env = pair.make_bundle()
+    (pair.root / "certificate.der").write_bytes(certificate)
+    revision = pair.store / pair.kernel / name
+    revision.parent.mkdir(exist_ok=True)
+    bundle.rename(revision)
+    bundle.parent.rmdir()
+    for extra in ("SHA256SUMS", "SHA256SUMS.gpg", "binding.json.gpg"):
+        (revision / extra).unlink()
+    write_revision_binding(pair, revision, env, certificate)
+    return revision
+
+
+def write_revision_binding(pair, revision, env, certificate=b"certificate"):
+    files = (
+        "early.cpio.gz",
+        "runtime.raw",
+        "source-and-notices.tar.gz",
+        "pair-manifest.json",
+        "snapshot.json",
+    )
+    (revision / "binding.json").write_text(
+        json.dumps(
+            {
+                "schema": 2,
+                "channel": "testing",
+                "feature": "nvidia",
+                "driver_version": "620.70.06",
+                "revision": int(revision.name.rsplit("-", 1)[1]),
+                "kernel": pair.kernel,
+                "architecture": pair.arch,
+                "os_version_id": "45",
+                "module_signing_cert_sha256": hashlib.sha256(certificate).hexdigest(),
+                "files": {
+                    name: hashlib.sha256((revision / name).read_bytes()).hexdigest()
+                    for name in files
+                },
+            }
+        )
+    )
+    (revision / "binding.json.gpg").unlink(missing_ok=True)
+    subprocess.run(
+        [
+            *GPG,
+            "--detach-sign",
+            "--output",
+            str(revision / "binding.json.gpg"),
+            str(revision / "binding.json"),
+        ],
+        env=env,
+        capture_output=True,
+        check=True,
+    )
 
 
 if __name__ == "__main__":

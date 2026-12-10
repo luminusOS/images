@@ -11,20 +11,16 @@ injection points used by the QEMU tests; it is root-only and never shipped.
 
 import contextlib
 import fcntl
-import glob
 import hashlib
 import json
 import os
 import re
 import resource
 import shutil
-import signal
-import stat
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.parse
 import urllib.request
 import uuid
 
@@ -47,27 +43,6 @@ DISCOVERY = "/usr/lib/luminusos/sysupdate-discovery"
 PROBE = "luminusos-discovery-probe"
 KEYRING = "/usr/share/luminusos/sysupdate/luminusos.pgp"
 SYSUPDATE = "/usr/lib/systemd/systemd-sysupdate"
-NVIDIA_STORE = os.environ.get("LUMINUSOS_NVIDIA_STORE", "/var/lib/luminusos/nvidia")
-NVIDIA_PAIR = os.environ.get("LUMINUSOS_NVIDIA_PAIR", "/usr/libexec/luminusos/nvidia-pair")
-NVIDIA_VERIFY = os.environ.get(
-    "LUMINUSOS_NVIDIA_VERIFY",
-    "/usr/libexec/luminusos/verify-pair",
-)
-NVIDIA_CERT = "/usr/share/luminusos/secureboot/nvidia-module-signing.der"
-NVIDIA_CHANNEL = "/usr/lib/luminusos/sysext-channel"
-NVIDIA_COMPONENT_DIR = os.environ.get(
-    "LUMINUSOS_NVIDIA_COMPONENT_DIR", "/etc/sysupdate.nvidia.component.d"
-)
-NVIDIA_CMDLINE = os.environ.get("LUMINUSOS_NVIDIA_CMDLINE", "/proc/cmdline")
-NVIDIA_DOWNLOAD_LIMITS = {
-    "early.cpio.gz": 128 << 20,
-    "runtime.raw": 384 << 20,
-    "source-and-notices.tar.gz": 64 << 20,
-    **{name: 256 << 10 for name in (
-        "pair-manifest.json", "snapshot.json", "SHA256SUMS", "SHA256SUMS.gpg",
-        "binding.json", "binding.json.gpg",
-    )},
-}
 DEFAULTS = {
     "base_url": "https://download.luminusos.org/sysext",
     "store_cap_mib": 1024,
@@ -1027,293 +1002,7 @@ def discovery():
     return feats
 
 
-def _open_nvidia_store_dir(create: bool) -> int | None:
-    if not os.path.isabs(NVIDIA_STORE):
-        raise ValueError("NVIDIA store path must be absolute")
-    parts = [part for part in NVIDIA_STORE.split("/") if part]
-    if any(part in (".", "..") for part in parts):
-        raise ValueError("invalid NVIDIA store path")
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-    current = os.open("/", flags)
-    try:
-        for part in parts:
-            try:
-                child = os.open(part, flags, dir_fd=current)
-            except FileNotFoundError:
-                if not create:
-                    return None
-                try:
-                    os.mkdir(part, 0o755, dir_fd=current)
-                except FileExistsError:
-                    pass
-                child = os.open(part, flags, dir_fd=current)
-            os.close(current)
-            current = child
-        result = current
-        current = None
-        return result
-    finally:
-        if current is not None:
-            os.close(current)
-
-
-def nvidia_marker():
-    directory = _open_nvidia_store_dir(False)
-    if directory is None:
-        return False
-    try:
-        info = os.stat("enabled", dir_fd=directory, follow_symlinks=False)
-        return stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-    except FileNotFoundError:
-        return False
-    finally:
-        os.close(directory)
-
-
-def nvidia_mok_allowed():
-    def unique(pairs):
-        result = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError("duplicate key")
-            result[key] = value
-        return result
-
-    try:
-        result = subprocess.run(
-            [NVIDIA_PAIR, "check-mok", "--certificate", NVIDIA_CERT],
-            check=True, capture_output=True, text=True, timeout=30,
-        )
-        data = json.loads(
-            result.stdout, object_pairs_hook=unique,
-            parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)),
-        )
-        return isinstance(data, dict) and data.get("allow_activation") is True
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return False
-
-
-def nvidia_pair_valid():
-    try:
-        ident = target_identity(bootc_status(timeout=8), "booted")
-        if not ident or not DIGEST_RE.fullmatch(ident["digest"]) \
-                or ident["version"] != os_release_image_version():
-            return False
-        with tempfile.TemporaryDirectory(prefix="luminus-nvidia-") as work:
-            snapshot = os.path.join(work, "verified")
-            subprocess.run(
-                [NVIDIA_VERIFY, "--store", NVIDIA_STORE, "--digest", ident["digest"],
-                 "--kernel", os.uname().release, "--arch", os.uname().machine,
-                 "--keyring", KEYRING, "--snapshot-dir", snapshot],
-                check=True, capture_output=True, timeout=600,
-            )
-            with open(os.path.join(snapshot, "binding.json")) as f:
-                return json.load(f)["version"] == ident["version"]
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-        return False
-
-
-def nvidia_download_pair():
-    with open(NVIDIA_CHANNEL) as channel:
-        if channel.read() != "testing\n":
-            raise ValueError("remote NVIDIA bundles are available only on testing")
-    status = bootc_status(timeout=8)
-    ident = target_identity(status, "booted")
-    kernel, arch = os.uname().release, os.uname().machine
-    if not ident or not DIGEST_RE.fullmatch(ident["digest"]) \
-            or ident["version"] != os_release_image_version() \
-            or not re.fullmatch(r"(?:[0-9]+\.[0-9]{8}\.[0-9]+|45\.[0-9a-f]{12})", ident["version"]) \
-            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", kernel) \
-            or ".." in kernel \
-            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", arch):
-        raise ValueError("invalid current deployment identity")
-    if not os.path.isfile(KEYRING) or os.path.getsize(KEYRING) == 0:
-        raise ValueError("NVIDIA verification keyring missing or empty")
-    base = config()["base_url"].rstrip("/")
-    url = urllib.parse.urlsplit(base)
-    if url.scheme != "https" or not url.hostname or url.username or url.password \
-            or url.query or url.fragment or "%" in url.path \
-            or "\\" in base or any(ord(c) <= 32 or ord(c) == 127 for c in base) \
-            or any(p in (".", "..") for p in url.path.split("/")):
-        raise ValueError("invalid HTTPS base URL")
-    base = f"{base}/testing/nvidia/{ident['version']}/{kernel}/{ident['digest'][7:]}"
-
-    def interrupt(_signum, _frame):
-        raise InterruptedError("download interrupted")
-
-    previous = signal.signal(signal.SIGTERM, interrupt)
-    try:
-        with tempfile.TemporaryDirectory(prefix="luminus-nvidia-download-") as work:
-            source = os.path.join(work, "source")
-            os.mkdir(source, 0o700)
-            for name, limit in NVIDIA_DOWNLOAD_LIMITS.items():
-                dest = os.path.join(work if name.startswith("binding.") else source, name)
-
-                def limit_file(limit=limit):
-                    resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
-
-                subprocess.run(
-                    ["curl", "--disable", "--fail", "--silent", "--show-error",
-                     "--location", "--proto", "=https", "--proto-redir", "=https",
-                     "--connect-timeout", "15", "--max-time", "900",
-                     "--max-filesize", str(limit), "--output", dest, f"{base}/{name}"],
-                    check=True, timeout=910, preexec_fn=limit_file,
-                )
-                if os.path.getsize(dest) > limit:
-                    raise ValueError(f"{name} exceeds download limit")
-            temporary_store = os.path.join(work, "store")
-            os.mkdir(temporary_store, 0o700)
-            publish = [NVIDIA_PAIR, "publish", "--source", source,
-                 "--binding", os.path.join(work, "binding.json"),
-                 "--binding-sig", os.path.join(work, "binding.json.gpg"),
-                 "--keyring", KEYRING,
-                 "--expected-image-digest", ident["digest"],
-                 "--expected-version", ident["version"], "--expected-kernel", kernel,
-                 "--expected-architecture", arch]
-            subprocess.run([*publish, "--store", temporary_store], check=True, timeout=900)
-            subprocess.run(
-                [NVIDIA_VERIFY, "--store", temporary_store, "--digest", ident["digest"],
-                 "--kernel", kernel, "--arch", arch, "--keyring", KEYRING,
-                 "--snapshot-dir", os.path.join(work, "verified")],
-                check=True, timeout=600,
-            )
-            directory = _open_nvidia_store_dir(True)
-            os.close(directory)
-            subprocess.run([*publish, "--store", NVIDIA_STORE, "--replace-invalid",
-                            "--verify-helper", NVIDIA_VERIFY], check=True, timeout=900)
-    finally:
-        signal.signal(signal.SIGTERM, previous)
-
-
-def nvidia_set_enabled(enabled):
-    directory = _open_nvidia_store_dir(enabled)
-    if directory is None:
-        return
-    try:
-        if not enabled:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink("enabled", dir_fd=directory)
-            os.fsync(directory)
-            return
-        try:
-            info = os.stat("enabled", dir_fd=directory, follow_symlinks=False)
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                raise ValueError("invalid NVIDIA opt-in marker")
-        except FileNotFoundError:
-            pass
-        name = f".enabled-{uuid.uuid4().hex}"
-        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                     0o600, dir_fd=directory)
-        try:
-            os.fchmod(fd, 0o644)
-            os.fsync(fd)
-            os.rename(name, "enabled", src_dir_fd=directory, dst_dir_fd=directory)
-            os.fsync(directory)
-        finally:
-            os.close(fd)
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(name, dir_fd=directory)
-    finally:
-        os.close(directory)
-
-
-def nvidia_component_enabled():
-    """Enabled= from the /etc drop-ins: None without a drop-in, False when none
-    holds a boolean. Mirrors nvidia-select."""
-    found = False
-    enabled = None
-    for path in sorted(glob.glob(f"{glob.escape(NVIDIA_COMPONENT_DIR)}/*.conf")):
-        if not os.path.isfile(path):
-            continue
-        found = True
-        section = None
-        with open(path, encoding="utf-8", errors="replace") as stream:
-            for line in stream:
-                line = line.strip()
-                if line.startswith("[") and line.endswith("]"):
-                    section = line
-                    continue
-                key, sep, value = line.partition("=")
-                if section == "[Component]" and sep and key.strip() == "Enabled":
-                    value = value.strip().lower()
-                    if value in ("1", "yes", "y", "true", "t", "on"):
-                        enabled = True
-                    elif value in ("0", "no", "n", "false", "f", "off"):
-                        enabled = False
-    return bool(enabled) if found else None
-
-
-def nvidia_cmdline_words():
-    with open(NVIDIA_CMDLINE, encoding="utf-8", errors="replace") as stream:
-        raw = stream.read(65536)
-    return re.findall(r'(?:[^\s"]|"[^"]*(?:"|$))+', raw)
-
-
-def nvidia_enabled():
-    """What nvidia-select decides for this configuration and command line."""
-    words = nvidia_cmdline_words()
-    if "luminusos.safe-mode=1" in words:
-        return False
-    configured = nvidia_component_enabled()
-    if configured is None:
-        return "luminusos.nvidia=1" in words
-    return configured
-
-
-def nvidia_write_component(enabled):
-    path = f"{NVIDIA_COMPONENT_DIR}/50-enabled.conf"
-    if not os.path.isdir(NVIDIA_COMPONENT_DIR):
-        os.mkdir(NVIDIA_COMPONENT_DIR)
-        os.chmod(NVIDIA_COMPONENT_DIR, 0o755)
-    previous = None
-    with contextlib.suppress(FileNotFoundError):
-        with open(path, "rb") as stream:
-            previous = stream.read()
-    atomic_write(path, f"[Component]\nEnabled={'yes' if enabled else 'no'}\n")
-    if nvidia_component_enabled() != enabled:
-        if previous is None:
-            os.unlink(path)
-        else:
-            atomic_write(path, previous)
-        raise ValueError(f"another drop-in in {NVIDIA_COMPONENT_DIR} overrides {path}")
-
-
-def nvidia_cli(cmd):
-    if cmd == "enable":
-        if not nvidia_mok_allowed():
-            print(f"NVIDIA activation denied: enroll {NVIDIA_CERT} using mokutil "
-                  "under owner supervision.", file=sys.stderr)
-            return 1
-        if not nvidia_pair_valid():
-            try:
-                nvidia_download_pair()
-                if not nvidia_pair_valid():
-                    raise ValueError("published pair failed verification")
-            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
-                print(f"NVIDIA activation denied: {e}", file=sys.stderr)
-                return 1
-    try:
-        if cmd == "enable":
-            had_marker = nvidia_marker()
-            nvidia_set_enabled(True)
-            try:
-                nvidia_write_component(True)
-            except (OSError, ValueError):
-                if not had_marker:
-                    nvidia_set_enabled(False)
-                raise
-        else:
-            # An explicit "no" is what overrides a leftover luminusos.nvidia=1.
-            nvidia_write_component(False)
-            nvidia_set_enabled(False)
-    except (OSError, ValueError, subprocess.SubprocessError) as e:
-        print(f"NVIDIA opt-in failed: {e}", file=sys.stderr)
-        return 1
-    if cmd == "enable":
-        print("NVIDIA enabled; activation occurs on the next boot.")
-    else:
-        print("NVIDIA disabled; Nouveau fallback returns on the next boot.")
-    return 0
+NVIDIA_FEATURE = "/usr/lib/sysupdate.d/nvidia-driver.feature"
 
 
 def features_cli(argv):
@@ -1326,22 +1015,20 @@ def features_cli(argv):
                 merged = {NAME_RE.match(l.strip()).group(1) for l in f if l.strip()}
         for feat in discovery():
             fid = feat.get("id")
-            if fid == "nvidia":
-                continue
             state = ("merged" if fid in merged else "pending") if fid in sel else "disabled"
             sug = " suggested" if feat.get("suggested") else ""
             print(f"{fid}\t{state}{sug}\t{feat.get('description', '')}")
-        try:
-            nvidia_state = "enabled" if nvidia_enabled() else "disabled"
-        except (OSError, ValueError) as e:
-            print(f"NVIDIA opt-in status failed: {e}", file=sys.stderr)
-            return 1
-        print(f"nvidia\t{nvidia_state}\tNVIDIA")
         return 0
     if cmd in ("enable", "disable") and len(argv) == 2:
         fid = argv[1]
         if fid == "nvidia":
-            return nvidia_cli(cmd)
+            if os.path.exists(NVIDIA_FEATURE):
+                print(f"the NVIDIA driver is managed by updatectl: "
+                      f"sudo updatectl {cmd} nvidia-driver --now", file=sys.stderr)
+            else:
+                print("the NVIDIA driver is only available on testing images",
+                      file=sys.stderr)
+            return 2
         known = {f.get("id") for f in discovery()}
         if fid not in known:
             print(f"unknown feature {fid}", file=sys.stderr)

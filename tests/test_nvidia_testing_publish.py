@@ -371,7 +371,7 @@ class PipelineCase(PairTestCase):
         return [item for item in self.r2.puts if item[0].startswith(PUBLIC)]
 
 
-class LegacyCompatibilityTests(PipelineCase):
+class HostCompatibilityTests(PipelineCase):
     def legacy_objects(self):
         prefix = f"{PUBLIC}sysext/testing/nvidia/{VERSION}/{KERNEL}/{'a' * 64}/"
         return {
@@ -380,69 +380,13 @@ class LegacyCompatibilityTests(PipelineCase):
             if path.startswith(prefix)
         }
 
-    def test_current_host_client_accepts_the_legacy_publication(self):
-        receipt = self.run_publish(self.candidate())
-        served = self.legacy_objects()
-        self.assertEqual(set(served), handoff.LEGACY_NAMES)
-        self.assertEqual(len(receipt["objects"]), 9)
-        self.assertEqual(json.loads(served["binding.json"])["schema"], 1)
-        self.assertEqual(
-            json.loads(served["binding.json"])["image_digest"], IMAGE_DIGEST
-        )
-
-        sysext = runpy.run_path(str(LIBEXEC / "sysext"))
-        download = sysext["nvidia_download_pair"]
-        channel = self.root / "sysext-channel"
-        channel.write_text("testing\n")
-        store = self.root / "host-store"
-        real_run = subprocess.run
-        requested = []
-
-        def run(command, *args, **kwargs):
-            if command[0] != "curl":
-                return real_run(command, *args, **kwargs)
-            url, destination = command[-1], command[command.index("--output") + 1]
-            base, name = url.rsplit("/", 1)
-            requested.append(base)
-            data = served[name]
-            self.assertLessEqual(
-                len(data), int(command[command.index("--max-filesize") + 1])
-            )
-            Path(destination).write_bytes(data)
-            return subprocess.CompletedProcess(command, 0)
-
-        identity = {"digest": IMAGE_DIGEST, "version": VERSION}
-        uname = os.uname_result(("Linux", "host", KERNEL, "#1", "x86_64"))
-        with (
-            mock.patch.dict(
-                download.__globals__,
-                {
-                    "NVIDIA_CHANNEL": str(channel),
-                    "NVIDIA_STORE": str(store),
-                    "NVIDIA_PAIR": str(LIBEXEC / "nvidia-pair"),
-                    "NVIDIA_VERIFY": str(LIBEXEC / "verify-pair"),
-                    "KEYRING": str(self.keyring),
-                    "bootc_status": lambda **kwargs: {},
-                    "target_identity": lambda status, which: identity,
-                    "os_release_image_version": lambda: VERSION,
-                },
-            ),
-            mock.patch.object(os, "uname", return_value=uname),
-            mock.patch.object(subprocess, "run", side_effect=run),
-        ):
-            download()
-        base = "https://download.luminusos.org/sysext/testing/nvidia"
-        self.assertEqual(set(requested), {f"{base}/{VERSION}/{KERNEL}/{'a' * 64}"})
-
-        verified = self.root / "host-verified"
+    def verify_pair(self, store, verified, *identity):
         subprocess.run(
             [
                 sys.executable,
                 str(LIBEXEC / "verify-pair"),
                 "--store",
                 str(store),
-                "--digest",
-                IMAGE_DIGEST,
                 "--kernel",
                 KERNEL,
                 "--arch",
@@ -451,9 +395,50 @@ class LegacyCompatibilityTests(PipelineCase):
                 str(self.keyring),
                 "--snapshot-dir",
                 str(verified),
+                *identity,
             ],
             check=True,
             capture_output=True,
+        )
+
+    def test_older_hosts_still_accept_the_legacy_publication(self):
+        receipt = self.run_publish(self.candidate())
+        served = self.legacy_objects()
+        self.assertEqual(set(served), handoff.LEGACY_NAMES)
+        self.assertEqual(len(receipt["objects"]), 9)
+        self.assertEqual(json.loads(served["binding.json"])["schema"], 1)
+        store = self.root / "legacy-store"
+        directory = store / IMAGE_DIGEST[7:] / KERNEL
+        directory.mkdir(parents=True)
+        for name, data in served.items():
+            (directory / name).write_bytes(data)
+        self.verify_pair(store, self.root / "legacy-verified", "--digest", IMAGE_DIGEST)
+
+    # The publisher wraps compressed files for systemd-sysupdate, which strips
+    # one compression layer on download.
+    def test_host_loads_a_published_sysupdate_revision(self):
+        self.run_publish(self.candidate())
+        revision = "rev_620.70.06-1"
+        store = self.root / "host-store"
+        directory = store / KERNEL / revision
+        directory.mkdir(parents=True)
+        for name in handoff.REVISION_NAMES:
+            data = self.r2.objects[f"{PUBLIC}{self.prefix}/{revision}/{name}"]
+            if data.startswith(b"\x1f\x8b"):
+                data = gzip.decompress(data)
+            (directory / name).write_bytes(data)
+        verified = self.root / "host-verified"
+        self.verify_pair(
+            store,
+            verified,
+            "--revision",
+            revision,
+            "--channel",
+            "testing",
+            "--os-version-id",
+            VERSION.split(".")[0],
+            "--certificate",
+            str(publish.DEFAULT_CERT),
         )
         loader = runpy.run_path(str(LIBEXEC / "load-pair"))
         manifest_digest = hashlib.sha256(
@@ -463,7 +448,7 @@ class LegacyCompatibilityTests(PipelineCase):
             mock.Mock(
                 snapshot_dir=str(verified),
                 digest=manifest_digest,
-                image_digest=IMAGE_DIGEST,
+                revision=revision,
                 kernel=KERNEL,
             )
         )

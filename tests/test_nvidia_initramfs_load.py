@@ -38,8 +38,8 @@ class LoaderTests(unittest.TestCase):
             str(self.snapshot),
             "--digest",
             self.digest,
-            "--image-digest",
-            self.image_digest,
+            "--revision",
+            self.revision,
             "--kernel",
             "test-kernel",
             "--handoff-dir",
@@ -54,7 +54,7 @@ class LoaderTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.image_digest = "sha256:" + "a" * 64
+        self.revision = "rev_620.70.06-1"
         self.snapshot = self.root / "snapshot"
         self.snapshot.mkdir(mode=0o700)
         self.handoff = self.root / "handoff"
@@ -108,16 +108,23 @@ class LoaderTests(unittest.TestCase):
         data = json.dumps(self.manifest).encode()
         (self.snapshot / "pair-manifest.json").write_bytes(data)
         self.digest = hashlib.sha256(data).hexdigest()
+        files = {
+            name: hashlib.sha256((self.snapshot / name).read_bytes()).hexdigest()
+            for name in ("early.cpio.gz", "runtime.raw", "pair-manifest.json")
+        }
         (self.snapshot / "binding.json").write_text(
             json.dumps(
                 {
-                    "schema": 1,
-                    "image_digest": self.image_digest,
-                    "architecture": "x86_64",
-                    "version": "45.0123456789ab",
+                    "schema": 2,
+                    "channel": "testing",
+                    "feature": "nvidia",
+                    "driver_version": early.DRIVER,
+                    "revision": 1,
                     "kernel": "test-kernel",
-                    "snapshot_sha256": "c" * 64,
-                    "pair_manifest_sha256": self.digest,
+                    "architecture": "x86_64",
+                    "os_version_id": "45",
+                    "module_signing_cert_sha256": "c" * 64,
+                    "files": files,
                 }
             )
         )

@@ -1,0 +1,8 @@
+[Unit]
+Description=Download the NVIDIA driver when an update is staged
+
+[Path]
+PathChanged=/run/ostree/staged-deployment
+
+[Install]
+WantedBy=paths.target

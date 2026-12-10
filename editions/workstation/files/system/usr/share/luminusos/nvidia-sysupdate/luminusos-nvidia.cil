@@ -1,0 +1,18 @@
+(type luminusos_driver_var_t)
+(roletype object_r luminusos_driver_var_t)
+(typeattributeset file_type (luminusos_driver_var_t))
+(typeattributeset non_security_file_type (luminusos_driver_var_t))
+(allow init_t luminusos_driver_var_t (dir (getattr open read search ioctl lock write add_name remove_name create setattr rmdir rename reparent)))
+(allow init_t luminusos_driver_var_t (file (getattr open read ioctl lock create write append setattr unlink rename link)))
+(allow init_t luminusos_driver_var_t (lnk_file (getattr read create unlink rename)))
+(allow systemd_importd_t luminusos_driver_var_t (dir (getattr open read search ioctl lock write add_name remove_name create setattr rmdir rename reparent)))
+(allow systemd_importd_t luminusos_driver_var_t (file (getattr open read ioctl lock create write append setattr unlink rename link)))
+; systemd-sysupdate hands systemd-pull a memfd as its standard output. Without
+; open, this only covers descriptors that are passed in.
+(allow systemd_importd_t tmpfs_t (file (read write)))
+(filecon "/var/lib/luminusos/nvidia/sysupdate(/.*)?" any (system_u object_r luminusos_driver_var_t ((s0) (s0))))
+(allow systemd_tmpfiles_t luminusos_driver_var_t (dir (getattr open read search ioctl lock write add_name create setattr relabelfrom relabelto)))
+; systemd-sysupdated runs as init_t and creates its feature drop-in as
+; etc_runtime_t, which it may replace; etc_t it may not. Without this a relabel
+; of /etc would leave updatectl unable to change the setting.
+(filecon "/etc/sysupdate\.d/nvidia-driver\.feature\.d/50-systemd-sysupdate-enabled\.conf" file (system_u object_r etc_runtime_t ((s0) (s0))))

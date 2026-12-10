@@ -1,8 +1,9 @@
 # NVIDIA testing publication
 
-The testing driver is published twice in `luminus-downloads`. Hosts that ship
-today read `sysext/testing/nvidia/<version>/<kernel>/<image digest>/`. The
-`systemd-sysupdate` layout is keyed by kernel and module signing certificate:
+The testing driver is published twice in `luminus-downloads`. Testing images
+built before the driver moved to `updatectl` read
+`sysext/testing/nvidia/<version>/<kernel>/<image digest>/`. Later images read
+the `systemd-sysupdate` layout, keyed by kernel and module signing certificate:
 
 ```text
 sysupdate/testing/nvidia/<kernel>/x86-64/<cert prefix>/

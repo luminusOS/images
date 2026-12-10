@@ -36,6 +36,8 @@ LIMITS = {
     "binding.json": 1 << 20,
     "binding.json.gpg": 1 << 20,
 }
+REVISION_NAMES = NAMES[:5] + ("binding.json", "binding.json.gpg")
+REVISION = re.compile(r"rev_([0-9]+(?:\.[0-9]+)+)-([1-9][0-9]{0,5})")
 SAFE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
 GPG_HOME_DIRS = ("/tmp", "/run")
 
@@ -91,7 +93,9 @@ def copy_file(parent_fd: int, name: str, target: Path) -> None:
         os.close(fd)
 
 
-def verify_signatures(stage: Path, keyring: Path) -> tuple[str, str]:
+def verify_signatures(
+    stage: Path, keyring: Path, *, revision: bool = False
+) -> tuple[str, str]:
     oldmask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
     try:
         home = None
@@ -139,10 +143,13 @@ def verify_signatures(stage: Path, keyring: Path) -> tuple[str, str]:
         if imported.returncode:
             fail("keyring import failed")
         signers = ()
+        # A retained revision has no SHA256SUMS of its own: the binding lists
+        # the hash of every other file.
+        signed = "binding.json" if revision else "SHA256SUMS"
         for data, signature in (
             ("binding.json", "binding.json.gpg"),
             ("SHA256SUMS", "SHA256SUMS.gpg"),
-        ):
+        )[: 1 if revision else 2]:
             result = subprocess.run(
                 [
                     "gpg",
@@ -180,7 +187,7 @@ def verify_signatures(stage: Path, keyring: Path) -> tuple[str, str]:
             valid = next(
                 item for item in statuses if len(item) > 2 and item[1] == "VALIDSIG"
             )
-            if data == "SHA256SUMS":
+            if data == signed:
                 signers = (valid[2], valid[-1])
         return signers
     except BaseException as error:
@@ -215,11 +222,7 @@ def verify_signatures(stage: Path, keyring: Path) -> tuple[str, str]:
             raise RuntimeError(detail)
 
 
-def validate(
-    stage: Path, digest: str, kernel: str, arch: str, signers: tuple[str, str]
-) -> None:
-    read = lambda name: (stage / name).read_bytes()
-
+def records_for(stage: Path) -> dict[str, dict[str, object]]:
     def record(name: str) -> dict[str, object]:
         digest = hashlib.sha256()
         size = 0
@@ -229,13 +232,24 @@ def validate(
                 digest.update(chunk)
         return {"filename": name, "size": size, "sha256": digest.hexdigest()}
 
-    records = {name: record(name) for name in NAMES[:5]}
-    binding, snapshot, manifest = (
-        unique_json(read(name))
+    return {name: record(name) for name in NAMES[:5]}
+
+
+def load_metadata(stage: Path) -> tuple[dict, dict, dict]:
+    values = tuple(
+        unique_json((stage / name).read_bytes())
         for name in ("binding.json", "snapshot.json", "pair-manifest.json")
     )
-    if not all(isinstance(value, dict) for value in (binding, snapshot, manifest)):
+    if not all(isinstance(value, dict) for value in values):
         fail("invalid metadata")
+    return values
+
+
+def validate(
+    stage: Path, digest: str, kernel: str, arch: str, signers: tuple[str, str]
+) -> None:
+    records = records_for(stage)
+    binding, snapshot, manifest = load_metadata(stage)
     required = {
         "schema",
         "image_digest",
@@ -265,15 +279,69 @@ def validate(
         or (
             "sha256sums_sha256" in binding
             and binding["sha256sums_sha256"]
-            != hashlib.sha256(read("SHA256SUMS")).hexdigest()
+            != hashlib.sha256((stage / "SHA256SUMS").read_bytes()).hexdigest()
         )
     ):
         fail("binding hash mismatch")
     expected = "".join(
         f"{records[name]['sha256']}  {name}\n" for name in sorted(NAMES[:5])
     ).encode()
-    if read("SHA256SUMS") != expected:
+    if (stage / "SHA256SUMS").read_bytes() != expected:
         fail("checksum mismatch")
+    validate_contents(stage, kernel, signers, records, snapshot, manifest)
+
+
+def validate_revision(
+    stage: Path,
+    *,
+    revision: str,
+    channel: str,
+    kernel: str,
+    arch: str,
+    os_version_id: str,
+    certificate_sha256: str,
+    signers: tuple[str, str],
+) -> None:
+    records = records_for(stage)
+    binding, snapshot, manifest = load_metadata(stage)
+    match = REVISION.fullmatch(revision)
+    if match is None:
+        fail("invalid revision name")
+    expected = {
+        "schema": 2,
+        "channel": channel,
+        "feature": "nvidia",
+        "driver_version": match[1],
+        "revision": int(match[2]),
+        "kernel": kernel,
+        "architecture": arch,
+        "os_version_id": os_version_id,
+        "module_signing_cert_sha256": certificate_sha256,
+        "files": {name: records[name]["sha256"] for name in NAMES[:5]},
+    }
+    if (
+        binding != expected
+        or type(binding["schema"]) is not int
+        or type(binding["revision"]) is not int
+    ):
+        fail("binding identity mismatch")
+    if (
+        snapshot.get("driver_version") != match[1]
+        or not isinstance(snapshot.get("version"), str)
+        or snapshot["version"].split(".", 1)[0] != os_version_id
+    ):
+        fail("snapshot metadata mismatch")
+    validate_contents(stage, kernel, signers, records, snapshot, manifest)
+
+
+def validate_contents(
+    stage: Path,
+    kernel: str,
+    signers: tuple[str, str],
+    records: dict[str, dict[str, object]],
+    snapshot: dict,
+    manifest: dict,
+) -> None:
     snapkeys = {
         "schema_version",
         "channel",
@@ -328,9 +396,9 @@ def validate(
         or manifest.get("version") != snapshot.get("version")
         or manifest.get("kernel_release") != kernel
         or snapshot.get("kernel_release") != kernel
-        or not isinstance(binding["version"], str)
+        or not isinstance(snapshot["version"], str)
         or not re.fullmatch(
-            r"(?:[0-9]+\.[0-9]{8}\.[0-9]+|45\.[0-9a-f]{12})", binding["version"]
+            r"(?:[0-9]+\.[0-9]{8}\.[0-9]+|45\.[0-9a-f]{12})", snapshot["version"]
         )
     ):
         fail("manifest identity mismatch")
@@ -410,12 +478,26 @@ def open_directory_path(path: str) -> int:
 
 
 def run(args: argparse.Namespace) -> None:
+    revision = args.revision is not None
+    if revision:
+        identity_ok = (
+            args.digest is None
+            and REVISION.fullmatch(args.revision)
+            and args.channel
+            and args.os_version_id
+            and args.certificate
+        )
+    else:
+        identity_ok = args.digest is not None and re.fullmatch(
+            r"sha256:[0-9a-f]{64}", args.digest
+        )
     if (
-        not re.fullmatch(r"sha256:[0-9a-f]{64}", args.digest)
+        not identity_ok
         or not SAFE.fullmatch(args.kernel)
         or not SAFE.fullmatch(args.arch)
     ):
         fail("invalid expected identity")
+    names = REVISION_NAMES if revision else NAMES
     dest = Path(args.snapshot_dir)
     if dest.exists() or dest.is_symlink():
         fail("snapshot destination already exists")
@@ -434,19 +516,33 @@ def run(args: argparse.Namespace) -> None:
         signal.signal(signal.SIGTERM, interrupted)
         store_fd = open_directory_path(args.store)
         fds.append(store_fd)
-        digest_fd = os.open(
-            args.digest[7:],
+        first, second = (
+            (args.kernel, args.revision)
+            if revision
+            else (args.digest[7:], args.kernel)
+        )
+        first_fd = os.open(
+            first,
             os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
             dir_fd=store_fd,
         )
-        fds.append(digest_fd)
+        fds.append(first_fd)
         source_fd = os.open(
-            args.kernel,
+            second,
             os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC,
-            dir_fd=digest_fd,
+            dir_fd=first_fd,
         )
         fds.append(source_fd)
-        if set(os.listdir(source_fd)) != set(NAMES):
+
+        def contents() -> set[str]:
+            found = set(os.listdir(source_fd))
+            # systemd-sysupdate leaves hidden temporaries behind when a
+            # download is interrupted.
+            if revision:
+                found = {name for name in found if not name.startswith(".")}
+            return found
+
+        if contents() != set(names):
             fail("unexpected pair contents")
         oldmask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
         try:
@@ -454,12 +550,26 @@ def run(args: argparse.Namespace) -> None:
         finally:
             signal.pthread_sigmask(signal.SIG_SETMASK, oldmask)
         os.chmod(stage, 0o700)
-        for name in NAMES:
+        for name in names:
             copy_file(source_fd, name, stage / name)
-        if set(os.listdir(source_fd)) != set(NAMES):
+        if contents() != set(names):
             fail("pair contents changed")
-        signers = verify_signatures(stage, Path(args.keyring))
-        validate(stage, args.digest, args.kernel, args.arch, signers)
+        signers = verify_signatures(stage, Path(args.keyring), revision=revision)
+        if revision:
+            with open(args.certificate, "rb") as certificate:
+                certificate_sha256 = hashlib.file_digest(certificate, "sha256")
+            validate_revision(
+                stage,
+                revision=args.revision,
+                channel=args.channel,
+                kernel=args.kernel,
+                arch=args.arch,
+                os_version_id=args.os_version_id,
+                certificate_sha256=certificate_sha256.hexdigest(),
+                signers=signers,
+            )
+        else:
+            validate(stage, args.digest, args.kernel, args.arch, signers)
         stage_fd = os.open(
             stage, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
         )
@@ -529,8 +639,10 @@ def run(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    for name in ("store", "digest", "kernel", "arch", "keyring", "snapshot-dir"):
+    for name in ("store", "kernel", "arch", "keyring", "snapshot-dir"):
         parser.add_argument(f"--{name}", required=True)
+    for name in ("digest", "revision", "channel", "os-version-id", "certificate"):
+        parser.add_argument(f"--{name}")
     try:
         run(parser.parse_args())
         print(json.dumps({"status": "ok"}, sort_keys=True))

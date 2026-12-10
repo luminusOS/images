@@ -1,0 +1,14 @@
+[Transfer]
+Features=nvidia-driver
+Verify=yes
+
+[Source]
+Type=url-file
+Path=https://download.luminusos.org/sysupdate/testing/nvidia/%v/%a/2ca997dfbf07eb86/
+MatchPattern=rev_@v/runtime.raw
+
+[Target]
+Type=regular-file
+Path=/var/lib/luminusos/nvidia/sysupdate/%v
+MatchPattern=rev_@v/runtime.raw
+InstancesMax=2

@@ -174,8 +174,8 @@ def reject_constant(value):
 def snapshot(args):
     if not re.fullmatch(r"[0-9a-f]{64}", args.digest):
         raise ValueError("invalid manifest digest")
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", args.image_digest):
-        raise ValueError("invalid image digest")
+    if not re.fullmatch(r"rev_[0-9]+(?:\.[0-9]+)+-[1-9][0-9]{0,5}", args.revision):
+        raise ValueError("invalid revision")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", args.kernel):
         raise ValueError("invalid kernel")
     dfd = None
@@ -193,38 +193,31 @@ def snapshot(args):
         )
         required = {
             "schema",
-            "image_digest",
-            "architecture",
-            "version",
+            "channel",
+            "feature",
+            "driver_version",
+            "revision",
             "kernel",
-            "snapshot_sha256",
-            "pair_manifest_sha256",
+            "architecture",
+            "os_version_id",
+            "module_signing_cert_sha256",
+            "files",
         }
         if (
             not isinstance(binding, dict)
-            or set(binding) not in (required, required | {"sha256sums_sha256"})
+            or set(binding) != required
             or type(binding["schema"]) is not int
-            or binding["schema"] != 1
-            or binding["image_digest"] != args.image_digest
+            or binding["schema"] != 2
+            or binding["feature"] != "nvidia"
+            or binding["driver_version"] != DRIVER
+            or type(binding["revision"]) is not int
+            or args.revision != f"rev_{DRIVER}-{binding['revision']}"
             or binding["architecture"] != "x86_64"
             or binding["kernel"] != args.kernel
-            or not isinstance(binding["version"], str)
-            or not re.fullmatch(
-                r"(?:[0-9]+\.[0-9]{8}\.[0-9]+|45\.[0-9a-f]{12})",
-                binding["version"],
-            )
-            or not isinstance(binding["snapshot_sha256"], str)
-            or not re.fullmatch(r"[0-9a-f]{64}", binding["snapshot_sha256"])
-            or binding.get("pair_manifest_sha256") != digest
-            or (
-                "sha256sums_sha256" in binding
-                and (
-                    not isinstance(binding["sha256sums_sha256"], str)
-                    or not re.fullmatch(r"[0-9a-f]{64}", binding["sha256sums_sha256"])
-                )
-            )
+            or not isinstance(binding["files"], dict)
+            or binding["files"].get("pair-manifest.json") != digest
         ):
-            raise ValueError("invalid image binding")
+            raise ValueError("invalid driver binding")
         manifest = json.loads(raw, object_pairs_hook=unique_pairs)
         if not isinstance(manifest, dict):
             raise TypeError("invalid manifest")
@@ -241,11 +234,11 @@ def snapshot(args):
             ("runtime_raw", "runtime.raw", runtime_size, runtime_sha),
         ):
             expected = manifest.get(key)
-            if expected != {
-                "filename": name,
-                "size": actual_size,
-                "sha256": actual_sha,
-            }:
+            if (
+                expected
+                != {"filename": name, "size": actual_size, "sha256": actual_sha}
+                or binding["files"].get(name) != actual_sha
+            ):
                 raise ValueError(f"{key} mismatch")
         if runtime_size < 1152 or head[1024:1028] != b"\xe2\xe1\xf5\xe0":
             raise ValueError("runtime lacks EROFS magic")
@@ -398,7 +391,7 @@ def main():
     for option in (
         "snapshot-dir",
         "digest",
-        "image-digest",
+        "revision",
         "kernel",
         "handoff-dir",
         "firmware-dir",
@@ -457,7 +450,7 @@ def main():
             path.chmod(0o644)
             apply_selinux_context(path, SELINUX_FIRMWARE_CONTEXT)
         marker = {
-            "digest": args.image_digest,
+            "revision": args.revision,
             "kernel": args.kernel,
             "driver": DRIVER,
             "runtime_sha256": runtime_sha,

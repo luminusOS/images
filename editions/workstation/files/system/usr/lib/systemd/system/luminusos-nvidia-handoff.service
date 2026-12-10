@@ -13,6 +13,7 @@ RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 TimeoutStartSec=240s
 ExecStart=/usr/libexec/luminusos/nvidia-handoff-activate
+ExecStopPost=/usr/libexec/luminusos/nvidia-handoff-activate --after-stop
 
 [Install]
 WantedBy=multi-user.target

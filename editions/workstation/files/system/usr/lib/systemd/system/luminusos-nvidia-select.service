@@ -1,6 +1,8 @@
 [Unit]
 Description=Select nouveau or NVIDIA before device coldplug
 DefaultDependencies=no
+# Migrating an older opt-in writes to /etc.
+After=systemd-remount-fs.service ostree-remount.service
 Before=systemd-udevd.service systemd-udev-trigger.service sysinit.target
 Before=systemd-modules-load.service
 Conflicts=shutdown.target
