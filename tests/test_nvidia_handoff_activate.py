@@ -54,6 +54,8 @@ class ActivationTests(unittest.TestCase):
                     f"{directory}/missing",
                     "--cmdline-path",
                     str(cmdline),
+                    "--modprobe-conf",
+                    f"{directory}/modprobe.conf",
                 ],
                 capture_output=True,
                 text=True,
@@ -73,6 +75,8 @@ class ActivationTests(unittest.TestCase):
                     directory,
                     "--cmdline-path",
                     str(cmdline),
+                    "--modprobe-conf",
+                    f"{directory}/modprobe.conf",
                 ],
                 capture_output=True,
                 text=True,
@@ -200,6 +204,12 @@ class HandoffValidationTests(unittest.TestCase):
             str(self.extensions),
             "--store",
             str(self.store),
+            "--modprobe-conf",
+            str(self.root / "no-modprobe.conf"),
+            "--modprobe-cmd",
+            "/bin/true",
+            "--udevadm-cmd",
+            "/bin/true",
             "--booted-kernel",
             self.kernel,
             "--booted-digest",
@@ -901,6 +911,7 @@ class UserspaceOrchestrationTests(unittest.TestCase):
         self.log = self.root / "calls"
         self.cfg_path = self.root / "cfg.json"
         self._write_cfg()
+        self.nouveau_module = self.root / "sys-module-nouveau"
 
         self.verify = self.root / "verify-pair"
         self.verify.write_text(
@@ -1021,6 +1032,8 @@ class UserspaceOrchestrationTests(unittest.TestCase):
             str(self.modprobe),
             "--udevadm-cmd",
             str(self.udevadm),
+            "--nouveau-module-path",
+            str(self.nouveau_module),
             "--restorecon-cmd",
             str(self.restorecon),
             "--ldconfig-cmd",
@@ -1102,26 +1115,41 @@ class UserspaceOrchestrationTests(unittest.TestCase):
         self.assertFalse(self.modprobe_conf.exists())
         self.assertEqual(calls, [])
 
-    def test_missing_opt_in_falls_back_to_nouveau(self):
+    def test_not_selected_at_boot_stays_inactive_with_nouveau_untouched(self):
+        self.enable()
+        self.modprobe_conf.unlink()
         result, calls = self.run_activate()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), {"status": "inactive"})
-        self.assertFalse(self.modprobe_conf.exists())
-        self.assertEqual(calls[0], ["udevadm", ["control", "--reload"]])
-        self.assertEqual(calls[1], ["modprobe", ["-q", "nouveau"]])
-        self.assertEqual(calls[2][0], "udevadm")
-        self.assertIn("--settle", calls[2][1])
+        self.assertEqual(calls, [])
 
-    def test_symlink_enabled_marker_falls_back_to_nouveau(self):
+    def test_symlinked_blacklist_is_not_a_selection(self):
         target = self.root / "target"
-        target.touch()
-        (self.store / "enabled").symlink_to(target)
+        target.write_text("blacklist nouveau\n")
+        self.modprobe_conf.unlink()
+        self.modprobe_conf.symlink_to(target)
         result, calls = self.run_activate()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), {"status": "inactive"})
+        self.assertEqual(calls, [])
+
+    def test_refuses_to_load_while_nouveau_is_loaded(self):
+        self.enable()
+        self.nouveau_module.mkdir()
+        result, calls = self.run_activate()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("nouveau is already loaded", result.stderr)
+        self.assertEqual(calls, [])
         self.assertFalse(self.modprobe_conf.exists())
-        self.assertEqual(calls[0], ["udevadm", ["control", "--reload"]])
-        self.assertEqual(calls[1], ["modprobe", ["-q", "nouveau"]])
+        self.assertFalse((self.handoff / "handoff.json").exists())
+
+    def test_selection_needs_neither_kernel_argument_nor_marker(self):
+        self.cmdline.write_text("quiet splash\n")
+        result, calls = self.run_activate(VERIFY_CODE=1)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(calls[0][0], "verify-pair")
+        self.assertIn(["modprobe", ["-q", "nouveau"]], calls)
+        self.assertFalse(self.modprobe_conf.exists())
 
     def test_happy_path_verifies_loads_and_activates(self):
         self.enable()
@@ -1840,6 +1868,8 @@ class UserspaceOrchestrationTests(unittest.TestCase):
                 str(self.modprobe),
                 "--udevadm-cmd",
                 str(self.udevadm),
+                "--nouveau-module-path",
+                str(self.nouveau_module),
                 "--restorecon-cmd",
                 str(self.restorecon),
                 "--proc-dir",
@@ -1914,6 +1944,8 @@ class UserspaceOrchestrationTests(unittest.TestCase):
                 str(self.modprobe),
                 "--udevadm-cmd",
                 str(self.udevadm),
+                "--nouveau-module-path",
+                str(self.nouveau_module),
                 "--restorecon-cmd",
                 str(self.restorecon),
                 "--proc-dir",

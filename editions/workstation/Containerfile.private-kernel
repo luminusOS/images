@@ -109,6 +109,7 @@ RUN --mount=type=cache,target=/var/cache/dnf \
 # cannot overwrite repository-owned configuration.
 COPY editions/workstation/files/system/etc/plymouth/plymouthd.conf /etc/plymouth/plymouthd.conf
 COPY editions/workstation/files/system/etc/dracut.conf.d/10-luminusos-plymouth.conf /etc/dracut.conf.d/10-luminusos-plymouth.conf
+COPY editions/workstation/files/system/usr/lib/dracut/dracut.conf.d/90-luminusos-nouveau.conf /usr/lib/dracut/dracut.conf.d/90-luminusos-nouveau.conf
 COPY editions/workstation/files/system/usr/share/plymouth/themes/lucent/ /usr/share/plymouth/themes/lucent/
 
 # Rebuild initramfs for the installed image without live ISO modules.
@@ -411,4 +412,8 @@ RUN set -eux; \
     grep -Eq '^existing_user_only=language$' /etc/gnome-initial-setup/vendor.conf && \
     ! grep -Eiq '^[[:space:]]*(skip|existing_user_only)[[:space:]]*=.*keyboard' \
       /etc/gnome-initial-setup/vendor.conf && \
+    initrd_files="$(lsinitrd /usr/lib/modules/*/initramfs.img)" && \
+    ! printf '%s\n' "$initrd_files" | grep -q '/nouveau\.ko' && \
+    test "$(readlink -f /usr/lib/systemd/system/sysinit.target.wants/luminusos-nvidia-select.service)" = \
+      /usr/lib/systemd/system/luminusos-nvidia-select.service && \
     bootc container lint --no-truncate

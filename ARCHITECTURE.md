@@ -255,6 +255,7 @@ Runtime configuration:
 
 - `/etc/plymouth/plymouthd.conf` sets `Theme=lucent`, `ShowDelay=0`, and `DeviceTimeout=8`.
 - `/etc/dracut.conf.d/10-luminusos-plymouth.conf` forces Plymouth configuration into the initramfs.
+- `/usr/lib/dracut/dracut.conf.d/90-luminusos-nouveau.conf` omits `nouveau` from the initramfs so the optional NVIDIA driver can be enabled or disabled from the installed system. Boot splash and LUKS prompt use the other KMS drivers or the firmware framebuffer until `nouveau` loads from the root filesystem.
 - `/usr/lib/bootc/kargs.d/10-luminusos-splash.toml` provides default installed-system splash kernel arguments through bootc.
 - `/usr/lib/image-builder/bootc/iso.yaml` in the installer image provides the live ISO splash kernel arguments.
 

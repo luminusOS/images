@@ -1,7 +1,7 @@
 [Unit]
 Description=Verify and activate the NVIDIA driver and runtime
 RequiresMountsFor=/var/lib/luminusos/nvidia
-After=local-fs.target systemd-udevd.service systemd-sysext.service luminusos-sysext-activate.service
+After=luminusos-nvidia-select.service local-fs.target systemd-udevd.service systemd-sysext.service luminusos-sysext-activate.service
 Before=display-manager.service luminusos-features.target luminusos-sysext-units.service multi-user.target
 
 [Service]
