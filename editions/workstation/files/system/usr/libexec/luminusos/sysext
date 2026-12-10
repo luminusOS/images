@@ -11,12 +11,12 @@ injection points used by the QEMU tests; it is root-only and never shipped.
 
 import contextlib
 import fcntl
+import glob
 import hashlib
 import json
 import os
 import re
 import resource
-import shlex
 import shutil
 import signal
 import stat
@@ -55,6 +55,10 @@ NVIDIA_VERIFY = os.environ.get(
 )
 NVIDIA_CERT = "/usr/share/luminusos/secureboot/nvidia-module-signing.der"
 NVIDIA_CHANNEL = "/usr/lib/luminusos/sysext-channel"
+NVIDIA_COMPONENT_DIR = os.environ.get(
+    "LUMINUSOS_NVIDIA_COMPONENT_DIR", "/etc/sysupdate.nvidia.component.d"
+)
+NVIDIA_CMDLINE = os.environ.get("LUMINUSOS_NVIDIA_CMDLINE", "/proc/cmdline")
 NVIDIA_DOWNLOAD_LIMITS = {
     "early.cpio.gz": 128 << 20,
     "runtime.raw": 384 << 20,
@@ -1053,7 +1057,7 @@ def _open_nvidia_store_dir(create: bool) -> int | None:
             os.close(current)
 
 
-def nvidia_enabled():
+def nvidia_marker():
     directory = _open_nvidia_store_dir(False)
     if directory is None:
         return False
@@ -1213,37 +1217,65 @@ def nvidia_set_enabled(enabled):
         os.close(directory)
 
 
-def nvidia_kargs(enabled):
-    command = os.environ.get("LUMINUSOS_NVIDIA_KARGS_CMD", "/usr/bin/rpm-ostree")
-    key = "luminusos.nvidia"
-    wanted = f"{key}=1"
+def nvidia_component_enabled():
+    """Enabled= from the /etc drop-ins: None without a drop-in, False when none
+    holds a boolean. Mirrors nvidia-select."""
+    found = False
+    enabled = None
+    for path in sorted(glob.glob(f"{glob.escape(NVIDIA_COMPONENT_DIR)}/*.conf")):
+        if not os.path.isfile(path):
+            continue
+        found = True
+        section = None
+        with open(path, encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                line = line.strip()
+                if line.startswith("[") and line.endswith("]"):
+                    section = line
+                    continue
+                key, sep, value = line.partition("=")
+                if section == "[Component]" and sep and key.strip() == "Enabled":
+                    value = value.strip().lower()
+                    if value in ("1", "yes", "y", "true", "t", "on"):
+                        enabled = True
+                    elif value in ("0", "no", "n", "false", "f", "off"):
+                        enabled = False
+    return bool(enabled) if found else None
 
-    def current():
-        result = subprocess.run([command, "kargs"], check=True, capture_output=True, text=True)
-        return [item for item in shlex.split(result.stdout)
-                if item == key or item.startswith(key + "=")]
 
-    existing = current()
-    target = [wanted] if enabled else []
-    if existing == target:
-        return
-    if key in existing and len(existing) > 1:
-        raise ValueError("ambiguous bare NVIDIA kernel argument")
-    if existing == [key] and enabled:
-        changes = [f"--replace={wanted}"]
-    else:
-        keep = enabled and wanted in existing
-        changes = []
-        for item in existing:
-            if item == wanted and keep:
-                keep = False
-            else:
-                changes.append(f"--delete={item}")
-        if enabled and wanted not in existing:
-            changes.append(f"--append={wanted}")
-    subprocess.run([command, "kargs", *changes], check=True)
-    if current() != target:
-        raise ValueError("NVIDIA kernel arguments did not converge")
+def nvidia_cmdline_words():
+    with open(NVIDIA_CMDLINE, encoding="utf-8", errors="replace") as stream:
+        raw = stream.read(65536)
+    return re.findall(r'(?:[^\s"]|"[^"]*(?:"|$))+', raw)
+
+
+def nvidia_enabled():
+    """What nvidia-select decides for this configuration and command line."""
+    words = nvidia_cmdline_words()
+    if "luminusos.safe-mode=1" in words:
+        return False
+    configured = nvidia_component_enabled()
+    if configured is None:
+        return "luminusos.nvidia=1" in words
+    return configured
+
+
+def nvidia_write_component(enabled):
+    path = f"{NVIDIA_COMPONENT_DIR}/50-enabled.conf"
+    if not os.path.isdir(NVIDIA_COMPONENT_DIR):
+        os.mkdir(NVIDIA_COMPONENT_DIR)
+        os.chmod(NVIDIA_COMPONENT_DIR, 0o755)
+    previous = None
+    with contextlib.suppress(FileNotFoundError):
+        with open(path, "rb") as stream:
+            previous = stream.read()
+    atomic_write(path, f"[Component]\nEnabled={'yes' if enabled else 'no'}\n")
+    if nvidia_component_enabled() != enabled:
+        if previous is None:
+            os.unlink(path)
+        else:
+            atomic_write(path, previous)
+        raise ValueError(f"another drop-in in {NVIDIA_COMPONENT_DIR} overrides {path}")
 
 
 def nvidia_cli(cmd):
@@ -1262,16 +1294,17 @@ def nvidia_cli(cmd):
                 return 1
     try:
         if cmd == "enable":
-            was_enabled = nvidia_enabled()
+            had_marker = nvidia_marker()
             nvidia_set_enabled(True)
             try:
-                nvidia_kargs(True)
-            except (OSError, ValueError, subprocess.SubprocessError):
-                if not was_enabled:
+                nvidia_write_component(True)
+            except (OSError, ValueError):
+                if not had_marker:
                     nvidia_set_enabled(False)
                 raise
         else:
-            nvidia_kargs(False)
+            # An explicit "no" is what overrides a leftover luminusos.nvidia=1.
+            nvidia_write_component(False)
             nvidia_set_enabled(False)
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         print(f"NVIDIA opt-in failed: {e}", file=sys.stderr)

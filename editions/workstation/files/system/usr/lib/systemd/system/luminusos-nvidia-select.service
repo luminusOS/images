@@ -1,0 +1,15 @@
+[Unit]
+Description=Select nouveau or NVIDIA before device coldplug
+DefaultDependencies=no
+Before=systemd-udevd.service systemd-udev-trigger.service sysinit.target
+Before=systemd-modules-load.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# A system generator would run confined as systemd_generic_generator_t, which
+# SELinux denies from writing modprobe.d, and would rerun on daemon-reload,
+# restoring the blacklist after the activator already fell back to nouveau.
+ExecStart=/usr/libexec/luminusos/nvidia-select

@@ -404,4 +404,8 @@ RUN set -eux; \
     grep -Eq '^existing_user_only=language$' /etc/gnome-initial-setup/vendor.conf && \
     ! grep -Eiq '^[[:space:]]*(skip|existing_user_only)[[:space:]]*=.*keyboard' \
       /etc/gnome-initial-setup/vendor.conf && \
+    initrd_files="$(lsinitrd /usr/lib/modules/*/initramfs.img)" && \
+    ! printf '%s\n' "$initrd_files" | grep -q '/nouveau\.ko' && \
+    test "$(readlink -f /usr/lib/systemd/system/sysinit.target.wants/luminusos-nvidia-select.service)" = \
+      /usr/lib/systemd/system/luminusos-nvidia-select.service && \
     bootc container lint --no-truncate

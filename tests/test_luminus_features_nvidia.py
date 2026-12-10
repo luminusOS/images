@@ -46,9 +46,11 @@ class NvidiaFeaturesTests(unittest.TestCase):
         }
         self.module.os_release_image_version = lambda: "45.123456789abc"
         self.module.NVIDIA_CHANNEL = str(self.root / "channel")
-        self.kargs = mock.patch.object(self.module, "nvidia_kargs")
-        self.kargs.start()
-        self.addCleanup(self.kargs.stop)
+        self.component = self.root / "sysupdate.nvidia.component.d"
+        self.module.NVIDIA_COMPONENT_DIR = str(self.component)
+        self.cmdline = self.root / "cmdline"
+        self.cmdline.write_text("quiet\n")
+        self.module.NVIDIA_CMDLINE = str(self.cmdline)
         self.mok = mock.patch.object(
             self.module, "nvidia_mok_allowed", return_value=True
         )
@@ -71,7 +73,7 @@ class NvidiaFeaturesTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertIn("dummy\tdisabled suggested\tDummy", output)
         self.assertIn("nvidia\tdisabled\t", output)
-        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual(list(self.root.iterdir()), [self.cmdline])
 
     def test_mok_denied_fails_closed(self):
         self.module.nvidia_mok_allowed.return_value = False
@@ -81,76 +83,99 @@ class NvidiaFeaturesTests(unittest.TestCase):
         self.assertFalse((self.root / "nvidia/enabled").exists())
         self.module.nvidia_pair_valid.assert_not_called()
 
-    def test_kargs_failure_rolls_back_new_marker(self):
-        self.module.nvidia_kargs.side_effect = subprocess.CalledProcessError(1, "kargs")
-        result, _, error = self.invoke("enable", "nvidia")
-        self.assertNotEqual(result, 0)
-        self.assertIn("kargs", error)
-        self.assertFalse((self.root / "nvidia/enabled").exists())
+    def test_enable_and_disable_write_only_the_component_dropin(self):
+        dropin = self.component / "50-enabled.conf"
+        with mock.patch.object(self.module.subprocess, "run") as run:
+            for command, value, state in (
+                ("enable", "yes", True),
+                ("enable", "yes", True),
+                ("disable", "no", False),
+                ("disable", "no", False),
+            ):
+                with self.subTest(command=command):
+                    self.assertEqual(self.invoke(command, "nvidia")[0], 0)
+                    self.assertEqual(
+                        dropin.read_text(), f"[Component]\nEnabled={value}\n"
+                    )
+                    self.assertEqual(stat.S_IMODE(dropin.stat().st_mode), 0o644)
+                    self.assertEqual(self.module.nvidia_enabled(), state)
+        run.assert_not_called()
+        self.assertEqual([p.name for p in self.component.iterdir()], [dropin.name])
 
-    def test_kargs_failure_preserves_existing_marker(self):
+    def test_dropin_failure_rolls_back_only_a_new_marker(self):
+        self.component.write_text("not a directory")
+        for was_enabled in (False, True):
+            with self.subTest(was_enabled=was_enabled):
+                self.module.nvidia_set_enabled(was_enabled)
+                result, _, error = self.invoke("enable", "nvidia")
+                self.assertNotEqual(result, 0)
+                self.assertIn("opt-in failed", error)
+                self.assertEqual((self.root / "nvidia/enabled").is_file(), was_enabled)
+
+    def test_disable_dropin_failure_preserves_marker(self):
         self.module.nvidia_set_enabled(True)
-        self.module.nvidia_kargs.side_effect = subprocess.CalledProcessError(1, "kargs")
-        self.assertNotEqual(self.invoke("enable", "nvidia")[0], 0)
+        self.component.write_text("not a directory")
+        self.assertNotEqual(self.invoke("disable", "nvidia")[0], 0)
         self.assertTrue((self.root / "nvidia/enabled").is_file())
 
-    def test_kargs_value_errors_restore_marker_state(self):
-        self.kargs.stop()
-        for output, message, expected_calls in (
-            ("luminusos.nvidia luminusos.nvidia=0", "ambiguous", 1),
-            ("luminusos.nvidia=0", "did not converge", 3),
-        ):
-            for was_enabled in (False, True):
-                with self.subTest(error=message, was_enabled=was_enabled):
-                    self.module.nvidia_set_enabled(was_enabled)
-                    with mock.patch.object(
-                        self.module.subprocess,
-                        "run",
-                        return_value=mock.Mock(stdout=output, returncode=0),
-                    ) as run:
-                        result, _, error = self.invoke("enable", "nvidia")
-                    self.assertNotEqual(result, 0)
-                    self.assertIn(message, error)
-                    self.assertEqual(run.call_count, expected_calls)
-                    self.assertEqual(self.module.nvidia_enabled(), was_enabled)
-        self.kargs.start()
-
-    def test_disable_kargs_failure_preserves_marker(self):
+    def test_list_reports_what_boot_would_select(self):
         self.module.nvidia_set_enabled(True)
-        self.module.nvidia_kargs.side_effect = subprocess.CalledProcessError(1, "kargs")
-        result, _, _ = self.invoke("disable", "nvidia")
+        for cmdline, dropins, state in (
+            ("quiet", {}, "disabled"),
+            ("quiet luminusos.nvidia=1", {}, "enabled"),
+            ('other="x luminusos.nvidia=1"', {}, "disabled"),
+            ("luminusos.nvidia=1 luminusos.safe-mode=1", {}, "disabled"),
+            ("quiet", {"50.conf": "[Component]\nEnabled=yes\n"}, "enabled"),
+            ("luminusos.nvidia=1", {"50.conf": "[Component]\n"}, "disabled"),
+            (
+                "luminusos.nvidia=1",
+                {"50.conf": "[Component]\nEnabled=no\n"},
+                "disabled",
+            ),
+            (
+                "luminusos.safe-mode=1",
+                {"50.conf": "[Component]\nEnabled=yes\n"},
+                "disabled",
+            ),
+        ):
+            with self.subTest(cmdline=cmdline, dropins=dropins):
+                shutil.rmtree(self.component, ignore_errors=True)
+                self.component.mkdir()
+                for name, text in dropins.items():
+                    (self.component / name).write_text(text)
+                self.cmdline.write_text(cmdline + "\n")
+                self.assertIn(f"nvidia\t{state}\t", self.invoke("list")[1])
+
+    def test_enable_fails_and_restores_when_a_later_dropin_overrides_it(self):
+        self.component.mkdir()
+        (self.component / "90-admin.conf").write_text("[Component]\nEnabled=no\n")
+        for previous in (None, "[Component]\nEnabled=no\n"):
+            with self.subTest(previous=previous):
+                ours = self.component / "50-enabled.conf"
+                if previous:
+                    ours.write_text(previous)
+                result, output, error = self.invoke("enable", "nvidia")
+                self.assertNotEqual(result, 0)
+                self.assertIn("overrides", error)
+                self.assertNotIn("enabled;", output)
+                self.assertEqual(ours.read_text() if ours.exists() else None, previous)
+                self.assertFalse((self.root / "nvidia/enabled").exists())
+
+    def test_disable_fails_when_a_later_dropin_overrides_it(self):
+        self.module.nvidia_set_enabled(True)
+        self.component.mkdir()
+        (self.component / "90-admin.conf").write_text("[Component]\nEnabled=yes\n")
+        result, output, error = self.invoke("disable", "nvidia")
         self.assertNotEqual(result, 0)
+        self.assertIn("overrides", error)
+        self.assertNotIn("disabled;", output)
         self.assertTrue((self.root / "nvidia/enabled").is_file())
 
-    def test_kargs_commands_are_idempotent(self):
-        self.kargs.stop()
-        for initial in (
-            [],
-            ["luminusos.nvidia=0"],
-            ["luminusos.nvidia=1"],
-            ["luminusos.nvidia=0", "luminusos.nvidia=1"],
-        ):
-            with self.subTest(initial=initial):
-                values = ["quiet", *initial]
-
-                def run(args, values=values, **kwargs):
-                    if len(args) == 2:
-                        return mock.Mock(stdout=" ".join(values))
-                    for arg in args[2:]:
-                        if arg.startswith("--delete="):
-                            values.remove(arg.removeprefix("--delete="))
-                        elif arg.startswith("--append="):
-                            values.append(arg.removeprefix("--append="))
-                    return mock.Mock(returncode=0)
-
-                with mock.patch.object(self.module.subprocess, "run", side_effect=run):
-                    self.module.nvidia_kargs(True)
-                    self.module.nvidia_kargs(True)
-                    self.assertEqual(values, ["quiet", "luminusos.nvidia=1"])
-                    self.module.nvidia_kargs(False)
-                    self.module.nvidia_kargs(False)
-                    self.assertEqual(values, ["quiet"])
-        self.kargs.start()
+    def test_dropin_directory_mode_ignores_umask(self):
+        previous = os.umask(0o077)
+        self.addCleanup(os.umask, previous)
+        self.assertEqual(self.invoke("enable", "nvidia")[0], 0)
+        self.assertEqual(stat.S_IMODE(self.component.stat().st_mode), 0o755)
 
     def test_enable_uses_real_mok_check(self):
         self.mok.stop()
@@ -450,7 +475,7 @@ class NvidiaFeaturesTests(unittest.TestCase):
         self.assertNotEqual(self.invoke("enable", "nvidia")[0], 0)
         self.assertEqual(target.read_text(), "preserve")
 
-    def test_symlink_ancestor_is_rejected_for_enable_disable_and_list(self):
+    def test_symlink_ancestor_is_rejected_for_enable_and_disable(self):
         parent = self.root / "var/lib"
         parent.mkdir(parents=True)
         outside = self.root / "outside"
@@ -460,7 +485,7 @@ class NvidiaFeaturesTests(unittest.TestCase):
         (parent / "luminusos").symlink_to(outside, target_is_directory=True)
         self.module.NVIDIA_STORE = str(parent / "luminusos/nvidia")
 
-        for command in (("enable", "nvidia"), ("disable", "nvidia"), ("list",)):
+        for command in (("enable", "nvidia"), ("disable", "nvidia")):
             with self.subTest(command=command):
                 result, _, _ = self.invoke(*command)
                 self.assertNotEqual(result, 0)

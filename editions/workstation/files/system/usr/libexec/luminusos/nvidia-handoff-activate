@@ -51,14 +51,12 @@ def apply_selinux_context(path: Path, context: bytes) -> None:
         os.setxattr(path, b"security.selinux", context, follow_symlinks=False)
 
 
-def parse_cmdline(path: str) -> tuple[bool, bool]:
+def safe_mode_requested(path: str) -> bool:
     try:
         with open(path, encoding="utf-8", errors="replace") as stream:
             raw = stream.read(65536)
     except OSError:
-        return False, False
-    nvidia = False
-    safe_mode = False
+        return False
     token: list[str] = []
     quoted = False
     for ch in raw + " ":
@@ -66,15 +64,21 @@ def parse_cmdline(path: str) -> tuple[bool, bool]:
             quoted = not quoted
             token.append(ch)
         elif not quoted and ch.isspace():
-            word = "".join(token)
-            if word == "luminusos.nvidia=1":
-                nvidia = True
-            elif word == "luminusos.safe-mode=1":
-                safe_mode = True
+            if "".join(token) == "luminusos.safe-mode=1":
+                return True
             token.clear()
         else:
             token.append(ch)
-    return nvidia, safe_mode
+    return False
+
+
+def selected_at_boot(modprobe_conf: str) -> bool:
+    """nvidia-select writes this file only when NVIDIA is enabled,
+    so nouveau is blacklisted whenever this returns True."""
+    try:
+        return stat.S_ISREG(os.lstat(modprobe_conf).st_mode)
+    except OSError:
+        return False
 
 
 def open_existing_dir(path: str) -> int:
@@ -96,19 +100,6 @@ def open_existing_dir(path: str) -> int:
 
 def directory_path(path: str) -> int:
     return open_existing_dir(path)
-
-
-def opted_in(store: str) -> bool:
-    fd = directory_path(store)
-    try:
-        marker = os.open("enabled", FILE_FLAGS, dir_fd=fd)
-        try:
-            info = os.fstat(marker)
-            return stat.S_ISREG(info.st_mode) and info.st_nlink == 1
-        finally:
-            os.close(marker)
-    finally:
-        os.close(fd)
 
 
 def remove_modprobe_conf(path: str) -> None:
@@ -1215,6 +1206,7 @@ def main() -> int:
     parser.add_argument("--store", default="/var/lib/luminusos/nvidia")
     parser.add_argument("--cmdline-path", default="/proc/cmdline")
     parser.add_argument("--modprobe-conf", default=DEFAULT_MODPROBE_CONF)
+    parser.add_argument("--nouveau-module-path", default="/sys/module/nouveau")
     parser.add_argument("--firmware-dir", default=DEFAULT_FIRMWARE_DIR)
     parser.add_argument("--firmware-path-param", default=DEFAULT_FIRMWARE_PARAM)
     parser.add_argument("--keyring", default=DEFAULT_KEYRING)
@@ -1257,24 +1249,21 @@ def main() -> int:
                 if record is not None:
                     need_device_nodes = needs_device_nodes_retry(handoff_fd)
             if record is None:
-                nvidia_enabled, safe_mode = parse_cmdline(args.cmdline_path)
-                if safe_mode:
+                if safe_mode_requested(args.cmdline_path):
                     remove_modprobe_conf(args.modprobe_conf)
                     print(json.dumps({"status": "inactive"}))
                     return 0
-                if not nvidia_enabled:
+                if not selected_at_boot(args.modprobe_conf):
                     print(json.dumps({"status": "inactive"}))
                     return 0
-                try:
-                    is_opted_in = opted_in(args.store)
-                except (OSError, ValueError):
-                    is_opted_in = False
-                if not is_opted_in:
-                    fallback_to_nouveau(
-                        args.modprobe_conf, args.modprobe_cmd, args.udevadm_cmd
+                if os.path.exists(args.nouveau_module_path):
+                    remove_modprobe_conf(args.modprobe_conf)
+                    print(
+                        "nvidia-handoff-activate: nouveau is already loaded; "
+                        "not loading NVIDIA",
+                        file=sys.stderr,
                     )
-                    print(json.dumps({"status": "inactive"}))
-                    return 0
+                    return 1
                 try:
                     if handoff_fd is None:
                         prepare_handoff_dir(args.handoff_dir)
