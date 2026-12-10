@@ -1,5 +1,6 @@
 import contextlib
 import datetime
+import gzip
 import hashlib
 import http.server
 import io
@@ -15,6 +16,8 @@ import threading
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import parse_qs, urlsplit
+from xml.sax.saxutils import escape
 
 from test_nvidia_pair_manifest import KERNEL, VERSION, PairTestCase
 
@@ -39,6 +42,8 @@ class FakeR2:
         self.puts = []
         self.failing = set()
         self.before_put = {}
+        self.page_size = 1000
+        self.ignore_if_match = False
 
     @staticmethod
     def etag(data):
@@ -57,7 +62,39 @@ class FakeR2:
                 self.end_headers()
                 self.wfile.write(data)
 
+            def list_objects(self, bucket, query):
+                prefix = f"/{bucket}/{query.get('prefix', [''])[0]}"
+                keys = sorted(
+                    path.removeprefix(f"/{bucket}/")
+                    for path in store.objects
+                    if path.startswith(prefix)
+                )
+                start = int(query.get("continuation-token", ["0"])[0])
+                end = start + store.page_size
+                body = "".join(
+                    f"<Contents><Key>{escape(key)}</Key></Contents>"
+                    for key in keys[start:end]
+                )
+                if end < len(keys):
+                    body += (
+                        "<IsTruncated>true</IsTruncated>"
+                        f"<NextContinuationToken>{end}</NextContinuationToken>"
+                    )
+                else:
+                    body += "<IsTruncated>false</IsTruncated>"
+                self.reply(
+                    200,
+                    (
+                        '<ListBucketResult xmlns="http://s3.amazonaws.com/doc/'
+                        f'2006-03-01/">{body}</ListBucketResult>'
+                    ).encode(),
+                )
+
             def do_GET(self):
+                url = urlsplit(self.path)
+                if url.query:
+                    self.list_objects(url.path.strip("/"), parse_qs(url.query))
+                    return
                 data = store.objects.get(self.path)
                 if data is None:
                     self.reply(404)
@@ -77,8 +114,10 @@ class FakeR2:
                 if headers.get("if-none-match") == "*" and current is not None:
                     self.reply(412)
                     return
-                if if_match is not None and (
-                    current is None or store.etag(current) != if_match
+                if (
+                    if_match is not None
+                    and not store.ignore_if_match
+                    and (current is None or store.etag(current) != if_match)
                 ):
                     self.reply(412)
                     return
@@ -193,7 +232,7 @@ class PipelineCase(PairTestCase):
         )
         return Path(f"{path}.gpg").read_bytes()
 
-    def candidate(self, revision=1, *, image_digest=IMAGE_DIGEST, index=True):
+    def candidate(self, revision=None, *, image_digest=IMAGE_DIGEST, index=True):
         self.runs += 1
         staging = FakeR2()
         staging.objects[f"{STAGING}nvidia-signed-staging/1/1/signed-pair.tar"] = (
@@ -231,8 +270,6 @@ class PipelineCase(PairTestCase):
                 VERSION,
                 "--kernel",
                 KERNEL,
-                "--revision",
-                str(revision),
                 "--repository",
                 "a/b",
                 "--workflow",
@@ -260,6 +297,8 @@ class PipelineCase(PairTestCase):
                     option,
                     hashlib.sha256((self.bundle / name).read_bytes()).hexdigest(),
                 ]
+            if revision is not None:
+                argv += ["--revision", str(revision)]
             if index:
                 argv += ["--existing-index-base-url", base_url]
             with mock.patch.dict(os.environ, env):
@@ -271,7 +310,9 @@ class PipelineCase(PairTestCase):
         )
         return data
 
-    def args(self, endpoint, data, *, revision=1, image_digest=IMAGE_DIGEST, extra=()):
+    def args(
+        self, endpoint, data, *, revision=None, image_digest=IMAGE_DIGEST, extra=()
+    ):
         key = f"nvidia-testing-bundles/{VERSION}/{KERNEL}/1/1/nvidia-testing-bundle.tar"
         self.r2.objects[STAGING + key] = data
         return publish.parse_args(
@@ -288,8 +329,7 @@ class PipelineCase(PairTestCase):
                 image_digest,
                 "--expected-arch",
                 "x86_64",
-                "--expected-revision",
-                str(revision),
+                *([] if revision is None else ["--expected-revision", str(revision)]),
                 "--keyring",
                 str(self.keyring),
                 "--nvidia-pair",
@@ -461,6 +501,16 @@ class SysupdateIndexSafetyTests(PipelineCase):
         self.assertEqual(binding["schema"], 2)
         self.assertEqual(receipt["sysupdate"]["prefix"], self.prefix)
         self.assertEqual(len(receipt["sysupdate"]["objects"]), 9)
+
+    def test_published_objects_survive_the_download_decompression(self):
+        self.run_publish(self.candidate())
+        binding = json.loads(self.public("rev_620.70.06-1/binding.json"))
+        for name, digest in binding["files"].items():
+            with self.subTest(name=name):
+                data = self.public(f"rev_620.70.06-1/{name}")
+                if name in handoff.SYSUPDATE_WRAPPED_NAMES:
+                    data = gzip.decompress(data)
+                self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
 
     def test_second_revision_replaces_index_with_if_match(self):
         self.run_publish(self.candidate(1))
@@ -650,6 +700,116 @@ class SysupdateIndexSafetyTests(PipelineCase):
             ),
         )
         self.assert_rejected(stale, "expires before")
+
+
+class RevisionSelectionTests(PipelineCase):
+    def test_a_new_image_on_the_same_kernel_takes_the_next_revision(self):
+        self.run_publish(self.candidate())
+        receipt = self.run_publish(
+            self.candidate(image_digest=OTHER_IMAGE_DIGEST),
+            image_digest=OTHER_IMAGE_DIGEST,
+        )
+        self.assertEqual(receipt["sysupdate"]["revision"], 2)
+        self.assertEqual(
+            self.published_revisions(), {"rev_620.70.06-1", "rev_620.70.06-2"}
+        )
+
+    def test_next_revision_is_counted_per_driver_version(self):
+        sums = handoff.merge_sysupdate_sums(
+            "rev_620.70.06-7", dict.fromkeys(handoff.REVISION_NAMES, "1" * 64)
+        )
+        self.assertEqual(handoff.next_revision("620.70.06", sums), 8)
+        self.assertEqual(handoff.next_revision("620.80", sums), 1)
+        self.assertEqual(handoff.next_revision("620.70.06", None), 1)
+
+    def test_the_publisher_still_checks_an_explicit_revision(self):
+        data = self.candidate()
+        with self.assertRaises(ValueError):
+            self.run_publish(data, revision=2)
+        self.assertEqual(self.public_puts(), [])
+
+
+class LegacyPublicationOrderTests(PipelineCase):
+    def legacy_objects(self, image_digest):
+        prefix = f"{PUBLIC}sysext/testing/nvidia/{VERSION}/{KERNEL}/{image_digest[7:]}/"
+        return {
+            path.removeprefix(prefix): data
+            for path, data in self.r2.objects.items()
+            if path.startswith(prefix)
+        }
+
+    def test_a_rejected_index_leaves_no_legacy_publication(self):
+        first = self.candidate()
+        second = self.candidate(image_digest=OTHER_IMAGE_DIGEST)
+        self.run_publish(first)
+        with self.assertRaises(ValueError):
+            self.run_publish(second, image_digest=OTHER_IMAGE_DIGEST)
+        self.assertEqual(self.legacy_objects(OTHER_IMAGE_DIGEST), {})
+
+    def test_second_revision_for_the_same_image_digest(self):
+        self.run_publish(self.candidate())
+        legacy = self.legacy_objects(IMAGE_DIGEST)
+        receipt = self.run_publish(self.candidate())
+        self.assertEqual(self.legacy_objects(IMAGE_DIGEST), legacy)
+        self.assertEqual(
+            self.published_revisions(), {"rev_620.70.06-1", "rev_620.70.06-2"}
+        )
+        self.assertTrue(receipt["legacy_kept"])
+        self.assertEqual(
+            {
+                item["key"].rsplit("/", 1)[1]: item["sha256"]
+                for item in receipt["objects"]
+            },
+            {name: hashlib.sha256(data).hexdigest() for name, data in legacy.items()},
+        )
+
+    def test_a_kept_publication_must_verify(self):
+        self.run_publish(self.candidate())
+        second = self.candidate()
+        self.r2.objects[
+            f"{PUBLIC}sysext/testing/nvidia/{VERSION}/{KERNEL}/{'a' * 64}/runtime.raw"
+        ] = b"tampered"
+        index = self.index()
+        with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+            self.run_publish(second)
+        self.assertEqual(self.index(), index)
+
+    def test_keeping_a_publication_is_reported_in_the_job_summary(self):
+        self.run_publish(self.candidate())
+        summary = self.root / "summary"
+        with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}):
+            self.run_publish(self.candidate())
+        self.assertIn("legacy publication was kept", summary.read_text())
+
+    def test_an_incomplete_legacy_publication_is_still_a_conflict(self):
+        self.run_publish(self.candidate())
+        second = self.candidate()
+        del self.r2.objects[
+            f"{PUBLIC}sysext/testing/nvidia/{VERSION}/{KERNEL}/{'a' * 64}/SHA256SUMS.gpg"
+        ]
+        index = self.index()
+        with self.assertRaisesRegex(ValueError, "immutable object conflict"):
+            self.run_publish(second)
+        self.assertEqual(self.index(), index)
+
+
+class RecoveryTests(PipelineCase):
+    """The procedures in docs/nvidia-testing-publication.md."""
+
+    def test_a_removed_index_is_rebuilt_from_a_higher_revision(self):
+        self.run_publish(self.candidate())
+        self.run_publish(self.candidate())
+        for name in publish.INDEX_ORDER:
+            del self.r2.objects[f"{PUBLIC}{self.prefix}/{name}"]
+        self.run_publish(self.candidate(3))
+        self.assertEqual(self.published_revisions(), {"rev_620.70.06-3"})
+
+    def test_a_removed_index_cannot_reuse_an_orphaned_revision(self):
+        self.run_publish(self.candidate())
+        for name in publish.INDEX_ORDER:
+            del self.r2.objects[f"{PUBLIC}{self.prefix}/{name}"]
+        with self.assertRaisesRegex(ValueError, "immutable object conflict"):
+            self.run_publish(self.candidate())
 
 
 class PublishValidationTests(PipelineCase):

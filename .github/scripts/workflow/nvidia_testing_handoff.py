@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import zlib
 from collections.abc import Collection
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -37,6 +38,7 @@ BUNDLE_NAMES = LEGACY_NAMES | SYSUPDATE_MEMBERS
 DEFAULT_SYSUPDATE_CHANNEL = "testing"
 DEFAULT_BEST_BEFORE_DAYS = 30
 DEFAULT_MAX_REVISIONS = 5
+SYSUPDATE_WRAPPED_NAMES = ("early.cpio.gz", "source-and-notices.tar.gz")
 ARCH_TO_SYSUPDATE = {"x86_64": "x86-64"}
 ZERO_HASH = "0" * 64
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
@@ -73,6 +75,7 @@ def _r2_request(
     timeout=300,
     *,
     if_match=None,
+    query=None,
 ):
     url = urlsplit(endpoint)
     if (
@@ -85,9 +88,15 @@ def _r2_request(
         or url.fragment
         or not access_key_id
         or not secret_access_key
-        or not key
-        or any(part in ("", ".", "..") for part in key.split("/"))
-        or not re.fullmatch(r"[A-Za-z0-9_./+~-]+", key)
+        or (query is not None and (method != "GET" or key))
+        or (
+            query is None
+            and (
+                not key
+                or any(part in ("", ".", "..") for part in key.split("/"))
+                or not re.fullmatch(r"[A-Za-z0-9_./+~-]+", key)
+            )
+        )
         or not 0 < timeout <= 3600
     ):
         raise ValueError("invalid R2 request")
@@ -101,7 +110,11 @@ def _r2_request(
     now = datetime.datetime.now(datetime.UTC)
     timestamp = now.strftime("%Y%m%dT%H%M%SZ")
     date = now.strftime("%Y%m%d")
-    path = "/" + quote(bucket + "/" + key, safe="/-_.~")
+    path = "/" + quote(bucket + "/" + key if key else bucket, safe="/-_.~")
+    query_string = "&".join(
+        f"{quote(name, safe='-_.~')}={quote(value, safe='-_.~')}"
+        for name, value in sorted((query or {}).items())
+    )
     headers = {
         "host": url.netloc,
         "x-amz-content-sha256": digest,
@@ -117,7 +130,9 @@ def _r2_request(
         headers["content-length"] = str(size)
     names = ";".join(sorted(headers))
     canonical_headers = "".join(f"{name}:{headers[name]}\n" for name in sorted(headers))
-    canonical = f"{method}\n{path}\n\n{canonical_headers}\n{names}\n{digest}"
+    canonical = (
+        f"{method}\n{path}\n{query_string}\n{canonical_headers}\n{names}\n{digest}"
+    )
     scope = f"{date}/auto/s3/aws4_request"
     message = f"AWS4-HMAC-SHA256\n{timestamp}\n{scope}\n{hashlib.sha256(canonical.encode()).hexdigest()}"
     signing = ("AWS4" + secret_access_key).encode()
@@ -133,6 +148,8 @@ def _r2_request(
         if url.scheme == "https"
         else http.client.HTTPConnection
     )
+    if query_string:
+        path = f"{path}?{query_string}"
     return cls(url.hostname, url.port, timeout=timeout), path, headers
 
 
@@ -667,6 +684,32 @@ def cmd_sign_and_stage(args: argparse.Namespace) -> None:
             stream.write(lines)
 
 
+def sysupdate_wrap(source: Path, target: Path) -> None:
+    """Adds the compression layer systemd-sysupdate removes on download.
+
+    url-file transfers decompress what they fetch, so a compressed file travels
+    inside a second gzip layer for the host to receive the signed bytes. The
+    layer only stores, and is written here by hand because a revision is
+    immutable: its bytes must not depend on the zlib build."""
+    crc = size = 0
+    with _open_regular(source) as stream, target.open("xb") as output:
+        output.write(b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff")
+        chunk = stream.read(0xFFFF)
+        while True:
+            following = stream.read(0xFFFF)
+            length = len(chunk).to_bytes(2, "little")
+            output.write(b"\x00" if following else b"\x01")
+            output.write(length + bytes(byte ^ 0xFF for byte in length))
+            output.write(chunk)
+            crc = zlib.crc32(chunk, crc)
+            size += len(chunk)
+            if not following:
+                break
+            chunk = following
+        output.write(crc.to_bytes(4, "little"))
+        output.write((size & 0xFFFFFFFF).to_bytes(4, "little"))
+
+
 def sysupdate_prefix(
     channel: str, kernel: str, architecture: str, cert_sha256: str
 ) -> str:
@@ -803,6 +846,19 @@ def merge_sysupdate_sums(
     for relpath, digest in entries:
         lines.append(f"{digest}  {relpath}\n")
     return "".join(lines).encode("ascii")
+
+
+def next_revision(driver_version: str, existing_sums: bytes | None) -> int:
+    if existing_sums is None:
+        return 1
+    published = [
+        parse_revision_sort_key(rev_dir)
+        for rev_dir in parse_sysupdate_sums(existing_sums)[1]
+    ]
+    driver = tuple(int(part) for part in driver_version.split("."))
+    return (
+        max((revision for key, revision in published if key == driver), default=0) + 1
+    )
 
 
 def check_index_successor(
@@ -1006,6 +1062,7 @@ def fetch_verified_existing_sums(
     _best_before, revisions = parse_sysupdate_sums(sums)
     # The signature does not name the prefix, so an index signed for another
     # kernel or certificate would verify here.
+    parts = prefix.split("/")
     for rev_dir, entries in revisions.items():
         binding_bytes = _fetch_https_bytes(
             base_url, f"{prefix}/{rev_dir}/binding.json", timeout=timeout
@@ -1013,6 +1070,16 @@ def fetch_verified_existing_sums(
         if (
             binding_bytes is None
             or hashlib.sha256(binding_bytes).hexdigest() != entries["binding.json"]
+        ):
+            raise ValueError(f"existing revision {rev_dir} is not under this prefix")
+        binding = json.loads(binding_bytes)
+        if (
+            len(parts) != 6
+            or not isinstance(binding, dict)
+            or binding.get("channel") != parts[1]
+            or binding.get("kernel") != parts[3]
+            or ARCH_TO_SYSUPDATE.get(binding.get("architecture")) != parts[4]
+            or str(binding.get("module_signing_cert_sha256"))[:16] != parts[5]
         ):
             raise ValueError(f"existing revision {rev_dir} is not under this prefix")
     return sums
@@ -1110,8 +1177,7 @@ def cmd_snapshot_and_bundle(args: argparse.Namespace) -> None:
         not re.fullmatch(r"(?:[0-9]+\.[0-9]{8}\.[0-9]+|45\.[0-9a-f]{12})", args.version)
         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", args.kernel)
         or ".." in args.kernel
-        or type(args.revision) is not int
-        or not 1 <= args.revision <= 999999
+        or (args.revision is not None and not 1 <= args.revision <= 999999)
         or not 1 <= args.best_before_days <= 365
         or args.run_id < 1
         or args.run_attempt < 1
@@ -1262,8 +1328,22 @@ def cmd_snapshot_and_bundle(args: argparse.Namespace) -> None:
                 check=True,
                 env=env,
             )
-            rev_dir = revision_dir_name(document["driver_version"], args.revision)
             prefix = sysupdate_prefix(channel, args.kernel, "x86_64", cert_sha256)
+            existing_sums = (
+                fetch_verified_existing_sums(
+                    args.existing_index_base_url,
+                    prefix,
+                    Path(args.keyring),
+                    directory,
+                    expected_fingerprint=fingerprint,
+                )
+                if args.existing_index_base_url
+                else None
+            )
+            revision = args.revision
+            if revision is None:
+                revision = next_revision(document["driver_version"], existing_sums)
+            rev_dir = revision_dir_name(document["driver_version"], revision)
             sysupdate_dir = directory / "sysupdate-binding"
             sysupdate_dir.mkdir(mode=0o700)
             binding.build_binding_v2(
@@ -1271,7 +1351,7 @@ def cmd_snapshot_and_bundle(args: argparse.Namespace) -> None:
                 output_dir=sysupdate_dir,
                 keyring=args.keyring,
                 channel=channel,
-                revision=args.revision,
+                revision=revision,
                 architecture="x86_64",
                 os_version_id=os_version_id,
                 module_signing_cert_sha256=cert_sha256,
@@ -1289,19 +1369,12 @@ def cmd_snapshot_and_bundle(args: argparse.Namespace) -> None:
                     if name.startswith("binding.")
                     else name
                 )
-                with _open_regular(verified / member) as stream:
+                served = verified / member
+                if name in SYSUPDATE_WRAPPED_NAMES:
+                    served = directory / f"served-{name}"
+                    sysupdate_wrap(verified / member, served)
+                with _open_regular(served) as stream:
                     rev_hashes[name] = hashlib.file_digest(stream, "sha256").hexdigest()
-            existing_sums = (
-                fetch_verified_existing_sums(
-                    args.existing_index_base_url,
-                    prefix,
-                    Path(args.keyring),
-                    directory,
-                    expected_fingerprint=fingerprint,
-                )
-                if args.existing_index_base_url
-                else None
-            )
             parent_sums = merge_sysupdate_sums(
                 rev_dir,
                 rev_hashes,
@@ -1337,7 +1410,7 @@ def cmd_snapshot_and_bundle(args: argparse.Namespace) -> None:
                 "artifacts": artifacts,
                 "channel": channel,
                 "driver_version": document["driver_version"],
-                "revision": args.revision,
+                "revision": revision,
                 "os_version_id": os_version_id,
                 "module_signing_cert_sha256": cert_sha256,
                 "sysupdate_prefix": prefix,
@@ -1423,7 +1496,7 @@ def main(argv: list[str] | None = None) -> None:
         "github-output",
     ):
         command.add_argument("--" + name, required=True)
-    command.add_argument("--revision", type=int, default=1)
+    command.add_argument("--revision", type=int)
     command.add_argument("--cert", default=default_cert)
     command.add_argument("--existing-index-base-url", default="")
     command.add_argument(

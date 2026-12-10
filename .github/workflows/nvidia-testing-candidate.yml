@@ -48,9 +48,9 @@ on:
         required: true
         type: string
       revision:
-        description: Driver revision number for this kernel and driver version
+        description: Driver revision number; empty takes the next unpublished one
         required: false
-        default: '1'
+        default: ''
         type: string
 
 permissions: {}
@@ -314,14 +314,17 @@ jobs:
           umask 077
           export TMPDIR="$SCRATCH"
           test "$TESTING_FEATURE_R2_BUCKET" = luminusos-testing-features
-          revision="${REVISION:-1}"
-          [[ "$revision" =~ ^[1-9][0-9]*$ ]]
+          args=()
+          if [ -n "$REVISION" ]; then
+            [[ "$REVISION" =~ ^[1-9][0-9]*$ ]]
+            args+=(--revision "$REVISION")
+          fi
           python3 .github/scripts/workflow/nvidia_testing_handoff.py snapshot-and-bundle \
             --signed-key "$SIGNED_KEY" --signed-sha256 "$SIGNED_SHA256" --signed-size "$SIGNED_SIZE" \
             --early-sha256 "$EARLY_SHA256" --runtime-sha256 "$RUNTIME_SHA256" \
             --source-sha256 "$SOURCE_SHA256" --manifest-sha256 "$MANIFEST_SHA256" \
             --image-digest "$IMAGE_DIGEST" --version "$VERSION" --kernel "$KERNEL" \
-            --revision "$revision" \
+            "${args[@]}" \
             --cert editions/workstation/files/system/usr/share/luminusos/secureboot/nvidia-module-signing.der \
             --existing-index-base-url https://download.luminusos.org \
             --repository "$GITHUB_REPOSITORY" --workflow .github/workflows/nvidia-testing-candidate.yml \

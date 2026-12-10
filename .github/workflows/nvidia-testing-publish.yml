@@ -20,9 +20,9 @@ on:
         required: true
         type: string
       revision:
-        description: Driver revision number for this kernel and driver version
+        description: Expected driver revision; empty takes the one the bundle signs
         required: false
-        default: '1'
+        default: ''
         type: string
       image_digest:
         description: Image manifest digest
@@ -77,10 +77,12 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
           [[ "$STAGING_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]
-          revision="${REVISION:-1}"
-          [[ "$revision" =~ ^[1-9][0-9]*$ ]]
           export NVIDIA_STAGING_R2_ENDPOINT="https://${STAGING_ACCOUNT_ID}.r2.cloudflarestorage.com"
           args=()
+          if [ -n "$REVISION" ]; then
+            [[ "$REVISION" =~ ^[1-9][0-9]*$ ]]
+            args+=(--expected-revision "$REVISION")
+          fi
           if [[ "$DRY_RUN" == "true" ]]; then
             args+=(--dry-run)
           fi
@@ -91,7 +93,6 @@ jobs:
             --expected-kernel "$KERNEL" \
             --expected-image-digest "$IMAGE_DIGEST" \
             --expected-channel testing \
-            --expected-revision "$revision" \
             --expected-arch x86_64 \
             --cert editions/workstation/files/system/usr/share/luminusos/secureboot/nvidia-module-signing.der \
             --keyring editions/workstation/sysext/testing-feature-staging.pgp \

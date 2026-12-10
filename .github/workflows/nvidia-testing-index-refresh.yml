@@ -1,0 +1,122 @@
+name: Refresh NVIDIA testing indexes
+
+on:
+  schedule:
+    - cron: "23 8 * * 1"
+  workflow_dispatch:
+    inputs:
+      expired_prefix:
+        description: Index prefix to re-sign even though its BEST-BEFORE has passed
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  list:
+    if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    environment: testing-publish
+    timeout-minutes: 10
+    outputs:
+      prefixes: ${{ steps.list.outputs.prefixes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: List published indexes
+        id: list
+        env:
+          R2_ENDPOINT: https://89e6fc75aed6d04cd84a0c7d11a5594e.r2.cloudflarestorage.com
+          R2_BUCKET: luminus-downloads
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python3 .github/scripts/workflow/nvidia_testing_refresh.py list --github-output "$GITHUB_OUTPUT"
+
+  sign:
+    if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && needs.list.outputs.prefixes != ''
+    needs: list
+    runs-on: ubuntu-26.04
+    environment: testing-feature-staging
+    timeout-minutes: 20
+    outputs:
+      signed: ${{ steps.signed.outputs.signed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install GnuPG
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gnupg
+      - name: Re-sign published indexes
+        env:
+          PREFIXES: ${{ needs.list.outputs.prefixes }}
+          EXPIRED_PREFIX: ${{ inputs.expired_prefix }}
+          TESTING_FEATURE_OPENPGP_KEY: ${{ secrets.TESTING_FEATURE_OPENPGP_KEY }}
+          TESTING_FEATURE_OPENPGP_PASSPHRASE: ${{ secrets.TESTING_FEATURE_OPENPGP_PASSPHRASE }}
+          TESTING_FEATURE_OPENPGP_FINGERPRINT: ${{ vars.TESTING_FEATURE_OPENPGP_FINGERPRINT }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          umask 077
+          args=()
+          if [ -n "$EXPIRED_PREFIX" ]; then
+            args+=(--allow-expired "$EXPIRED_PREFIX")
+          fi
+          python3 .github/scripts/workflow/nvidia_testing_refresh.py sign \
+            --prefixes "$PREFIXES" \
+            --keyring editions/workstation/sysext/testing-feature-staging.pgp \
+            --output "$RUNNER_TEMP/nvidia-index-refresh" \
+            "${args[@]}"
+      # Indexes that did sign are applied even when another one failed.
+      - name: Report whether anything was signed
+        id: signed
+        if: ${{ !cancelled() }}
+        run: |
+          if compgen -G "$RUNNER_TEMP/nvidia-index-refresh/*/prefix" >/dev/null; then
+            echo signed=true >> "$GITHUB_OUTPUT"
+          fi
+      - name: Hand over the signed indexes
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nvidia-testing-indexes
+          path: ${{ runner.temp }}/nvidia-index-refresh
+          if-no-files-found: ignore
+
+  apply:
+    if: ${{ !cancelled() && github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && needs.sign.outputs.signed == 'true' }}
+    needs: sign
+    runs-on: ubuntu-26.04
+    environment: testing-publish
+    timeout-minutes: 20
+    concurrency:
+      group: nvidia-index-refresh-${{ github.repository }}-testing
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install GnuPG
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gnupg
+      - name: Receive the signed indexes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: nvidia-testing-indexes
+          path: ${{ runner.temp }}/nvidia-index-refresh
+          merge-multiple: true
+      - name: Verify and publish the indexes
+        env:
+          R2_ENDPOINT: https://89e6fc75aed6d04cd84a0c7d11a5594e.r2.cloudflarestorage.com
+          R2_BUCKET: luminus-downloads
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nvidia-index-refresh"
+          python3 .github/scripts/workflow/nvidia_testing_refresh.py apply \
+            --input "$RUNNER_TEMP/nvidia-index-refresh" \
+            --keyring editions/workstation/sysext/testing-feature-staging.pgp
