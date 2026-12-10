@@ -3,6 +3,7 @@ import io
 import json
 import os
 import runpy
+import shutil
 import signal
 import stat
 import subprocess
@@ -12,6 +13,8 @@ import time
 import unittest
 from pathlib import Path
 from unittest import mock
+
+REVISION = "rev_620.70.06-1"
 
 SCRIPT = (
     Path(__file__).resolve().parents[1]
@@ -119,18 +122,17 @@ class ActivationTests(unittest.TestCase):
             store = root / "store"
             handoff.mkdir()
             extensions.mkdir()
-            digest = "sha256:" + "a" * 64
             kernel = "6.12.1"
             runtime = bytearray(1152)
             runtime[1024:1028] = bytes.fromhex("e2e1f5e0")
             runtime_hash = hashlib.sha256(runtime).hexdigest()
-            source = store / digest[7:] / kernel
+            source = store / kernel / REVISION
             source.mkdir(parents=True)
             (source / "runtime.raw").write_bytes(runtime)
             (handoff / "handoff.json").write_text(
                 json.dumps(
                     {
-                        "digest": digest,
+                        "revision": REVISION,
                         "kernel": kernel,
                         "driver": "620.70.06",
                         "runtime_sha256": runtime_hash,
@@ -149,8 +151,6 @@ class ActivationTests(unittest.TestCase):
                     str(store),
                     "--extensions-dir",
                     str(extensions),
-                    "--booted-digest",
-                    digest,
                     "--booted-kernel",
                     kernel,
                     "--ldconfig-cmd",
@@ -178,16 +178,15 @@ class HandoffValidationTests(unittest.TestCase):
         self.store = self.root / "store"
         self.handoff.mkdir()
         self.extensions.mkdir()
-        self.digest = "sha256:" + "a" * 64
         self.kernel = "6.12.1"
-        self.source = self.store / self.digest[7:] / self.kernel
+        self.source = self.store / self.kernel / REVISION
         self.source.mkdir(parents=True)
         self.raw = self.source / "runtime.raw"
         image = bytearray(1152)
         image[1024:1028] = bytes.fromhex("e2e1f5e0")
         self.raw.write_bytes(image)
         self.record = {
-            "digest": self.digest,
+            "revision": REVISION,
             "kernel": self.kernel,
             "driver": "620.70.06",
             "runtime_sha256": hashlib.sha256(image).hexdigest(),
@@ -212,8 +211,6 @@ class HandoffValidationTests(unittest.TestCase):
             "/bin/true",
             "--booted-kernel",
             self.kernel,
-            "--booted-digest",
-            self.digest,
             "--ldconfig-cmd",
             "/bin/true",
             "--sysext-cmd",
@@ -243,10 +240,10 @@ class HandoffValidationTests(unittest.TestCase):
         self.write_record()
         self.assert_rejected("handoff status is not loaded")
 
-    def test_digest_mismatch(self):
-        self.record["digest"] = "sha256:" + "c" * 64
+    def test_revision_cannot_escape_the_store(self):
+        self.record["revision"] = "../.."
         self.write_record()
-        self.assert_rejected("booted digest mismatch")
+        self.assert_rejected("invalid handoff identity")
 
     def test_kernel_mismatch(self):
         self.record["kernel"] = "other"
@@ -477,16 +474,8 @@ class HandoffValidationTests(unittest.TestCase):
                 process.kill()
                 process.wait()
 
-    def test_bootc_status_and_minimal_refresh_environment(self):
+    def test_refresh_gets_a_minimal_environment(self):
         marker = self.root / "environment.json"
-        fake_bootc = self.root / "bootc"
-        fake_bootc.write_text(
-            "#!/usr/bin/python3\n"
-            "import json, sys\n"
-            "assert sys.argv[1:] == ['status', '--json']\n"
-            f"print({json.dumps({'status': {'booted': {'image': {'imageDigest': self.digest}}}})!r})\n"
-        )
-        fake_bootc.chmod(0o755)
         fake_sysext = self.root / "sysext"
         fake_sysext.write_text(
             "#!/usr/bin/python3\n"
@@ -500,9 +489,6 @@ class HandoffValidationTests(unittest.TestCase):
         )
         fake_sysext.chmod(0o755)
         command = self.command.copy()
-        index = command.index("--booted-digest")
-        del command[index : index + 2]
-        command += ["--bootc-cmd", str(fake_bootc)]
         command[command.index("--sysext-cmd") + 1] = str(fake_sysext)
         result = self.run_command(command)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -885,10 +871,9 @@ class UserspaceOrchestrationTests(unittest.TestCase):
         self.extensions.mkdir()
         self.store = self.root / "store"
         self.store.mkdir()
-        self.digest = "sha256:" + "a" * 64
         self.manifest = "b" * 64
         self.kernel = "7.3.8-300.fc45.x86_64"
-        self.source = self.store / self.digest[7:] / self.kernel
+        self.source = self.store / self.kernel / REVISION
         self.source.mkdir(parents=True)
         image = bytearray(1152)
         image[1024:1028] = bytes.fromhex("e2e1f5e0")
@@ -921,12 +906,14 @@ class UserspaceOrchestrationTests(unittest.TestCase):
             "args = sys.argv[1:]\n"
             f"with open({str(self.log)!r}, 'a') as f: f.write(json.dumps(['verify-pair', args]) + '\\n')\n"
             "code = int(cfg.get('VERIFY_CODE', 0))\n"
+            "if args[args.index('--revision') + 1] in cfg.get('BAD_REVISIONS', []):\n"
+            "    code = 1\n"
             "if code:\n"
             "    sys.stderr.write(cfg.get('VERIFY_ERR', 'verify failed\\n'))\n"
             "    sys.exit(code)\n"
             "p = pathlib.Path(args[args.index('--snapshot-dir') + 1])\n"
             "p.mkdir(mode=0o700)\n"
-            "(p / 'binding.json').write_text(json.dumps({'pair_manifest_sha256': cfg['MANIFEST']}))\n"
+            "(p / 'binding.json').write_text(json.dumps({'files': {'pair-manifest.json': cfg['MANIFEST']}}))\n"
         )
         self.verify.chmod(0o755)
 
@@ -938,10 +925,13 @@ class UserspaceOrchestrationTests(unittest.TestCase):
             "args = sys.argv[1:]\n"
             f"with open({str(self.log)!r}, 'a') as f: f.write(json.dumps(['load-pair', args]) + '\\n')\n"
             "code = int(cfg.get('LOAD_CODE', 0))\n"
+            "revision = args[args.index('--revision') + 1]\n"
+            "if revision in cfg.get('UNLOADABLE_REVISIONS', []):\n"
+            "    code = 1\n"
             "handoff = pathlib.Path(args[args.index('--handoff-dir') + 1])\n"
             "if code == 0:\n"
             "    (handoff / 'handoff.json').write_text(json.dumps({\n"
-            "        'digest': cfg['DIGEST'],\n"
+            "        'revision': revision,\n"
             "        'kernel': cfg['KERNEL'],\n"
             "        'driver': '620.70.06',\n"
             "        'runtime_sha256': cfg['RUNTIME_HASH'],\n"
@@ -989,11 +979,35 @@ class UserspaceOrchestrationTests(unittest.TestCase):
         )
         self.ldconfig.chmod(0o755)
 
+        self.pin = self.root / "nvidia-driver.pin"
+        self.channel_file = self.root / "sysext-channel"
+        self.channel_file.write_text("testing\n")
+        self.os_release = self.root / "os-release"
+        self.os_release.write_text("ID=fedora\nVERSION_ID=45\n")
+        self.certificate = self.root / "certificate.der"
+        self.nvidia_pair = self.root / "nvidia-pair"
+        self.nvidia_pair.write_text(
+            "#!/usr/bin/python3\n"
+            "import json, pathlib\n"
+            f"cfg = json.loads(pathlib.Path({str(self.cfg_path)!r}).read_text())\n"
+            "print(json.dumps(cfg.get('MOK', {'allow_activation': True, 'status': 'enrolled'})))\n"
+        )
+        self.nvidia_pair.chmod(0o755)
+
+    def add_revision(self, name):
+        directory = self.store / self.kernel / name
+        directory.mkdir(parents=True)
+        shutil.copyfile(self.source / "runtime.raw", directory / "runtime.raw")
+
+    def tried(self, calls, helper="verify-pair"):
+        return [
+            args[args.index("--revision") + 1] for name, args in calls if name == helper
+        ]
+
     def _write_cfg(self, **extra):
         self.cfg_path.write_text(
             json.dumps(
                 {
-                    "DIGEST": self.digest,
                     "MANIFEST": self.manifest,
                     "KERNEL": self.kernel,
                     "RUNTIME_HASH": self.runtime_hash,
@@ -1003,7 +1017,7 @@ class UserspaceOrchestrationTests(unittest.TestCase):
         )
 
     def enable(self):
-        (self.store / "enabled").touch()
+        self.modprobe_conf.write_text("blacklist nouveau\n")
 
     def _activate_argv(self, extra_args=()):
         return [
@@ -1042,8 +1056,16 @@ class UserspaceOrchestrationTests(unittest.TestCase):
             str(self.proc_dir),
             "--dev-dir",
             str(self.dev_dir),
-            "--booted-digest",
-            self.digest,
+            "--pin",
+            str(self.pin),
+            "--channel-file",
+            str(self.channel_file),
+            "--os-release",
+            str(self.os_release),
+            "--certificate",
+            str(self.certificate),
+            "--nvidia-pair",
+            str(self.nvidia_pair),
             "--booted-kernel",
             self.kernel,
             "--sysext-cmd",
@@ -1092,6 +1114,97 @@ class UserspaceOrchestrationTests(unittest.TestCase):
             else []
         )
         return result, calls
+
+    def test_newest_revision_is_loaded_first(self):
+        self.add_revision("rev_620.70.06-2")
+        self.add_revision("rev_620.70.06-10")
+        _, calls = self.run_activate()
+        self.assertEqual(self.tried(calls), ["rev_620.70.06-10"])
+
+    def test_unverifiable_revision_falls_back_to_the_previous_one(self):
+        self.add_revision("rev_620.70.06-2")
+        result, calls = self.run_activate(BAD_REVISIONS=["rev_620.70.06-2"])
+        self.assertEqual(self.tried(calls), ["rev_620.70.06-2", REVISION])
+        self.assertEqual(self.tried(calls, "load-pair"), [REVISION])
+        self.assertNotIn(["modprobe", ["-q", "nouveau"]], calls)
+        self.assertIn("rev_620.70.06-2: verification failed", result.stderr)
+
+    def test_unloadable_revision_falls_back_to_the_previous_one(self):
+        self.add_revision("rev_620.70.06-2")
+        _, calls = self.run_activate(UNLOADABLE_REVISIONS=["rev_620.70.06-2"])
+        self.assertEqual(self.tried(calls, "load-pair"), ["rev_620.70.06-2", REVISION])
+        self.assertNotIn(["modprobe", ["-q", "nouveau"]], calls)
+        record = json.loads((self.handoff / "handoff.json").read_text())
+        self.assertEqual(record["revision"], REVISION)
+
+    def test_partial_load_never_tries_another_revision(self):
+        self.add_revision("rev_620.70.06-2")
+        result, calls = self.run_activate(LOAD_CODE=2)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(self.tried(calls, "load-pair"), ["rev_620.70.06-2"])
+
+    def test_a_unit_timeout_still_gets_a_display_driver(self):
+        argv_tail = ["--after-stop", "--nvidia-module-path", str(self.root / "loaded")]
+        for result, loaded, falls_back in (
+            ("timeout", False, True),
+            ("oom-kill", False, True),
+            ("core-dump", False, True),
+            ("timeout", True, False),
+            ("success", False, False),
+            ("exit-code", False, False),
+        ):
+            with self.subTest(result=result, loaded=loaded):
+                self.enable()
+                (self.root / "loaded").unlink(missing_ok=True)
+                if loaded:
+                    (self.root / "loaded").touch()
+                self.log.unlink(missing_ok=True)
+                self._write_cfg()
+                run = subprocess.run(
+                    [*self._activate_argv(), *argv_tail],
+                    env=os.environ | {"SERVICE_RESULT": result},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(run.returncode, 0, run.stderr)
+                probed = self.log.exists() and "modprobe" in self.log.read_text()
+                self.assertEqual(probed, falls_back)
+                self.assertEqual(self.modprobe_conf.exists(), not falls_back)
+
+    def test_pin_restores_an_older_revision(self):
+        self.add_revision("rev_620.70.06-2")
+        self.pin.write_text(REVISION + "\n")
+        _, calls = self.run_activate()
+        self.assertEqual(self.tried(calls), [REVISION])
+
+    def test_pin_to_a_missing_revision_is_ignored(self):
+        self.add_revision("rev_620.70.06-2")
+        self.pin.write_text("rev_620.70.06-9\n")
+        result, calls = self.run_activate()
+        self.assertIn("not downloaded", result.stderr)
+        self.assertEqual(self.tried(calls, "load-pair"), ["rev_620.70.06-2"])
+
+    def test_no_download_for_this_kernel_keeps_nouveau(self):
+        shutil.rmtree(self.store / self.kernel)
+        result, calls = self.run_activate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("updatectl update", result.stderr)
+        self.assertIn(["modprobe", ["-q", "nouveau"]], calls)
+        self.assertFalse(self.modprobe_conf.exists())
+
+    def test_unenrolled_key_keeps_nouveau_without_loading(self):
+        result, calls = self.run_activate(
+            MOK={"allow_activation": False, "status": "not_enrolled"}
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("mokutil --import", result.stderr)
+        self.assertEqual(self.tried(calls), [])
+        self.assertIn(["modprobe", ["-q", "nouveau"]], calls)
+
+    def test_inconclusive_mok_check_leaves_the_decision_to_the_kernel(self):
+        _, calls = self.run_activate(MOK={"allow_activation": False, "status": "error"})
+        self.assertEqual(self.tried(calls, "load-pair"), [REVISION])
 
     def test_defaults_use_generic_firmware_path_and_libexec_helpers(self):
         module = runpy.run_path(str(SCRIPT))
@@ -1331,7 +1444,7 @@ class UserspaceOrchestrationTests(unittest.TestCase):
         (self.handoff / "handoff.json").write_text(
             json.dumps(
                 {
-                    "digest": self.digest,
+                    "revision": REVISION,
                     "kernel": self.kernel,
                     "driver": "620.70.06",
                     "runtime_sha256": self.runtime_hash,
@@ -1842,47 +1955,7 @@ class UserspaceOrchestrationTests(unittest.TestCase):
         self.verify.chmod(0o755)
         self._write_cfg()
         proc = subprocess.Popen(
-            [
-                str(SCRIPT),
-                "--handoff-dir",
-                str(self.handoff),
-                "--extensions-dir",
-                str(self.extensions),
-                "--store",
-                str(self.store),
-                "--cmdline-path",
-                str(self.cmdline),
-                "--modprobe-conf",
-                str(self.modprobe_conf),
-                "--firmware-dir",
-                str(self.firmware_dir),
-                "--firmware-path-param",
-                str(self.firmware_param),
-                "--keyring",
-                str(self.root / "keyring"),
-                "--verify-pair",
-                str(self.verify),
-                "--load-pair",
-                str(self.load),
-                "--modprobe-cmd",
-                str(self.modprobe),
-                "--udevadm-cmd",
-                str(self.udevadm),
-                "--nouveau-module-path",
-                str(self.nouveau_module),
-                "--restorecon-cmd",
-                str(self.restorecon),
-                "--proc-dir",
-                str(self.proc_dir),
-                "--dev-dir",
-                str(self.dev_dir),
-                "--booted-digest",
-                self.digest,
-                "--booted-kernel",
-                self.kernel,
-                "--sysext-cmd",
-                "/bin/true",
-            ],
+            self._activate_argv(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -1918,47 +1991,7 @@ class UserspaceOrchestrationTests(unittest.TestCase):
         self.load.chmod(0o755)
         self._write_cfg()
         proc = subprocess.Popen(
-            [
-                str(SCRIPT),
-                "--handoff-dir",
-                str(self.handoff),
-                "--extensions-dir",
-                str(self.extensions),
-                "--store",
-                str(self.store),
-                "--cmdline-path",
-                str(self.cmdline),
-                "--modprobe-conf",
-                str(self.modprobe_conf),
-                "--firmware-dir",
-                str(self.firmware_dir),
-                "--firmware-path-param",
-                str(self.firmware_param),
-                "--keyring",
-                str(self.root / "keyring"),
-                "--verify-pair",
-                str(self.verify),
-                "--load-pair",
-                str(self.load),
-                "--modprobe-cmd",
-                str(self.modprobe),
-                "--udevadm-cmd",
-                str(self.udevadm),
-                "--nouveau-module-path",
-                str(self.nouveau_module),
-                "--restorecon-cmd",
-                str(self.restorecon),
-                "--proc-dir",
-                str(self.proc_dir),
-                "--dev-dir",
-                str(self.dev_dir),
-                "--booted-digest",
-                self.digest,
-                "--booted-kernel",
-                self.kernel,
-                "--sysext-cmd",
-                "/bin/true",
-            ],
+            self._activate_argv(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,

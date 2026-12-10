@@ -1,0 +1,170 @@
+#!/usr/bin/python3
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+SAFE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
+CHECKSUM = re.compile(r"[0-9a-f]{64}")
+PIN = re.compile(r"rev_([0-9]+(?:\.[0-9]+)+-[1-9][0-9]{0,5})")
+
+
+def log(message: str) -> None:
+    print(f"nvidia-driver-fetch: {message}", file=sys.stderr, flush=True)
+
+
+def feature_enabled(sysupdate: str, definitions: Path) -> bool:
+    if not (definitions / "nvidia-driver.feature").is_file():
+        return False
+    result = subprocess.run(
+        [sysupdate, "features", "nvidia-driver", "--json=short"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    return json.loads(result.stdout).get("enabled") is True
+
+
+def deployment_kernel(sysroot: Path, entry: dict) -> str:
+    ostree = entry["ostree"]
+    checksum, serial = ostree["checksum"], ostree["deploySerial"]
+    if not CHECKSUM.fullmatch(checksum) or type(serial) is not int or serial < 0:
+        raise ValueError("invalid deployment identity")
+    kernels = {
+        path.parent.name
+        for path in sysroot.glob(
+            f"ostree/deploy/*/deploy/{checksum}.{serial}/usr/lib/modules/*/vmlinuz"
+        )
+    }
+    if len(kernels) != 1:
+        raise ValueError(f"cannot determine the kernel of deployment {checksum[:12]}")
+    kernel = kernels.pop()
+    if not SAFE.fullmatch(kernel):
+        raise ValueError("invalid kernel release")
+    return kernel
+
+
+def deployment_kernels(bootc: str, sysroot: Path) -> dict[str, str]:
+    result = subprocess.run(
+        [bootc, "status", "--json"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    status = json.loads(result.stdout)["status"]
+    return {
+        name: deployment_kernel(sysroot, status[name])
+        for name in ("booted", "staged", "rollback")
+        if status.get(name)
+    }
+
+
+def pinned_version(pin: Path) -> str | None:
+    try:
+        match = PIN.fullmatch(pin.read_text(errors="replace").strip())
+    except FileNotFoundError:
+        return None
+    return match[1] if match else None
+
+
+def download(
+    sysupdate: str, definitions: Path, kernel: str, pinned: str | None
+) -> bool:
+    with tempfile.TemporaryDirectory(prefix="luminus-nvidia-definitions-") as work:
+        for source in definitions.glob("nvidia-driver.feature"):
+            text = source.read_text() + "\n[Feature]\nEnabled=yes\n"
+            Path(work, source.name).write_text(text)
+        for source in definitions.glob("*.transfer"):
+            text = source.read_text()
+            if "Features=nvidia-driver" not in text:
+                continue
+            if pinned:
+                text = text.replace(
+                    "[Transfer]\n", f"[Transfer]\nProtectVersion={pinned}\n"
+                )
+            Path(work, source.name).write_text(text.replace("%v", kernel))
+        result = subprocess.run(
+            [sysupdate, f"--definitions={work}", "update"], check=False, timeout=1500
+        )
+    return result.returncode == 0
+
+
+def prune(store: Path, keep: set[str]) -> None:
+    if not store.is_dir():
+        return
+    for entry in os.scandir(store):
+        if (
+            entry.is_dir(follow_symlinks=False)
+            and SAFE.fullmatch(entry.name)
+            and entry.name not in keep
+        ):
+            log(f"removing the driver of unused kernel {entry.name}")
+            shutil.rmtree(entry.path)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--definitions", type=Path, default=Path("/usr/lib/sysupdate.d")
+    )
+    parser.add_argument(
+        "--store", type=Path, default=Path("/var/lib/luminusos/nvidia/sysupdate")
+    )
+    parser.add_argument(
+        "--pin", type=Path, default=Path("/etc/luminusos/nvidia-driver.pin")
+    )
+    parser.add_argument("--sysroot", type=Path, default=Path("/sysroot"))
+    parser.add_argument("--sysupdate", default="/usr/lib/systemd/systemd-sysupdate")
+    parser.add_argument("--bootc", default="bootc")
+    parser.add_argument("--running-kernel", default=os.uname().release)
+    args = parser.parse_args()
+    errors = (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
+    try:
+        enabled = feature_enabled(args.sysupdate, args.definitions)
+    except errors as error:
+        log(f"cannot read the nvidia-driver feature: {error}")
+        return 1
+    failed = False
+    attempted: set[str] = set()
+    # A second pass catches an update staged while the first one was downloading:
+    # the path unit cannot restart a service that is still running.
+    for _ in range(2):
+        try:
+            deployments = deployment_kernels(args.bootc, args.sysroot)
+        except errors as error:
+            log(f"cannot inspect deployments: {error}")
+            deployments, failed = None, True
+        if not enabled:
+            break
+        wanted = [args.running_kernel, (deployments or {}).get("staged")]
+        for kernel in wanted:
+            if not kernel or kernel in attempted:
+                continue
+            attempted.add(kernel)
+            try:
+                pinned = pinned_version(args.pin)
+                if not download(args.sysupdate, args.definitions, kernel, pinned):
+                    log(f"no driver downloaded for kernel {kernel}")
+                    failed = True
+            except errors as error:
+                log(f"download for kernel {kernel} failed: {error}")
+                failed = True
+    # Pruning on partial knowledge could remove the rollback deployment's driver.
+    if deployments is not None:
+        try:
+            prune(args.store, {args.running_kernel, *deployments.values()})
+        except OSError as error:
+            log(f"cannot remove old drivers: {error}")
+            failed = True
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

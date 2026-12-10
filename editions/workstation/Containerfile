@@ -223,7 +223,14 @@ RUN --mount=type=bind,from=ctx-sysext,source=/testing-feature-staging.pgp,target
       stable:0) ;; \
       testing:0|testing:1) test -s /testing-feature-staging.pgp && \
          install -m 0644 /testing-feature-staging.pgp /usr/share/luminusos/sysupdate/luminusos.pgp && \
-         printf '%s\n' testing > /usr/lib/luminusos/sysext-channel ;; \
+         printf '%s\n' testing > /usr/lib/luminusos/sysext-channel && \
+         install -D -m 0644 -t /usr/lib/sysupdate.d \
+           /usr/share/luminusos/nvidia-sysupdate/*.feature \
+           /usr/share/luminusos/nvidia-sysupdate/*.transfer && \
+         cp -r /usr/share/luminusos/nvidia-sysupdate/root/. / && \
+         semodule -n -i /usr/share/luminusos/nvidia-sysupdate/luminusos-nvidia.cil && \
+         systemctl enable luminusos-nvidia-fetch.timer luminusos-nvidia-fetch.path && \
+         systemctl mask systemd-sysupdate-reboot.timer systemd-sysupdate-reboot.service ;; \
       *) exit 1 ;; \
     esac
 COPY shared/trust/ /
@@ -360,8 +367,23 @@ RUN set -eux; \
     ( . /usr/lib/os-release && test -n "${image_version}" && \
       test "${IMAGE_VERSION}" = "${image_version}" && \
       test "${SYSEXT_LEVEL}" = "${image_version}" ) && \
-    test ! -e /usr/lib/sysupdate.d && \
+    if [ -e /usr/lib/luminusos/sysext-channel ]; then \
+      test "$(ls /usr/lib/sysupdate.d | wc -l)" = 8 && \
+      for t in /usr/lib/sysupdate.d/*.transfer; do \
+        grep -qx 'Features=nvidia-driver' "${t}" || exit 1; \
+      done && \
+      /usr/lib/systemd/systemd-sysupdate features nvidia-driver --json=short | jq -e '.enabled == false' && \
+      semodule -l | grep -qx 'luminusos-nvidia' && \
+      systemctl is-enabled luminusos-nvidia-fetch.timer && \
+      systemctl is-enabled luminusos-nvidia-fetch.path && \
+      test -f /usr/lib/systemd/system/systemd-sysupdated.service.d/50-luminusos-keyring.conf && \
+      test "$(systemctl is-enabled systemd-sysupdate-reboot.timer 2>/dev/null)" = masked; \
+    else \
+      test ! -e /usr/lib/sysupdate.d && \
+      test -z "$(cd /usr/share/luminusos/nvidia-sysupdate/root && find . -type f -exec sh -c 'for f; do test ! -e "/${f#./}" || echo "$f"; done' _ {} +)"; \
+    fi && \
     test -x /usr/lib/systemd/systemd-pull && \
+    test -x /usr/bin/updatectl && \
     test -x /usr/bin/python3 && \
     test -x /usr/libexec/luminusos/sysext && \
     test "$(readlink -f /usr/bin/luminus-features)" = /usr/libexec/luminusos/sysext && \

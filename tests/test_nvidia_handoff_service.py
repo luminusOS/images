@@ -40,6 +40,7 @@ class NvidiaHandoffServiceTest(unittest.TestCase):
                 "Type",
                 "RemainAfterExit",
                 "ExecStart",
+                "ExecStopPost",
                 "NoNewPrivileges",
                 "RuntimeDirectory",
                 "RuntimeDirectoryMode",
@@ -73,6 +74,12 @@ class NvidiaHandoffServiceTest(unittest.TestCase):
         )
         self.assertNotIn("ConditionPathExists", self.config["Unit"])
 
+    def test_timeout_runs_the_nouveau_fallback(self):
+        service = self.config["Service"]
+        self.assertEqual(
+            service["ExecStopPost"], service["ExecStart"] + " --after-stop"
+        )
+
     def test_runtime_command(self):
         service = self.config["Service"]
         self.assertEqual(service["Type"], "oneshot")
@@ -86,7 +93,7 @@ class NvidiaHandoffServiceTest(unittest.TestCase):
         for path in (
             "/run/luminusos-nvidia-handoff",
             "/run/extensions",
-            "/var/lib/luminusos/nvidia",
+            "/var/lib/luminusos/nvidia/sysupdate",
         ):
             self.assertIn(path, script)
         self.assertIn("partial-load-failed.json", script)
@@ -123,18 +130,18 @@ class NvidiaHandoffServiceTest(unittest.TestCase):
             handoff = run / "handoff"
             handoff.mkdir()
             store = root / "store"
-            digest = "sha256:" + "a" * 64
+            revision = "rev_620.70.06-1"
             kernel = "6.12.1"
             image = bytearray(1152)
             image[1024:1028] = bytes.fromhex("e2e1f5e0")
             image_hash = hashlib.sha256(image).hexdigest()
-            source = store / digest[7:] / kernel
+            source = store / kernel / revision
             source.mkdir(parents=True)
             (source / "runtime.raw").write_bytes(image)
             (handoff / "handoff.json").write_text(
                 json.dumps(
                     {
-                        "digest": digest,
+                        "revision": revision,
                         "kernel": kernel,
                         "driver": "620.70.06",
                         "runtime_sha256": image_hash,
@@ -165,8 +172,6 @@ class NvidiaHandoffServiceTest(unittest.TestCase):
                     str(extensions),
                     "--store",
                     str(store),
-                    "--booted-digest",
-                    digest,
                     "--booted-kernel",
                     kernel,
                     "--ldconfig-cmd",

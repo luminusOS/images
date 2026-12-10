@@ -1,0 +1,14 @@
+[Unit]
+Description=Download the NVIDIA driver for the running and staged kernels
+Documentation=https://github.com/luminusOS/images#nvidia-driver
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Same rule as bootc staging: nothing this large over a metered connection.
+# updatectl still downloads when asked to.
+ExecCondition=/bin/sh -c '! nmcli -t -f GENERAL.METERED device show 2>/dev/null | grep -q ":yes"'
+Environment=SYSTEMD_OPENPGP_KEYRING=/usr/share/luminusos/sysupdate/luminusos.pgp
+ExecStart=/usr/libexec/luminusos/nvidia-driver-fetch
+TimeoutStartSec=55min

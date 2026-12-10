@@ -3,13 +3,14 @@ set -u
 export LC_ALL=C
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
-# Reads [Component] Enabled= from the /etc drop-ins only, in filename order. The
-# main .component file and the /usr/lib and /run drop-ins are not consulted.
-# Prints nothing without a drop-in, and "invalid" when none holds a boolean.
-component_enabled() {
-    local dir=$1 conf line section value enabled='' found=0
+# Prints 1 or 0 for the last valid Enabled= of the given section across the
+# files, "invalid" when files were given but none holds a boolean, and nothing
+# without files.
+read_enabled() {
+    local wanted=$1 conf line section value enabled='' found=0
+    shift
 
-    for conf in "$dir"/*.conf; do
+    for conf in "$@"; do
         [[ -f $conf ]] || continue
         found=1
         section=
@@ -19,7 +20,7 @@ component_enabled() {
             case $line in
                 \[*\]) section=$line ;;
                 Enabled*=*)
-                    [[ $section == '[Component]' && $line =~ ^Enabled[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
+                    [[ $section == "[$wanted]" && $line =~ ^Enabled[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
                     value=${BASH_REMATCH[1],,}
                     case $value in
                         1 | yes | y | true | t | on) enabled=1 ;;
@@ -35,6 +36,100 @@ component_enabled() {
     printf '%s' "$enabled"
 }
 
+# The nvidia-driver feature as systemd-sysupdate sees it: /etc overrides /run,
+# which overrides /usr/lib, and drop-ins apply in filename order. Prints nothing
+# when the image does not ship the feature.
+feature_enabled() {
+    local root=${NVIDIA_ROOT:-} main='' dir conf name
+    local -A dropins=()
+    local -a files=()
+
+    for dir in /etc /run /usr/lib; do
+        conf=$root$dir/sysupdate.d/nvidia-driver.feature
+        if [[ -e $conf || -L $conf ]]; then
+            main=$conf
+            break
+        fi
+    done
+    [[ -n $main && -f $main ]] || return 0
+
+    for dir in /usr/lib /run /etc; do
+        for conf in "$root$dir"/sysupdate.d/nvidia-driver.feature.d/*.conf; do
+            [[ -e $conf || -L $conf ]] && dropins[${conf##*/}]=$conf
+        done
+    done
+    if ((${#dropins[@]})); then
+        while IFS= read -r name; do
+            files+=("${dropins[$name]}")
+        done < <(printf '%s\n' "${!dropins[@]}" | sort)
+    fi
+    read_enabled Feature "$main" "${files[@]}"
+}
+
+# Set to the older opt-in when it could not be saved, so this boot honors it.
+unsaved_opt_in=''
+
+# Moves an opt-in made with luminus-features (or the older kernel argument) into
+# the drop-in updatectl writes, unless updatectl already recorded a choice.
+migrate_opt_in() {
+    local karg=$1 root=${NVIDIA_ROOT:-}
+    local component=$root/etc/sysupdate.nvidia.component.d
+    local dropin_dir=$root/etc/sysupdate.d/nvidia-driver.feature.d
+    local dropin=$dropin_dir/50-systemd-sysupdate-enabled.conf
+    local legacy word tmp
+
+    [[ ! -e $dropin && ! -L $dropin ]] || return 0
+    legacy=$(read_enabled Component "$component"/*.conf)
+    if [[ $legacy == invalid ]]; then
+        echo "nvidia-select: no valid Enabled= in $component; not migrating" >&2
+        return 0
+    fi
+    if [[ -z $legacy ]] && ((karg)); then
+        legacy=1
+    fi
+    case $legacy in
+        1) word=yes ;;
+        0) word=no ;;
+        *) return 0 ;;
+    esac
+
+    unsaved_opt_in=$legacy
+    mkdir -p -m 0755 -- "$dropin_dir" || return 1
+    tmp=$(mktemp "$dropin_dir/.luminusos-migrate.XXXXXX") || return 1
+    if ! printf '[Feature]\nEnabled=%s\n' "$word" > "$tmp" ||
+        ! chmod 0644 -- "$tmp" ||
+        ! mv -Tf -- "$tmp" "$dropin"; then
+        rm -f -- "$tmp"
+        return 1
+    fi
+    unsaved_opt_in=
+    relabel "$root/etc/sysupdate.d"
+    relabel "$dropin_dir"
+    relabel "$dropin"
+    rm -f -- "$component/50-enabled.conf"
+    rmdir -- "$component" 2> /dev/null || true
+    echo "nvidia-select: migrated the NVIDIA opt-in to updatectl (Enabled=$word)" >&2
+}
+
+# updatectl removes old revisions to make room for new ones; the pinned one has
+# to survive that.
+protect_pin() {
+    local root=${NVIDIA_ROOT:-} pin='' conf dir
+    local file=$root/etc/luminusos/nvidia-driver.pin
+
+    [[ -f $file ]] || return 0
+    read -r pin < "$file" || [[ -n $pin ]] || return 0
+    [[ $pin =~ ^rev_([0-9]+(\.[0-9]+)+-[1-9][0-9]{0,5})$ ]] || return 0
+    pin=${BASH_REMATCH[1]}
+    for conf in "$root"/usr/lib/sysupdate.d/*nvidia-driver*.transfer; do
+        [[ -f $conf ]] || continue
+        dir=$root/run/sysupdate.d/${conf##*/}.d
+        mkdir -p -m 0755 -- "$dir" &&
+            printf '[Transfer]\nProtectVersion=%s\n' "$pin" > "$dir/50-luminusos-pin.conf" ||
+            return 1
+    done
+}
+
 relabel() {
     command -v restorecon > /dev/null || return 0
     restorecon -- "$1" || echo "nvidia-select: cannot relabel $1" >&2
@@ -42,7 +137,6 @@ relabel() {
 
 select_nvidia() {
     local cmdline_path=${NVIDIA_CMDLINE_PATH:-/proc/cmdline}
-    local component_dir=${NVIDIA_COMPONENT_DIR:-/etc/sysupdate.nvidia.component.d}
     local modprobe_dir=${NVIDIA_MODPROBE_DIR:-/run/modprobe.d}
     local conf_path=$modprobe_dir/luminusos-nvidia.conf
     local cmdline='' token='' char quoted=0 karg=0 safe=0 enabled i tmp
@@ -66,13 +160,13 @@ select_nvidia() {
         fi
     done
 
-    enabled=$(component_enabled "$component_dir")
+    if [[ -n $(feature_enabled) ]]; then
+        migrate_opt_in "$karg" || echo "nvidia-select: cannot migrate the NVIDIA opt-in" >&2
+        protect_pin || echo "nvidia-select: cannot protect the pinned revision" >&2
+    fi
+    enabled=${unsaved_opt_in:-$(feature_enabled)}
     if [[ $enabled == invalid ]]; then
-        echo "nvidia-select: no valid Enabled= in $component_dir; keeping nouveau" >&2
-    elif ((!safe && karg)) && [[ -z $enabled ]]; then
-        # One-release migration for opt-ins made before the component drop-in.
-        enabled=1
-        echo "nvidia-select: deprecated NVIDIA kernel argument; run 'luminus-features enable nvidia' to migrate" >&2
+        echo "nvidia-select: no valid Enabled= for nvidia-driver; keeping nouveau" >&2
     fi
     if ((safe)) || [[ $enabled != 1 ]]; then
         [[ ! -L $modprobe_dir && ! -L $conf_path ]] && rm -f -- "$conf_path"

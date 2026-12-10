@@ -30,6 +30,13 @@ DEFAULT_KEYRING = "/usr/share/luminusos/sysupdate/luminusos.pgp"
 DEFAULT_VERIFY_PAIR = "/usr/libexec/luminusos/verify-pair"
 DEFAULT_LOAD_PAIR = "/usr/libexec/luminusos/load-pair"
 DEFAULT_LDCONFIG = "/usr/sbin/ldconfig"
+DEFAULT_STORE = "/var/lib/luminusos/nvidia/sysupdate"
+DEFAULT_PIN = "/etc/luminusos/nvidia-driver.pin"
+DEFAULT_CHANNEL = "/usr/lib/luminusos/sysext-channel"
+DEFAULT_CERTIFICATE = "/usr/share/luminusos/secureboot/nvidia-module-signing.der"
+DEFAULT_NVIDIA_PAIR = "/usr/libexec/luminusos/nvidia-pair"
+DEFAULT_OS_RELEASE = "/usr/lib/os-release"
+REVISION = re.compile(r"rev_([0-9]+(?:\.[0-9]+)+)-([1-9][0-9]{0,5})")
 SELINUX_ENFORCE = Path("/sys/fs/selinux/enforce")
 SELINUX_FIRMWARE_CONTEXT = b"system_u:object_r:lib_t:s0\0"
 HELPER_TERM_GRACE = 5.0
@@ -506,7 +513,7 @@ def read_handoff(directory: int) -> dict[str, str] | None:
         object_pairs_hook=unique_object,
         parse_constant=lambda _: (_ for _ in ()).throw(ValueError("invalid JSON")),
     )
-    keys = {"digest", "kernel", "driver", "runtime_sha256", "early_sha256", "status"}
+    keys = {"revision", "kernel", "driver", "runtime_sha256", "early_sha256", "status"}
     if not isinstance(record, dict) or set(record) != keys:
         raise ValueError("invalid handoff schema")
     if record["status"] != "loaded":
@@ -514,7 +521,7 @@ def read_handoff(directory: int) -> dict[str, str] | None:
     if not all(isinstance(record[key], str) for key in keys):
         raise ValueError("invalid handoff schema")
     if (
-        not re.fullmatch(r"sha256:[0-9a-f]{64}", record["digest"])
+        not REVISION.fullmatch(record["revision"])
         or not SAFE.fullmatch(record["kernel"])
         or not SAFE.fullmatch(record["driver"])
         or not HASH.fullmatch(record["runtime_sha256"])
@@ -726,25 +733,6 @@ def run_ldconfig(ldconfig_cmd: str, timeout: float) -> None:
         print(f"nvidia-handoff-activate: {msg}", file=sys.stderr)
 
 
-def booted_digest(command: str) -> str:
-    result = subprocess.run(
-        [command, "status", "--json"],
-        env=ENV,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        timeout=30,
-        check=True,
-    )
-    try:
-        digest = json.loads(result.stdout)["status"]["booted"]["image"]["imageDigest"]
-    except (KeyError, TypeError, ValueError) as error:
-        raise ValueError("invalid bootc status") from error
-    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-        raise ValueError("invalid bootc digest")
-    return digest
-
-
 def temporary(directory: int) -> tuple[str, int]:
     for _ in range(10):
         name = ".nvidia-handoff-" + secrets.token_hex(16)
@@ -830,8 +818,10 @@ def copy_runtime(source: int, output: int, expected: str) -> None:
 
 
 def verify_and_load_modules(
-    args: argparse.Namespace, handoff_path: Path, handoff_fd: int, digest: str
+    args: argparse.Namespace, handoff_path: Path, handoff_fd: int, revision: str
 ) -> int:
+    """Returns 0 when loaded, 1 when this revision failed without loading
+    anything, 2 after a partial load and 3 when interrupted before loading."""
     firmware_param = Path(args.firmware_path_param)
     created_fw_dirs: list[Path] = []
     previous_fw: bytes | None = None
@@ -848,8 +838,14 @@ def verify_and_load_modules(
                     args.verify_pair,
                     "--store",
                     args.store,
-                    "--digest",
-                    digest,
+                    "--revision",
+                    revision,
+                    "--channel",
+                    read_channel(args.channel_file),
+                    "--os-version-id",
+                    read_os_version_id(args.os_release),
+                    "--certificate",
+                    args.certificate,
                     "--kernel",
                     args.booted_kernel,
                     "--arch",
@@ -868,10 +864,7 @@ def verify_and_load_modules(
                     if detail
                     else "verification failed"
                 )
-                print(f"nvidia-handoff-activate: {msg}", file=sys.stderr)
-                fallback_to_nouveau(
-                    args.modprobe_conf, args.modprobe_cmd, args.udevadm_cmd
-                )
+                print(f"nvidia-handoff-activate: {revision}: {msg}", file=sys.stderr)
                 return 1
             binding = json.loads(
                 (snapshot / "binding.json").read_bytes(),
@@ -880,7 +873,7 @@ def verify_and_load_modules(
                     ValueError("invalid JSON")
                 ),
             )
-            manifest_digest = binding.get("pair_manifest_sha256")
+            manifest_digest = binding.get("files", {}).get("pair-manifest.json")
             if not isinstance(manifest_digest, str) or not HASH.fullmatch(
                 manifest_digest
             ):
@@ -921,8 +914,8 @@ def verify_and_load_modules(
                         str(snapshot),
                         "--digest",
                         manifest_digest,
-                        "--image-digest",
-                        digest,
+                        "--revision",
+                        revision,
                         "--kernel",
                         args.booted_kernel,
                         "--handoff-dir",
@@ -948,17 +941,14 @@ def verify_and_load_modules(
                     created_fw_dirs,
                     restore_param=True,
                 )
-                fallback_to_nouveau(
-                    args.modprobe_conf, args.modprobe_cmd, args.udevadm_cmd
-                )
                 msg = (
                     f"module load failed: {detail}" if detail else "module load failed"
                 )
-                print(f"nvidia-handoff-activate: {msg}", file=sys.stderr)
+                print(f"nvidia-handoff-activate: {revision}: {msg}", file=sys.stderr)
                 return 1
             ensure_partial_load_marker(
                 handoff_fd,
-                manifest_digest or digest,
+                manifest_digest or revision,
                 args.booted_kernel,
                 "load-failed",
                 detail or f"load-pair exited {load_code}",
@@ -974,7 +964,7 @@ def verify_and_load_modules(
         if load_started:
             ensure_partial_load_marker(
                 handoff_fd,
-                manifest_digest or digest,
+                manifest_digest or revision,
                 args.booted_kernel,
                 "interrupted",
                 str(error),
@@ -991,7 +981,7 @@ def verify_and_load_modules(
         elif created_fw_dirs:
             rollback_firmware(firmware_param, b"", created_fw_dirs, restore_param=False)
         print(f"nvidia-handoff-activate: {error}", file=sys.stderr)
-        return 1
+        return 3
     except (
         OSError,
         ValueError,
@@ -1007,7 +997,7 @@ def verify_and_load_modules(
             )
             ensure_partial_load_marker(
                 handoff_fd,
-                manifest_digest or digest,
+                manifest_digest or revision,
                 args.booted_kernel,
                 reason,
                 str(error),
@@ -1023,9 +1013,108 @@ def verify_and_load_modules(
             )
         elif created_fw_dirs:
             rollback_firmware(firmware_param, b"", created_fw_dirs, restore_param=False)
-        fallback_to_nouveau(args.modprobe_conf, args.modprobe_cmd, args.udevadm_cmd)
-        print(f"nvidia-handoff-activate: {error}", file=sys.stderr)
+        print(f"nvidia-handoff-activate: {revision}: {error}", file=sys.stderr)
         return 1
+
+
+def read_channel(path: str) -> str:
+    with open(path, encoding="ascii") as stream:
+        channel = stream.read(64).strip()
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", channel):
+        raise ValueError("invalid update channel")
+    return channel
+
+
+def read_os_version_id(path: str) -> str:
+    with open(path, encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            if line.startswith("VERSION_ID="):
+                value = line.split("=", 1)[1].strip().strip('"')
+                if re.fullmatch(r"[0-9]{1,8}", value):
+                    return value
+    raise ValueError("missing VERSION_ID")
+
+
+def candidate_revisions(store: str, kernel: str, pin: str) -> list[str]:
+    """Downloaded revisions for the kernel, newest first. A pin file restricts
+    the list to the one it names, because updatectl cannot downgrade. A pin
+    that names nothing downloaded, such as after a kernel update, is ignored."""
+    if not SAFE.fullmatch(kernel):
+        raise ValueError("invalid kernel release")
+    try:
+        names = os.listdir(Path(store) / kernel)
+    except FileNotFoundError:
+        names = []
+    found = []
+    for name in names:
+        match = REVISION.fullmatch(name)
+        if match:
+            version = tuple(int(part) for part in match[1].split("."))
+            found.append((version, int(match[2]), name))
+    ordered = [name for _version, _revision, name in sorted(found, reverse=True)]
+    try:
+        with open(pin, encoding="utf-8", errors="replace") as stream:
+            pinned = stream.read(256).strip()
+    except FileNotFoundError:
+        return ordered
+    if pinned not in ordered:
+        print(
+            f"nvidia-handoff-activate: ignoring {pin}: it names a revision that "
+            "is not downloaded",
+            file=sys.stderr,
+        )
+        return ordered
+    return [pinned]
+
+
+def mok_refusal(nvidia_pair: str, certificate: str) -> str | None:
+    """Explains a missing enrollment. Anything less certain goes ahead: the
+    kernel enforces module signatures itself, and rejection falls back."""
+    try:
+        result = subprocess.run(
+            [nvidia_pair, "check-mok", "--certificate", certificate],
+            env=ENV,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=60,
+            check=True,
+        )
+        report = json.loads(result.stdout, object_pairs_hook=unique_object)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"nvidia-handoff-activate: MOK check failed: {error}", file=sys.stderr)
+        return None
+    if not isinstance(report, dict) or report.get("status") != "not_enrolled":
+        return None
+    return (
+        "Secure Boot is enabled and the LuminusOS module key is not enrolled; "
+        f"run 'sudo mokutil --import {certificate}' and reboot"
+    )
+
+
+def load_newest_revision(
+    args: argparse.Namespace, handoff_path: Path, handoff_fd: int
+) -> int:
+    try:
+        revisions = candidate_revisions(args.store, args.booted_kernel, args.pin)
+        refusal = mok_refusal(args.nvidia_pair, args.certificate) if revisions else None
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        revisions, refusal = [], str(error)
+    if refusal is None and not revisions:
+        refusal = (
+            f"no driver downloaded for kernel {args.booted_kernel}; "
+            "run 'updatectl update'"
+        )
+    if refusal is not None:
+        print(f"nvidia-handoff-activate: {refusal}", file=sys.stderr)
+    else:
+        for revision in revisions:
+            code = verify_and_load_modules(args, handoff_path, handoff_fd, revision)
+            if code in (0, 2):
+                return code
+            if code == 3:
+                return 1
+    fallback_to_nouveau(args.modprobe_conf, args.modprobe_cmd, args.udevadm_cmd)
+    return 1
 
 
 def activate(
@@ -1033,7 +1122,6 @@ def activate(
     handoff_fd: int,
     record: dict[str, str],
     previous_handler: object,
-    resolved_digest: str | None = None,
 ) -> dict[str, str]:
     fds: list[int] = []
     temp: str | None = None
@@ -1045,16 +1133,13 @@ def activate(
     result: dict[str, str] = {}
     oldmask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
     try:
-        expected_digest = (
-            resolved_digest or args.booted_digest or booted_digest(args.bootc_cmd)
-        )
-        if record["digest"] != expected_digest:
-            raise ValueError("booted digest mismatch")
+        if not REVISION.fullmatch(record["revision"]):
+            raise ValueError("invalid driver revision")
         if record["kernel"] != args.booted_kernel:
             raise ValueError("booted kernel mismatch")
         store = directory_path(args.store)
         fds.append(store)
-        for part in (record["digest"][7:], record["kernel"]):
+        for part in (record["kernel"], record["revision"]):
             try:
                 store = os.open(part, DIR_FLAGS, dir_fd=store)
             except OSError as error:
@@ -1086,7 +1171,8 @@ def activate(
         verify_sysext_merged(args.sysext_cmd, args.timeout)
         run_ldconfig(args.ldconfig_cmd, args.timeout)
         result = {
-            key: record[key] for key in ("digest", "kernel", "driver", "runtime_sha256")
+            key: record[key]
+            for key in ("revision", "kernel", "driver", "runtime_sha256")
         }
         result["extension_path"] = str(Path(args.extensions_dir) / EXTENSION)
         atomic_json(handoff_fd, "runtime-activated.json", result)
@@ -1199,11 +1285,32 @@ def activate(
     return result
 
 
+FAILED_UNIT_RESULTS = {"timeout", "oom-kill", "core-dump", "watchdog"}
+
+
+def fallback_after_failure(args: argparse.Namespace) -> int:
+    """Trying several revisions can run into the unit timeout, and a helper can
+    be killed or crash, leaving nouveau blacklisted. A requested stop keeps it
+    so."""
+    if os.environ.get("SERVICE_RESULT") not in FAILED_UNIT_RESULTS:
+        return 0
+    if os.path.exists(args.nvidia_module_path):
+        return 0
+    if selected_at_boot(args.modprobe_conf):
+        fallback_to_nouveau(args.modprobe_conf, args.modprobe_cmd, args.udevadm_cmd)
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--handoff-dir", default="/run/luminusos-nvidia-handoff")
     parser.add_argument("--extensions-dir", default="/run/extensions")
-    parser.add_argument("--store", default="/var/lib/luminusos/nvidia")
+    parser.add_argument("--store", default=DEFAULT_STORE)
+    parser.add_argument("--pin", default=DEFAULT_PIN)
+    parser.add_argument("--channel-file", default=DEFAULT_CHANNEL)
+    parser.add_argument("--certificate", default=DEFAULT_CERTIFICATE)
+    parser.add_argument("--os-release", default=DEFAULT_OS_RELEASE)
+    parser.add_argument("--nvidia-pair", default=DEFAULT_NVIDIA_PAIR)
     parser.add_argument("--cmdline-path", default="/proc/cmdline")
     parser.add_argument("--modprobe-conf", default=DEFAULT_MODPROBE_CONF)
     parser.add_argument("--nouveau-module-path", default="/sys/module/nouveau")
@@ -1219,13 +1326,15 @@ def main() -> int:
     parser.add_argument("--ldconfig-cmd", default=DEFAULT_LDCONFIG)
     parser.add_argument("--dev-dir", default="/dev")
     parser.add_argument("--proc-dir", default="/proc")
-    parser.add_argument("--booted-digest")
     parser.add_argument("--booted-kernel", default=os.uname().release)
     parser.add_argument("--arch", default=os.uname().machine)
-    parser.add_argument("--bootc-cmd", default="bootc")
     parser.add_argument("--sysext-cmd", default="systemd-sysext")
     parser.add_argument("--timeout", type=float, default=30)
+    parser.add_argument("--after-stop", action="store_true")
+    parser.add_argument("--nvidia-module-path", default="/sys/module/nvidia")
     args = parser.parse_args()
+    if args.after_stop:
+        return fallback_after_failure(args)
     previous = signal.getsignal(signal.SIGTERM)
     try:
         signal.signal(signal.SIGTERM, interrupted)
@@ -1233,7 +1342,6 @@ def main() -> int:
             raise ValueError("invalid timeout")
         handoff_path = Path(args.handoff_dir)
         record: dict[str, str] | None = None
-        resolved_digest: str | None = None
         handoff_fd: int | None = None
         try:
             handoff_fd = open_existing_dir(args.handoff_dir)
@@ -1268,21 +1376,16 @@ def main() -> int:
                     if handoff_fd is None:
                         prepare_handoff_dir(args.handoff_dir)
                         handoff_fd = open_existing_dir(args.handoff_dir)
-                    resolved_digest = args.booted_digest or booted_digest(
-                        args.bootc_cmd
-                    )
                 except InterruptedError as error:
                     print(f"nvidia-handoff-activate: {error}", file=sys.stderr)
                     return 1
-                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                except (OSError, ValueError) as error:
                     fallback_to_nouveau(
                         args.modprobe_conf, args.modprobe_cmd, args.udevadm_cmd
                     )
                     print(f"nvidia-handoff-activate: {error}", file=sys.stderr)
                     return 1
-                code = verify_and_load_modules(
-                    args, handoff_path, handoff_fd, resolved_digest
-                )
+                code = load_newest_revision(args, handoff_path, handoff_fd)
                 if code != 0:
                     return code
                 need_device_nodes = True
@@ -1308,9 +1411,7 @@ def main() -> int:
                     pass
                 else:
                     os.fsync(handoff_fd)
-            result = activate(
-                args, handoff_fd, record, previous, resolved_digest=resolved_digest
-            )
+            result = activate(args, handoff_fd, record, previous)
             print(json.dumps({"status": "activated", **result}, sort_keys=True))
             return 0
         finally:

@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep the NVIDIA driver downloaded for the installed kernels
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=6h
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

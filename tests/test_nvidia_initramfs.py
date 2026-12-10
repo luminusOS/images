@@ -20,29 +20,46 @@ CONF_LINES = [
 ]
 
 
+FEATURE = SYSTEM / "usr/share/luminusos/nvidia-sysupdate/nvidia-driver.feature"
+
+
 class RealRootSelectionTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.component = self.root / "sysupdate.nvidia.component.d"
-        self.component.mkdir()
-        self.marker = self.root / "enabled"
+        self.host = self.root / "host"
+        self.component = self.host / "etc/sysupdate.nvidia.component.d"
+        self.dropins = self.host / "etc/sysupdate.d/nvidia-driver.feature.d"
+        self.migrated = self.dropins / "50-systemd-sysupdate-enabled.conf"
+        self.feature = self.host / "usr/lib/sysupdate.d/nvidia-driver.feature"
+        self.feature.parent.mkdir(parents=True)
+        self.feature.write_text(FEATURE.read_text())
         self.modprobe_dir = self.root / "modprobe.d"
         self.conf = self.modprobe_dir / "luminusos-nvidia.conf"
 
-    def dropin(self, text, name="50-enabled.conf"):
-        (self.component / name).write_text(text)
+    def write(self, path, text):
+        path = self.host / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
 
-    def enable(self, value="yes"):
-        self.dropin(f"[Component]\nEnabled={value}\n")
+    def dropin(self, value, base="etc", name="50-systemd-sysupdate-enabled.conf"):
+        self.write(
+            f"{base}/sysupdate.d/nvidia-driver.feature.d/{name}",
+            f"[Feature]\nEnabled={value}\n",
+        )
+
+    def legacy(self, value):
+        self.write(
+            "etc/sysupdate.nvidia.component.d/50-enabled.conf",
+            f"[Component]\nEnabled={value}\n",
+        )
 
     def run_select(self, cmdline="quiet\n", returncode=0):
         (self.root / "cmdline").write_text(cmdline)
         env = os.environ | {
             "NVIDIA_CMDLINE_PATH": str(self.root / "cmdline"),
-            "NVIDIA_COMPONENT_DIR": str(self.component),
-            "NVIDIA_MARKER": str(self.marker),
+            "NVIDIA_ROOT": str(self.host),
             "NVIDIA_MODPROBE_DIR": str(self.modprobe_dir),
         }
         result = subprocess.run(
@@ -67,13 +84,14 @@ class RealRootSelectionTests(unittest.TestCase):
         unit = UNIT.read_text()
         self.assertIn("Before=systemd-udevd.service systemd-udev-trigger.service", unit)
         self.assertIn("Before=systemd-modules-load.service", unit)
+        self.assertIn("After=systemd-remount-fs.service ostree-remount.service", unit)
         self.assertIn("ExecStart=/usr/libexec/luminusos/nvidia-select\n", unit)
         wants = UNIT.parent / "sysinit.target.wants" / UNIT.name
         self.assertEqual(wants.resolve(), UNIT.resolve())
         self.assertFalse((SYSTEM / "usr/lib/systemd/system-generators").exists())
 
-    def test_component_dropin_enables_without_kernel_argument(self):
-        self.enable()
+    def test_updatectl_enable_selects_nvidia(self):
+        self.dropin("yes")
         result = self.run_select()
         self.assert_selected()
         self.assertEqual(result.stderr, "")
@@ -83,67 +101,115 @@ class RealRootSelectionTests(unittest.TestCase):
         self.conf.write_text("blacklist nouveau\n")
         self.run_select()
         self.assertFalse(self.conf.exists())
+        self.assertFalse(self.migrated.exists())
 
-    def test_explicit_disable_overrides_legacy_triggers(self):
-        self.enable("no")
-        self.marker.touch()
-        result = self.run_select("quiet luminusos.nvidia=1\n")
-        self.assertFalse(self.conf.exists())
-        self.assertEqual(result.stderr, "")
+    def pin_dropins(self):
+        return sorted((self.host / "run/sysupdate.d").glob("*/50-luminusos-pin.conf"))
 
-    def test_dropin_parsing(self):
-        for files, enabled in (
-            ({"a.conf": "[Component]\nEnabled=true\n"}, True),
-            ({"a.conf": "[Component]\n  Enabled = On  \n"}, True),
-            ({"a.conf": "[Component]\nEnabled=yes\nEnabled=no\n"}, False),
-            (
-                {
-                    "10-a.conf": "[Component]\nEnabled=no\n",
-                    "50-b.conf": "[Component]\nEnabled=yes",
-                },
-                True,
-            ),
-            (
-                {
-                    "50-a.conf": "[Component]\nEnabled=yes\n",
-                    "90-b.conf": "[Component]\nEnabled=no\n",
-                },
-                False,
-            ),
-            (
-                {
-                    "50-a.conf": "[Component]\nEnabled=yes\n",
-                    "90-b.conf": "[Component]\nEnabled=maybe\n",
-                },
-                True,
-            ),
-            ({"a.disabled": "[Component]\nEnabled=yes\n"}, False),
+    def test_a_pin_is_protected_from_updatectl(self):
+        self.write("usr/lib/sysupdate.d/50-nvidia-driver-a.transfer", "[Transfer]\n")
+        self.write("usr/lib/sysupdate.d/50-other.transfer", "[Transfer]\n")
+        self.write("etc/luminusos/nvidia-driver.pin", "rev_620.70.06-1\n")
+        self.run_select()
+        found = self.pin_dropins()
+        self.assertEqual(
+            [p.parent.name for p in found], ["50-nvidia-driver-a.transfer.d"]
+        )
+        self.assertEqual(
+            found[0].read_text(), "[Transfer]\nProtectVersion=620.70.06-1\n"
+        )
+
+    def test_an_invalid_pin_writes_nothing(self):
+        self.write("usr/lib/sysupdate.d/50-nvidia-driver-a.transfer", "[Transfer]\n")
+        for content in ("", "620.70.06-1\n", "rev_620.70.06-1 *\n"):
+            with self.subTest(content=content):
+                self.write("etc/luminusos/nvidia-driver.pin", content)
+                self.run_select()
+                self.assertEqual(self.pin_dropins(), [])
+
+    def test_feature_precedence_follows_sysupdate(self):
+        for dropins, enabled in (
+            ((("yes", "etc", "50-a.conf"),), True),
+            ((("yes", "run", "50-a.conf"),), True),
+            ((("yes", "usr/lib", "50-a.conf"), ("no", "etc", "50-a.conf")), False),
+            ((("no", "usr/lib", "50-a.conf"), ("yes", "run", "50-a.conf")), True),
+            ((("yes", "etc", "10-a.conf"), ("no", "usr/lib", "90-b.conf")), False),
+            ((("yes", "etc", "10-a.conf"), ("maybe", "etc", "90-b.conf")), True),
         ):
-            with self.subTest(files=files):
-                for path in self.component.iterdir():
+            with self.subTest(dropins=dropins):
+                for path in self.host.rglob("*.conf"):
                     path.unlink()
-                for name, text in files.items():
-                    self.dropin(text, name)
+                for value, base, name in dropins:
+                    self.dropin(value, base, name)
                 self.run_select()
                 self.assertEqual(self.conf.exists(), enabled)
 
-    def test_dropin_without_a_valid_value_selects_nouveau_over_the_karg(self):
-        for text in (
-            "",
-            "[Component]\n",
-            "[Component]\nEnabled=maybe\n",
-            "[Component]\nEnabled=\n",
-            "Enabled=yes\n",
-            "# [Component]\n[Other]\nEnabled=yes\n",
-            "[Component]\n#Enabled=yes\n;Enabled=yes\n",
-        ):
-            with self.subTest(text=text):
-                self.dropin(text)
+    def test_feature_file_override_and_mask(self):
+        self.write("etc/sysupdate.d/nvidia-driver.feature", "[Feature]\nEnabled=yes\n")
+        self.run_select()
+        self.assert_selected()
+        override = self.host / "etc/sysupdate.d/nvidia-driver.feature"
+        override.unlink()
+        override.symlink_to("/dev/null")
+        self.dropin("yes")
+        self.run_select()
+        self.assertFalse(self.conf.exists())
+
+    def test_image_without_the_feature_keeps_nouveau(self):
+        self.feature.unlink()
+        self.legacy("yes")
+        self.run_select("quiet luminusos.nvidia=1\n")
+        self.assertFalse(self.conf.exists())
+        self.assertTrue((self.component / "50-enabled.conf").exists())
+        self.assertFalse(self.migrated.exists())
+
+    def test_component_opt_in_migrates_to_updatectl(self):
+        for value, word, enabled in (("yes", "yes", True), ("off", "no", False)):
+            with self.subTest(value=value):
+                self.migrated.unlink(missing_ok=True)
+                self.legacy(value)
+                result = self.run_select()
+                self.assertEqual(self.conf.exists(), enabled)
+                self.assertEqual(
+                    self.migrated.read_text(), f"[Feature]\nEnabled={word}\n"
+                )
+                self.assertEqual(stat.S_IMODE(self.migrated.stat().st_mode), 0o644)
+                self.assertFalse(self.component.exists())
+                self.assertIn("migrated", result.stderr)
+
+    def test_updatectl_choice_wins_over_legacy_opt_in(self):
+        self.dropin("no")
+        self.legacy("yes")
+        result = self.run_select("quiet luminusos.nvidia=1\n")
+        self.assertFalse(self.conf.exists())
+        self.assertEqual(self.migrated.read_text(), "[Feature]\nEnabled=no\n")
+        self.assertEqual(result.stderr, "")
+
+    def test_unsaved_migration_still_honors_the_opt_in(self):
+        self.legacy("yes")
+        self.dropins.parent.parent.mkdir(parents=True, exist_ok=True)
+        self.dropins.parent.write_text("not a directory")
+        result = self.run_select()
+        self.assert_selected()
+        self.assertIn("cannot migrate", result.stderr)
+        self.assertTrue((self.component / "50-enabled.conf").exists())
+
+    def test_component_disable_overrides_the_kernel_argument(self):
+        self.legacy("no")
+        self.run_select("quiet luminusos.nvidia=1\n")
+        self.assertFalse(self.conf.exists())
+        self.assertEqual(self.migrated.read_text(), "[Feature]\nEnabled=no\n")
+
+    def test_component_without_a_valid_value_is_not_migrated(self):
+        for value in ("", "maybe"):
+            with self.subTest(value=value):
+                self.legacy(value)
                 result = self.run_select("quiet luminusos.nvidia=1\n")
                 self.assertFalse(self.conf.exists())
+                self.assertFalse(self.migrated.exists())
                 self.assertIn("no valid Enabled=", result.stderr)
 
-    def test_legacy_kernel_argument_migrates_and_logs_deprecation(self):
+    def test_legacy_kernel_argument_migrates_once(self):
         for cmdline, enabled in (
             ('quiet other="foo luminusos.nvidia=1 bar"', False),
             ("quiet\tluminusos.nvidia=1\tsplash", True),
@@ -157,19 +223,13 @@ class RealRootSelectionTests(unittest.TestCase):
             ('other="foo luminusos.nvidia=1', False),
         ):
             with self.subTest(cmdline=cmdline):
-                result = self.run_select(cmdline + "\n")
+                self.migrated.unlink(missing_ok=True)
+                self.run_select(cmdline + "\n")
                 self.assertEqual(self.conf.exists(), enabled)
-                self.assertEqual("deprecated" in result.stderr, enabled)
-
-    def test_var_marker_alone_does_not_select_nvidia(self):
-        self.marker.touch()
-        result = self.run_select()
-        self.assertFalse(self.conf.exists())
-        self.assertEqual(result.stderr, "")
+                self.assertEqual(self.migrated.exists(), enabled)
 
     def test_safe_mode_overrides_every_trigger(self):
-        self.enable()
-        self.marker.touch()
+        self.dropin("yes")
         self.modprobe_dir.mkdir()
         self.conf.write_text("blacklist nouveau\n")
         self.run_select("quiet luminusos.nvidia=1 luminusos.safe-mode=1\n")
@@ -192,7 +252,7 @@ class RealRootSelectionTests(unittest.TestCase):
         self.assertEqual(f"{directory}/{name}", activator["DEFAULT_MODPROBE_CONF"])
 
     def test_symlink_modprobe_dir_is_rejected(self):
-        self.enable()
+        self.dropin("yes")
         real = self.root / "real"
         real.mkdir()
         self.modprobe_dir.symlink_to(real, target_is_directory=True)
