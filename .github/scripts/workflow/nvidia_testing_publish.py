@@ -122,7 +122,7 @@ def download_bundle(client_info, key, destination, expected):
         connection.close()
 
 
-def get_object(client_info, key, limit):
+def get_object(client_info, key, limit, destination=os.devnull):
     connection, path, headers = request(client_info, key, "GET")
     try:
         connection.request("GET", path, headers=headers)
@@ -133,11 +133,13 @@ def get_object(client_info, key, limit):
             raise ValueError("public object read rejected")
         digest = hashlib.sha256()
         size = 0
-        while chunk := response.read(1 << 20):
-            size += len(chunk)
-            if size > limit:
-                raise ValueError("existing object too large")
-            digest.update(chunk)
+        with open(destination, "wb") as output:
+            while chunk := response.read(1 << 20):
+                size += len(chunk)
+                if size > limit:
+                    raise ValueError("existing object too large")
+                digest.update(chunk)
+                output.write(chunk)
         return digest.hexdigest()
     finally:
         connection.close()
@@ -161,15 +163,7 @@ def read_index_object(client_info, key):
         connection.close()
 
 
-def put_object(
-    client_info,
-    key,
-    source,
-    content_type,
-    *,
-    cache_control=IMMUTABLE_CACHE_CONTROL,
-    if_match=None,
-):
+def put_status(client_info, key, source, content_type, *, cache_control, if_match):
     digest = file_hash(source)
     connection, path, headers = request(
         client_info,
@@ -184,19 +178,38 @@ def put_object(
     try:
         with source.open("rb") as stream:
             connection.request("PUT", path, body=stream, headers=headers)
-            response = connection.getresponse()
-            status = response.status
-        if status in (409, 412):
-            if cache_control == INDEX_CACHE_CONTROL:
-                current = read_index_object(client_info, key)
-                if current is None or hashlib.sha256(current[0]).hexdigest() != digest:
-                    raise ValueError("published index changed during publication")
-            elif get_object(client_info, key, source.stat().st_size) != digest:
-                raise ValueError("immutable object conflict")
-        elif status not in (200, 201):
-            raise ValueError("public object upload rejected")
+            return connection.getresponse().status
     finally:
         connection.close()
+
+
+def put_object(
+    client_info,
+    key,
+    source,
+    content_type,
+    *,
+    cache_control=IMMUTABLE_CACHE_CONTROL,
+    if_match=None,
+):
+    status = put_status(
+        client_info,
+        key,
+        source,
+        content_type,
+        cache_control=cache_control,
+        if_match=if_match,
+    )
+    if status in (409, 412):
+        digest = file_hash(source)
+        if cache_control == INDEX_CACHE_CONTROL:
+            current = read_index_object(client_info, key)
+            if current is None or hashlib.sha256(current[0]).hexdigest() != digest:
+                raise ValueError("published index changed during publication")
+        elif get_object(client_info, key, source.stat().st_size) != digest:
+            raise ValueError("immutable object conflict")
+    elif status not in (200, 201):
+        raise ValueError("public object upload rejected")
 
 
 def extract(archive, destination):
@@ -245,7 +258,10 @@ def validate_args(args):
         or not re.fullmatch(contract.TARGET["manifest"], args.expected_image_digest)
         or args.expected_arch != "x86_64"
         or args.expected_channel != handoff.DEFAULT_SYSUPDATE_CHANNEL
-        or not 1 <= args.expected_revision <= 999999
+        or (
+            args.expected_revision is not None
+            and not 1 <= args.expected_revision <= 999999
+        )
         or not re.fullmatch(
             rf"nvidia-testing-bundles/{re.escape(version)}/{re.escape(kernel)}/[1-9][0-9]*/[1-9][0-9]*/nvidia-testing-bundle\.tar",
             args.bundle_key,
@@ -263,13 +279,17 @@ def verify_sysupdate(args, unpacked, source, verified, work, snapshot):
             members / name.removeprefix(handoff.SYSUPDATE_MEMBER_PREFIX),
         )
     cert_sha256 = binding_mod.cert_sha256(Path(args.cert))
+    revision = args.expected_revision
+    if revision is None:
+        claimed = json.loads((members / "binding.json").read_bytes())
+        revision = claimed.get("revision") if isinstance(claimed, dict) else None
     binding = binding_mod.verify_binding_v2(
         source,
         binding=members / "binding.json",
         binding_sig=members / "binding.json.gpg",
         keyring=args.keyring,
         channel=args.expected_channel,
-        revision=args.expected_revision,
+        revision=revision,
         architecture=args.expected_arch,
         os_version_id=args.expected_version.split(".", 1)[0],
         module_signing_cert_sha256=cert_sha256,
@@ -280,6 +300,10 @@ def verify_sysupdate(args, unpacked, source, verified, work, snapshot):
         else verified / name
         for name in (*REVISION_ORDER, *INDEX_ORDER)
     }
+    for name in handoff.SYSUPDATE_WRAPPED_NAMES:
+        served = work / f"served-{name}"
+        handoff.sysupdate_wrap(files[name], served)
+        files[name] = served
     handoff._verify_detached_gpg(
         files["SHA256SUMS"],
         files["SHA256SUMS.gpg"],
@@ -362,15 +386,16 @@ def plan_index(public, update, keyring, work):
     ]
 
 
-def publish_sysupdate(public, update, keyring, work, dry_run):
+def plan_sysupdate(public, update, keyring, work):
     for name in REVISION_ORDER:
         source = update["files"][name]
         existing = get_object(public, update["keys"][name], source.stat().st_size)
         if existing is not None and existing != file_hash(source):
             raise ValueError("immutable object conflict")
-    writes = plan_index(public, update, keyring, work)
-    if dry_run:
-        return
+    return plan_index(public, update, keyring, work)
+
+
+def publish_sysupdate(public, update, writes):
     for name in REVISION_ORDER:
         put_object(
             public, update["keys"][name], update["files"][name], content_type(name)
@@ -384,6 +409,94 @@ def publish_sysupdate(public, update, keyring, work, dry_run):
             cache_control=INDEX_CACHE_CONTROL,
             if_match=etag,
         )
+
+
+def verify_legacy(args, source, bindings, work):
+    """Run a legacy publication through the verifiers installed hosts use."""
+    work.mkdir(mode=0o700)
+    store = work / "store"
+    store.mkdir(mode=0o700)
+    home = work / "home"
+    home.mkdir(mode=0o700)
+    env = {
+        "PATH": os.environ.get("PATH", os.defpath),
+        "HOME": str(home),
+        "GNUPGHOME": str(home),
+    }
+    subprocess.run(
+        [
+            sys.executable,
+            args.nvidia_pair,
+            "publish",
+            "--source",
+            str(source),
+            "--binding",
+            str(bindings / "binding.json"),
+            "--binding-sig",
+            str(bindings / "binding.json.gpg"),
+            "--keyring",
+            args.keyring,
+            "--store",
+            str(store),
+            "--expected-image-digest",
+            args.expected_image_digest,
+            "--expected-architecture",
+            args.expected_arch,
+            "--expected-kernel",
+            args.expected_kernel,
+            "--expected-version",
+            args.expected_version,
+        ],
+        check=True,
+        env=env,
+    )
+    verified = work / "verified"
+    subprocess.run(
+        [
+            sys.executable,
+            args.verify_pair,
+            "--store",
+            str(store),
+            "--digest",
+            args.expected_image_digest,
+            "--kernel",
+            args.expected_kernel,
+            "--arch",
+            args.expected_arch,
+            "--keyring",
+            args.keyring,
+            "--snapshot-dir",
+            str(verified),
+        ],
+        check=True,
+        env=env,
+    )
+    return verified
+
+
+def keep_publication(args, public, prefix, existing, work):
+    """Accept what is already published only if hosts would accept it too."""
+    published = work / "published"
+    published.mkdir(mode=0o700)
+    source = published / "source"
+    source.mkdir()
+    bindings = published / "bindings"
+    bindings.mkdir()
+    for name in ORDER:
+        target = bindings if name.startswith("binding.") else source
+        if (
+            get_object(public, f"{prefix}/{name}", LIMITS[name], target / name)
+            != (existing[name])
+        ):
+            raise ValueError("immutable object conflict")
+    verify_legacy(args, source, bindings, published / "verification")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as stream:
+            stream.write(
+                "The legacy publication was kept: hosts that read it do not get "
+                "this revision.\n"
+            )
 
 
 def publish(args):
@@ -400,63 +513,7 @@ def publish(args):
         source.mkdir(mode=0o700)
         for name in handoff.LEGACY_NAMES - {"binding.json", "binding.json.gpg"}:
             shutil.copyfile(unpacked / name, source / name)
-        store = root / "store"
-        store.mkdir(mode=0o700)
-        home = root / "home"
-        home.mkdir(mode=0o700)
-        env = {
-            "PATH": os.environ.get("PATH", os.defpath),
-            "HOME": str(home),
-            "GNUPGHOME": str(home),
-        }
-        subprocess.run(
-            [
-                sys.executable,
-                args.nvidia_pair,
-                "publish",
-                "--source",
-                str(source),
-                "--binding",
-                str(unpacked / "binding.json"),
-                "--binding-sig",
-                str(unpacked / "binding.json.gpg"),
-                "--keyring",
-                args.keyring,
-                "--store",
-                str(store),
-                "--expected-image-digest",
-                args.expected_image_digest,
-                "--expected-architecture",
-                args.expected_arch,
-                "--expected-kernel",
-                args.expected_kernel,
-                "--expected-version",
-                args.expected_version,
-            ],
-            check=True,
-            env=env,
-        )
-        verified = root / "verified"
-        subprocess.run(
-            [
-                sys.executable,
-                args.verify_pair,
-                "--store",
-                str(store),
-                "--digest",
-                args.expected_image_digest,
-                "--kernel",
-                args.expected_kernel,
-                "--arch",
-                args.expected_arch,
-                "--keyring",
-                args.keyring,
-                "--snapshot-dir",
-                str(verified),
-            ],
-            check=True,
-            env=env,
-        )
+        verified = verify_legacy(args, source, unpacked, root / "candidate")
         binding = json.loads((verified / "binding.json").read_text())
         snapshot = json.loads((verified / "snapshot.json").read_text())
         if (
@@ -470,21 +527,36 @@ def publish(args):
         update = verify_sysupdate(args, unpacked, source, verified, root, snapshot)
         prefix = f"sysext/testing/nvidia/{args.expected_version}/{args.expected_kernel}/{args.expected_image_digest[7:]}"
         hashes = {name: file_hash(verified / name) for name in ORDER}
-        for name in ORDER:
-            existing = get_object(
-                public, f"{prefix}/{name}", (verified / name).stat().st_size
+        writes = plan_sysupdate(public, update, args.keyring, root)
+        existing = {
+            name: get_object(public, f"{prefix}/{name}", LIMITS[name]) for name in ORDER
+        }
+        differs = any(
+            digest not in (None, hashes[name]) for name, digest in existing.items()
+        )
+        # A later revision for the same image digest cannot replace the
+        # insert-only legacy layout; a complete publication there stays as it is.
+        legacy_kept = differs and None not in existing.values()
+        if differs and not legacy_kept:
+            raise ValueError("immutable object conflict")
+        if legacy_kept:
+            keep_publication(args, public, prefix, existing, root)
+            hashes = existing
+            print(
+                f"nvidia-testing-publish: keeping the publication at {prefix}",
+                file=sys.stderr,
             )
-            if existing is not None and existing != hashes[name]:
-                raise ValueError("immutable object conflict")
         if not args.dry_run:
-            for name in ORDER:
-                put_object(
-                    public, f"{prefix}/{name}", verified / name, content_type(name)
-                )
-        publish_sysupdate(public, update, args.keyring, root, args.dry_run)
+            if not legacy_kept:
+                for name in ORDER:
+                    put_object(
+                        public, f"{prefix}/{name}", verified / name, content_type(name)
+                    )
+            publish_sysupdate(public, update, writes)
         receipt = {
             "channel": "testing",
             "dry_run": args.dry_run,
+            "legacy_kept": legacy_kept,
             "objects": [
                 {
                     "key": f"{prefix}/{name}",
@@ -534,7 +606,7 @@ def parse_args(argv=None):
     ):
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--expected-channel", default=handoff.DEFAULT_SYSUPDATE_CHANNEL)
-    parser.add_argument("--expected-revision", type=int, default=1)
+    parser.add_argument("--expected-revision", type=int)
     parser.add_argument("--cert", default=str(DEFAULT_CERT))
     parser.add_argument("--dry-run", action="store_true")
     return parser.parse_args(argv)

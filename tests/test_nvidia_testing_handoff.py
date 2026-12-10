@@ -1285,6 +1285,33 @@ class SignStageTests(unittest.TestCase):
                 handoff.main(args)
 
 
+class SysupdateWrapTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def wrap(self, data):
+        source = self.root / "source"
+        target = self.root / "wrapped"
+        source.write_bytes(data)
+        target.unlink(missing_ok=True)
+        handoff.sysupdate_wrap(source, target)
+        return target.read_bytes()
+
+    def test_removing_one_layer_returns_the_exact_bytes(self):
+        for size in (0, 1, 0xFFFF, 0x10000, 3 * 0xFFFF + 5):
+            with self.subTest(size=size):
+                data = gzip.compress(os.urandom(size), mtime=0)[:size]
+                wrapped = self.wrap(data)
+                self.assertEqual(gzip.decompress(wrapped), data)
+                self.assertEqual(self.wrap(data), wrapped)
+
+    def test_layer_only_stores(self):
+        data = gzip.compress(b"a" * 1000, mtime=0)
+        self.assertIn(data, self.wrap(data))
+
+
 class SnapshotHandoffTests(PairTestCase):
     def test_snapshot_and_bundle_end_to_end(self):
         self.manifest_path = self.bundle / "pair-manifest.json"
@@ -1441,15 +1468,19 @@ class SnapshotHandoffTests(PairTestCase):
                 _best_before, revisions = handoff.parse_sysupdate_sums(
                     files["sysupdate-SHA256SUMS"]
                 )
-                self.assertEqual(
-                    revisions["rev_620.70.06-1"],
-                    {
-                        name: data["artifacts"][
-                            f"sysupdate-{name}" if name.startswith("binding.") else name
-                        ]
-                        for name in handoff.REVISION_NAMES
-                    },
-                )
+                served = {
+                    name: data["artifacts"][
+                        f"sysupdate-{name}" if name.startswith("binding.") else name
+                    ]
+                    for name in handoff.REVISION_NAMES
+                }
+                for name in handoff.SYSUPDATE_WRAPPED_NAMES:
+                    original = self.root / f"original-{name}"
+                    wrapped = self.root / f"wrapped-{name}"
+                    original.write_bytes(files[name])
+                    handoff.sysupdate_wrap(original, wrapped)
+                    served[name] = hashlib.sha256(wrapped.read_bytes()).hexdigest()
+                self.assertEqual(revisions["rev_620.70.06-1"], served)
                 self.assertEqual(
                     data["bundle_key"], handler.received_path.split("/", 2)[2]
                 )
@@ -1663,7 +1694,14 @@ class SysupdateIndexTests(unittest.TestCase):
                 expected, other = fingerprints
                 keyring = root / "pub.pgp"
                 keyring.write_bytes(gpg("--export"))
-                binding = b"binding\n"
+                binding = json.dumps(
+                    {
+                        "channel": "testing",
+                        "kernel": "7.3.8-300.fc45.x86_64",
+                        "architecture": "x86_64",
+                        "module_signing_cert_sha256": "a" * 64,
+                    }
+                ).encode()
                 hashes = self._rev_hashes("r1")
                 hashes["binding.json"] = hashlib.sha256(binding).hexdigest()
                 sums = handoff.merge_sysupdate_sums(
