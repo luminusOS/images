@@ -1,17 +1,13 @@
 import copy
 import hashlib
-import importlib.util
 import json
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location(
-    "hardware_relay_contract",
-    ROOT / ".github/scripts/workflow/hardware_relay_contract.py",
-)
-relay = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(relay)
+sys.path.insert(0, str(ROOT / ".github/scripts/workflow"))
+import hardware_relay_contract as relay
 
 FILES = (
     "nvidia.ko",

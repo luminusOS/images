@@ -8,24 +8,35 @@ candidate manifest uses the assembler's sorted compact JSON with one newline.
 """
 
 import hashlib
+import importlib.util
 import json
 import re
+import sys
+from pathlib import Path
 from typing import NamedTuple
+
+policy_path = Path(__file__).resolve().with_name("testing_feature_policy.py")
+policy = sys.modules.get("testing_feature_policy")
+if policy is not None:
+    loaded_path = getattr(policy, "__file__", None)
+    if type(loaded_path) is not str or Path(loaded_path).resolve() != policy_path:
+        raise ImportError("feature policy is not the adjacent module")
+else:
+    spec = importlib.util.spec_from_file_location("testing_feature_policy", policy_path)
+    policy = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = policy
+    try:
+        spec.loader.exec_module(policy)
+    except BaseException:
+        del sys.modules[spec.name]
+        raise
 
 MAX_DOCUMENT_BYTES = 16 * 1024
 MAX_FILE_BYTES = 384 << 20
 MAX_ARCHIVE_BYTES = 512 << 20
 MAX_GITHUB_ID = 2**63 - 1
 TAR_RECORD_BYTES = 10240
-FILES = (
-    "nvidia.ko",
-    "nvidia-drm.ko",
-    "nvidia-modeset.ko",
-    "nvidia-uvm.ko",
-    "nvidia-runtime-620.70.06.tar.gz",
-    "nvidia-firmware-ga10x-620.70.06.tar.gz",
-    "source-and-notices.tar.gz",
-)
+FILES = policy.NVIDIA_FILES
 TARGET = {
     "version": r"(?:[0-9]+\.[0-9]{8}\.[0-9]+|45\.[0-9a-f]{12})",
     "manifest": r"sha256:[0-9a-f]{64}",
@@ -154,20 +165,33 @@ def validate_untrusted_record(raw, target):
     return ValidatedRecordShape(raw, key)
 
 
-def validate_untrusted_manifest(raw, target, record):
+def validate_untrusted_manifest(raw, target, record, *, feature_id="nvidia-driver"):
+    feature = policy.producer_for(feature_id)
     _require(type(record) is ValidatedRecordShape)
     _require(record == validate_untrusted_record(record.canonical_json, target))
     value = _parse(raw, newline=True)
     record_value = _parse(record.canonical_json)
     _require(_hash(raw) == record_value["manifest_sha256"])
-    _fields(value, ("schema", "producer", "target", "files"))
-    _require(type(value["schema"]) is int and value["schema"] == 1)
+    fields = ("schema", "producer", "target", "files")
+    if feature.manifest_schema == 2:
+        fields += ("feature_id",)
+    _fields(value, fields)
+    _require(
+        type(value["schema"]) is int
+        and value["schema"] == feature.manifest_schema
+        and feature.manifest_schema in (1, 2)
+    )
+    if feature.manifest_schema == 2:
+        _require(value["feature_id"] == feature_id)
+    else:
+        _require(feature_id == "nvidia-driver")
     _identity(value["producer"], PRODUCER)
     _identity(value["target"], TARGET)
     _require(value["producer"] == record_value["producer"])
     _require(value["target"] == _parse(target.canonical_json))
     files = value["files"]
-    _fields(files, FILES)
+    _require(bool(feature.archive_files))
+    _fields(files, feature.archive_files)
     for claim in files.values():
         _fields(claim, ("size", "sha256"))
         _positive(claim["size"], MAX_FILE_BYTES)
