@@ -381,6 +381,9 @@ class LocalCompositionTests(unittest.TestCase):
         with (
             patch.object(composition, "verify_image_target"),
             patch.object(relay, "fetch_receipt", return_value=receipt) as get_receipt,
+            patch.object(
+                relay, "validate_receipt", wraps=relay.validate_receipt
+            ) as validate,
             patch.object(relay, "fetch_archive", side_effect=fetch),
             patch.object(composition, "verify_local", return_value=result) as verify,
         ):
@@ -392,6 +395,10 @@ class LocalCompositionTests(unittest.TestCase):
                     self.files[contract.FILES[0]],
                 )
             self.assertEqual(get_receipt.call_args.args[1], prefix + "/receipt.json")
+            self.assertEqual(
+                validate.call_args.args[3],
+                composition.private_declaration_consumer.ENVELOPE_LIMIT,
+            )
             self.assertEqual(
                 verify.call_args.kwargs["producer_expected"], self.producer_expected
             )
@@ -451,6 +458,52 @@ class LocalCompositionTests(unittest.TestCase):
             ):
                 self.fail("invalid relay receipt was accepted")
             fetch.assert_not_called()
+
+    def test_relay_enforces_envelope_limit_before_download(self):
+        relay = composition.nvidia_relay_consume
+        prefix = "private-envelopes/v1/1474434141/77/3"
+        receipt = {
+            "schema": 1,
+            "archive_key": prefix + "/candidate.tar",
+            "archive_sha256": "a" * 64,
+            "archive_size": composition.private_declaration_consumer.ENVELOPE_LIMIT,
+            "jti": "test",
+            "received_at": 1,
+            "repository_id": "1474434141",
+            "repository": "luminusOS/hardware-support",
+            "workflow_ref": self.producer_expected["workflow_uri"].removeprefix(
+                "https://github.com/"
+            ),
+            "ref": "refs/heads/main",
+            "sha": "b" * 40,
+            "run_id": "77",
+            "run_attempt": "3",
+        }
+        with (
+            patch.object(composition, "verify_image_target"),
+            patch.object(relay, "fetch_receipt", return_value=receipt),
+            patch.object(
+                relay, "fetch_archive", side_effect=ValueError("reached download")
+            ) as fetch,
+            self.assertRaisesRegex(ValueError, "reached download"),
+            composition.open_verified_relay(
+                object(), producer_expected=self.producer_expected
+            ),
+        ):
+            self.fail("unverified envelope accepted")
+        fetch.assert_called_once()
+        receipt["archive_size"] += 1
+        with (
+            patch.object(composition, "verify_image_target"),
+            patch.object(relay, "fetch_receipt", return_value=receipt),
+            patch.object(relay, "fetch_archive") as fetch,
+            self.assertRaises(ValueError),
+            composition.open_verified_relay(
+                object(), producer_expected=self.producer_expected
+            ),
+        ):
+            self.fail("oversized envelope accepted")
+        fetch.assert_not_called()
 
     def test_relay_rejects_unverified_image_before_network(self):
         with (
