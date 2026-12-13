@@ -156,6 +156,8 @@ cd /lab/out && cp "$sums" /tmp/sig && mkdir -p /tmp/srv/$v && cp ./*.raw.xz SHA2
 (cd /tmp/srv && exec python3 -m http.server 8080 --bind 127.0.0.1 >/tmp/http.log 2>&1) &
 for _ in $(seq 50); do python3 -c "import socket; socket.create_connection((\"127.0.0.1\", 8080))" 2>/dev/null && break; sleep 0.1; done
 mkdir -p /tmp/defs /tmp/tx
+cp /lab/disc/usr/lib/luminusos/sysupdate-discovery/dummy.feature /tmp/defs/dummy.feature
+printf "Enabled=yes\n" >>/tmp/defs/dummy.feature
 sed -e "s|@BASE_URL@|http://127.0.0.1:8080|" -e "s|@VERSION@|$v|" -e "s|@TXDIR@|/tmp/tx|" \
   /lab/disc/usr/lib/luminusos/sysupdate/dummy.transfer.in >/tmp/defs/50-dummy.transfer
 SYSTEMD_OPENPGP_KEYRING=/lab/keyring-a.pgp /usr/lib/systemd/systemd-sysupdate \

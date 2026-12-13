@@ -443,6 +443,9 @@ def pull_one(cfg, unit_cg, ident, fid, entry):
     os.mkdir(payload, 0o700)
     with open(f"{defs}/50-{fid}.transfer", "w") as f:
         f.write(render_transfer(fid, ident["version"], payload, cfg["base_url"]))
+    shutil.copyfile(f"{DISCOVERY}/{fid}.feature", f"{defs}/{fid}.feature")
+    with open(f"{defs}/{fid}.feature", "a") as f:
+        f.write("Enabled=yes\n")
     limit = int(entry["expanded_budget_mib"]) << 20
 
     def child_setup():

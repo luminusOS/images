@@ -124,6 +124,7 @@ write_feature() {
   # systemd-sysupdate never reads this template directly.
   cat >"${dest}/usr/lib/luminusos/sysupdate/${id}.transfer.in" <<EOF
 [Transfer]
+Features=${id}
 Verify=yes
 
 [Source]
