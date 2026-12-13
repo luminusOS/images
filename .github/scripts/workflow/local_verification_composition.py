@@ -284,7 +284,7 @@ def open_verified_relay(client, *, producer_expected, **evidence):
     key = prefix + "/candidate.tar"
     receipt = nvidia_relay_consume.fetch_receipt(client, prefix + "/receipt.json")
     nvidia_relay_consume.validate_receipt(
-        receipt, expected, key, hardware_relay_contract.MAX_ARCHIVE_BYTES
+        receipt, expected, key, private_declaration_consumer.ENVELOPE_LIMIT
     )
     with tempfile.TemporaryDirectory(prefix="private-relay-") as directory:
         path = Path(directory) / "envelope.tar"

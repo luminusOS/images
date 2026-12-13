@@ -23,9 +23,14 @@ spec = importlib.util.spec_from_file_location(
 policy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(policy)
 
-LIMIT = 512 << 20
+PAYLOAD_LIMIT = hardware_relay_contract.MAX_ARCHIVE_BYTES
 DOCUMENT_LIMIT = 16 << 10
 BUNDLE_LIMIT = 4 << 20
+ENVELOPE_LIMIT = (
+    (PAYLOAD_LIMIT + DOCUMENT_LIMIT + BUNDLE_LIMIT + 3 * 512 + 1024 + 10239)
+    // 10240
+    * 10240
+)
 PRODUCER = {
     "repository": r"[\w.-]+/[\w.-]+",
     "commit": r"[0-9a-f]{40}",
@@ -129,7 +134,7 @@ def declaration(data, expected):
             or type(archive["sha256"]) is not str
             or not re.fullmatch(r"[0-9a-f]{64}", archive["sha256"])
             or type(archive["size"]) is not int
-            or not 0 < archive["size"] <= LIMIT
+            or not 0 < archive["size"] <= PAYLOAD_LIMIT
             or archive["size"] % 10240
         ):
             raise ValueError("invalid declaration")
@@ -184,7 +189,7 @@ def snapshot(path):
                 and before.st_uid == os.geteuid()
                 and stat.S_IMODE(before.st_mode) == 0o600
                 and before.st_nlink == 1
-                and 0 < before.st_size <= LIMIT
+                and 0 < before.st_size <= ENVELOPE_LIMIT
                 and before.st_size % 10240 == 0
             ):
                 raise ValueError("invalid private input")
@@ -214,7 +219,7 @@ def members(fd):
             for name, limit in (
                 ("declaration.json", DOCUMENT_LIMIT),
                 ("bundle.json", BUNDLE_LIMIT),
-                ("candidate.tar", LIMIT),
+                ("candidate.tar", PAYLOAD_LIMIT),
             ):
                 header = stream.read(512)
                 if (

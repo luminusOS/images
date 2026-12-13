@@ -73,6 +73,104 @@ def package(declaration=None, members=None):
 
 
 class ConsumerTests(unittest.TestCase):
+    def test_real_size_limits_include_tar_overhead(self):
+        self.assertEqual(
+            consumer.PAYLOAD_LIMIT, consumer.hardware_relay_contract.MAX_ARCHIVE_BYTES
+        )
+        self.assertEqual(consumer.ENVELOPE_LIMIT % 10240, 0)
+        self.assertGreaterEqual(
+            consumer.ENVELOPE_LIMIT,
+            consumer.PAYLOAD_LIMIT
+            + consumer.DOCUMENT_LIMIT
+            + consumer.BUNDLE_LIMIT
+            + 3 * 512
+            + 1024,
+        )
+
+    def test_snapshot_rejects_over_actual_envelope_limit_before_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sparse"
+            with path.open("wb") as stream:
+                stream.truncate(consumer.ENVELOPE_LIMIT)
+            path.chmod(0o600)
+            with mock.patch.object(consumer, "copy_exact") as copy:
+                fd = consumer.snapshot(path)
+                os.close(fd)
+                copy.assert_called_once()
+            for excess in (1, 10240):
+                with self.subTest(excess=excess):
+                    with path.open("r+b") as stream:
+                        stream.truncate(consumer.ENVELOPE_LIMIT + excess)
+                    with (
+                        mock.patch.object(consumer, "copy_exact") as copy,
+                        self.assertRaises(ValueError),
+                    ):
+                        consumer.snapshot(path)
+                    copy.assert_not_called()
+
+    def test_declaration_real_payload_limit_and_next_aligned_size(self):
+        maximum = consumer.PAYLOAD_LIMIT // 10240 * 10240
+        declaration = {
+            "version": 1,
+            "nonce": "d" * 64,
+            "feature": EXPECTED["feature"],
+            "archive": {"sha256": "a" * 64, "size": maximum},
+            "producer": PRODUCER,
+            "target": TARGET,
+        }
+        consumer.declaration(json.dumps(declaration).encode(), EXPECTED)
+        declaration["archive"]["size"] = maximum + 10240
+        with self.assertRaises(ValueError):
+            consumer.declaration(json.dumps(declaration).encode(), EXPECTED)
+
+    def test_separate_envelope_and_payload_boundaries(self):
+        payload_limit = 10240
+        envelope_limit = 20480
+        valid = package()
+        self.assertEqual(len(valid), envelope_limit)
+        with (
+            mock.patch.object(consumer, "PAYLOAD_LIMIT", payload_limit, create=True),
+            mock.patch.object(consumer, "ENVELOPE_LIMIT", envelope_limit, create=True),
+        ):
+            self.assertEqual(self.run_consumer(valid)["feature"], "nvidia-open")
+            with self.assertRaises(ValueError):
+                self.run_consumer(valid + bytes(10240))
+            oversized = package(
+                members=[
+                    ("declaration.json", b"{}"),
+                    ("bundle.json", b"{}"),
+                    ("candidate.tar", bytes(payload_limit + 1)),
+                ]
+            )
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "oversized"
+                path.write_bytes(oversized)
+                path.chmod(0o600)
+                with mock.patch.object(
+                    consumer, "ENVELOPE_LIMIT", len(oversized), create=True
+                ):
+                    fd = consumer.snapshot(path)
+                try:
+                    with self.assertRaisesRegex(ValueError, "invalid USTAR member"):
+                        consumer.members(fd)
+                finally:
+                    os.close(fd)
+
+    def test_declaration_payload_boundary(self):
+        declaration = {
+            "version": 1,
+            "nonce": "d" * 64,
+            "feature": EXPECTED["feature"],
+            "archive": {"sha256": "a" * 64, "size": 10240},
+            "producer": PRODUCER,
+            "target": TARGET,
+        }
+        with mock.patch.object(consumer, "PAYLOAD_LIMIT", 10240, create=True):
+            consumer.declaration(json.dumps(declaration).encode(), EXPECTED)
+            declaration["archive"]["size"] = 20480
+            with self.assertRaises(ValueError):
+                consumer.declaration(json.dumps(declaration).encode(), EXPECTED)
+
     def run_consumer(self, data):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "transport.tar"
