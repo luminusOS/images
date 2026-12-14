@@ -603,6 +603,120 @@ def _case_sigterm_after_final_rename_rolls_back(relay):
     assert_clean(root)
 
 
+class ReceiptIdentityComparisonTests(unittest.TestCase):
+    def test_original_and_future_identity_are_compared_separately(self):
+        workflow = ".github/workflows/nvidia-open-handoff.yml@refs/heads/main"
+        repository_id = "1474434141"
+        archive_key = f"candidates/{repository_id}/12/1/candidate.tar"
+        repositories = ("luminusOS/hardware-support", "luminusOS/system-extensions")
+        for repository in repositories:
+            with self.subTest(repository=repository):
+                receipt = {
+                    "schema": 1,
+                    "archive_key": archive_key,
+                    "archive_sha256": "a" * 64,
+                    "archive_size": 10240,
+                    "repository_id": repository_id,
+                    "repository": repository,
+                    "workflow_ref": f"{repository}/{workflow}",
+                    "ref": "refs/heads/main",
+                    "sha": "b" * 40,
+                    "run_id": "12",
+                    "run_attempt": "1",
+                    "jti": "synthetic",
+                    "received_at": 1796604606,
+                }
+                raw = json.dumps(
+                    receipt, sort_keys=True, separators=(",", ":")
+                ).encode()
+                parsed = consumer.strict_json(raw)
+                expected = {
+                    name: receipt[name]
+                    for name in (
+                        "repository_id",
+                        "repository",
+                        "workflow_ref",
+                        "ref",
+                        "sha",
+                        "run_id",
+                        "run_attempt",
+                    )
+                }
+                consumer.validate_receipt(parsed, expected, archive_key, 512 << 20)
+                self.assertEqual(
+                    json.dumps(parsed, sort_keys=True, separators=(",", ":")).encode(),
+                    raw,
+                )
+                alternate = (
+                    repositories[1]
+                    if repository == repositories[0]
+                    else repositories[0]
+                )
+                mutations = (
+                    {"repository": alternate},
+                    {"workflow_ref": f"{alternate}/{workflow}"},
+                    {"repository_id": "1474434142"},
+                    {
+                        "repository": alternate,
+                        "workflow_ref": f"{alternate}/{workflow}",
+                    },
+                )
+                for mutation in mutations:
+                    with self.subTest(mutation=mutation):
+                        consumer.validate_receipt(
+                            parsed | mutation,
+                            expected | mutation,
+                            archive_key,
+                            512 << 20,
+                        )
+                        altered = parsed | mutation
+                        for candidate, wanted in (
+                            (parsed, expected | mutation),
+                            (altered, expected),
+                        ):
+                            snapshot = json.dumps(
+                                candidate, sort_keys=True, separators=(",", ":")
+                            ).encode()
+                            try:
+                                consumer.validate_receipt(
+                                    candidate, wanted, archive_key, 512 << 20
+                                )
+                            except ValueError as error:
+                                self.assertEqual(str(error), "invalid relay input")
+                                trace = error.__traceback__
+                                frames = []
+                                while trace is not None:
+                                    if (
+                                        trace.tb_frame.f_code
+                                        is consumer.relay_transport.validate_receipt.__code__
+                                    ):
+                                        frames.append(trace.tb_frame)
+                                    trace = trace.tb_next
+                                self.assertEqual(len(frames), 1)
+                                local = frames[0].f_locals
+                                self.assertIn(local.get("name"), mutation)
+                                self.assertEqual(
+                                    local.get("value"), wanted[local["name"]]
+                                )
+                                self.assertNotEqual(
+                                    candidate[local["name"]], local["value"]
+                                )
+                            else:
+                                self.fail("identity mismatch was accepted")
+                            self.assertEqual(
+                                json.dumps(
+                                    candidate, sort_keys=True, separators=(",", ":")
+                                ).encode(),
+                                snapshot,
+                            )
+                        self.assertEqual(
+                            json.dumps(
+                                parsed, sort_keys=True, separators=(",", ":")
+                            ).encode(),
+                            raw,
+                        )
+
+
 class RelayInputTests(unittest.TestCase):
     def test_identifier_rejects_noncanonical_values(self):
         for value in ("0", "01", "-1", "../1", "١", str(2**63)):
