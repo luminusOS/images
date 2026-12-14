@@ -1,8 +1,8 @@
 # Hardware relay Worker
 
-Private, insert-only transport between `luminusOS/hardware-support` (producer)
+Private, insert-only transport between `luminusOS/system-extensions` (producer)
 and `luminusOS/images` (consumer). It implements the transport described in
-`hardware-support/docs/candidate-handoff.md`: one private R2 object per
+`system-extensions/docs/candidate-handoff.md`: one private R2 object per
 producer attempt, written only through a GitHub Actions OIDC authenticated
 `PUT`, readable by `images` through a separate read-only credential.
 
@@ -226,6 +226,27 @@ Bindings: `RELAY_BUCKET` (private R2 bucket) and `JTI_REPLAY_GUARD`
 `workers_dev` and preview URLs are off. Attach a route or custom domain at
 deployment. Logs and traces are enabled; log lines are structured JSON and
 contain only identifiers and reason codes, never tokens.
+
+### Repository identity transition
+
+This source describes a future coordinated rename from `luminusOS/hardware-support`
+to `luminusOS/system-extensions`; it does not authorize or perform the rename,
+deployment, or admission. The immutable repository ID remains `1474434141`.
+Before any cut, stop ingestion. Independently verify the effective repository
+identity, required grants, and GitHub's signed claims, including the exact
+repository name, immutable repository ID, `sub`, and `workflow_ref`. Coordinate
+the producer, relay, and consumer changes for that same identity. Verify each
+component and its grants at its checkpoint while ingestion remains stopped.
+Resume only after independent evidence and authorization. Coordination is not
+atomic; do not accept both names or mixed claims as a compatibility shortcut.
+
+For rollback, stop ingestion and first verify that GitHub can issue the previous
+exact identity and claims. If it cannot, remain stopped. Restore and verify the
+matching producer, relay configuration, consumer workflow and policy, and
+required grants together before resuming. A configuration rollback or a
+synthetic rollback test cannot rename GitHub. Keep existing receipts and
+attestations unchanged and verify them against the identity recorded when they
+were issued. Replay and attempt locks continue to use immutable identifiers.
 
 ## Tests
 

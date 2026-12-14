@@ -120,7 +120,7 @@ jobs:
           set -euo pipefail
           umask 077
           export TMPDIR="$SCRATCH"
-          test "$PRODUCER_WORKFLOW_REF" = 'luminusOS/hardware-support/.github/workflows/nvidia-open-handoff.yml@refs/heads/main'
+          test "$PRODUCER_WORKFLOW_REF" = 'luminusOS/system-extensions/.github/workflows/nvidia-open-handoff.yml@refs/heads/main'
           export NVIDIA_STAGING_R2_ENDPOINT="https://${NVIDIA_STAGING_R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
           printf '%s' "$NVIDIA_MODULE_SIGNING_PRIVATE_KEY" > "$SCRATCH/signing.key"
           unset NVIDIA_MODULE_SIGNING_PRIVATE_KEY
@@ -229,7 +229,7 @@ jobs:
             --image-receipt-json "$SCRATCH/image-receipt.json" \
             --expected-image-receipt-json "$SCRATCH/expected-receipt.json" \
             --expected-repository-id 1474434141 \
-            --expected-repository luminusOS/hardware-support \
+            --expected-repository luminusOS/system-extensions \
             --expected-workflow-ref "$PRODUCER_WORKFLOW_REF" \
             --expected-ref refs/heads/main \
             --expected-sha "$PRODUCER_SHA" \

@@ -134,9 +134,9 @@ class WorkflowHardeningTests(unittest.TestCase):
 
     def test_producer_and_digest_contract(self):
         self.assertIn("--expected-repository-id 1474434141", self.text)
-        self.assertIn("--expected-repository luminusOS/hardware-support", self.text)
+        self.assertIn("--expected-repository luminusOS/system-extensions", self.text)
         self.assertIn(
-            "luminusOS/hardware-support/.github/workflows/nvidia-open-handoff.yml@refs/heads/main",
+            "luminusOS/system-extensions/.github/workflows/nvidia-open-handoff.yml@refs/heads/main",
             self.text,
         )
         self.assertIn(
