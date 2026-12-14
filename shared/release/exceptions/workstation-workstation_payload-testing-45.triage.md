@@ -1,3 +1,29 @@
+## Reassessment — 2026-12-14 (testing only)
+
+Maintainer @leandromqrs approved the scoped 30-day renewal and the new findings below. Acceptance expires 2027-01-13T00:00:00Z; this is not stable approval.
+Source commit `fa5506f2fb192997c47ae0ce5465fef6cea6efbc`, Fedora bootc `registry.fedoraproject.org/fedora-bootc@sha256:ef0ad199732856bdd634bcca5e41ef3ae44ce796fba6a64359813ab4338746b2`; image manifest `sha256:057ddaca1319f09b471641a2b2bba6115e00e0c02ffe60ddb06255d762d1ec22`.
+Local offline scan used Syft 1.34.2 and Grype 0.101.1 with database built 2026-12-14T06:33:18Z. Database archive SHA-256 `934b2a8d3c38fa469767447e401aecb5860e99f94863c8513a009cea21f63bb1`.
+Of 165 prior entries, 120 matched the production evaluator and 45 were removed because no exact match was observed; that does not prove remediation. 11 new matches were accepted.
+Workstation and installer scans excluded `/var/lib/flatpak/**` under the separately accepted risk; they do not establish Flatpak coverage.
+All new findings were Unknown in Grype. GO-2026-7051 concerns excessive CPU from long Unicode hostnames; GO-2026-7052 concerns CPU exhaustion from HTTP trailers supplied by a malicious backend; GO-2026-7077 concerns authenticated SFTP server denial of service and is rated Low by its maintainer. Exploitability in these binaries is unverified. The upstream fixes are x/net v0.64.0 and sftp v1.13.13. Fedora package pages listed the same RPM versions as the scans; Koji/Bodhi access was blocked, so pending builds or backports remain unverified.
+For OSTree objects the evaluator checks the object hash, not RPM ownership or logical path; these identities are carried forward from earlier reviewed records. go-l2tp RPM ownership is supported by SPDX CONTAINS relationships.
+
+| Advisory | Module | Version | Binary | RPM | SHA-256 |
+|---|---|---|---|---|---|
+| GO-2026-7051 | golang.org/x/net | v0.15.0 | /usr/bin/kpppoed | go-l2tp-0.1.8-5.fc45.x86_64 | 52cc6bc81a7a8d6dc1c03a6bd296af1f7c50d58618ad5bbb14e468a0bb7e4776 |
+| GO-2026-7051 | golang.org/x/net | v0.15.0 | /usr/bin/kl2tpd | go-l2tp-0.1.8-5.fc45.x86_64 | 4c74f29bdafc256a8ac2cac124a9b49ff229296baef69a0deb2dcddc92ddabe2 |
+| GO-2026-7051 | golang.org/x/net | v0.15.0 | /usr/bin/ql2tpd | go-l2tp-0.1.8-5.fc45.x86_64 | e0c0ddbd63bfe1ce3a8a331343027b52c4c093c43ca75e11ce364c45e97c30b2 |
+| GO-2026-7051 | golang.org/x/net | v0.60.0 | /usr/bin/skopeo | skopeo-1:1.25.1-2.fc45.x86_64 | 0e6ca9bfd1fb368914e1a02f39f9c2a698c5c0d8b2dc37a7953113d27ef633f0 |
+| GO-2026-7051 | golang.org/x/net | v0.61.0 | /usr/bin/podman | podman-5:6.2.1-1.fc45.x86_64 | 5e7724e263bb3523fec5d78495ea43eb9ca36d5b6e79a55981ddc09425f5572a |
+| GO-2026-7052 | golang.org/x/net | v0.15.0 | /usr/bin/ql2tpd | go-l2tp-0.1.8-5.fc45.x86_64 | e0c0ddbd63bfe1ce3a8a331343027b52c4c093c43ca75e11ce364c45e97c30b2 |
+| GO-2026-7052 | golang.org/x/net | v0.15.0 | /usr/bin/kpppoed | go-l2tp-0.1.8-5.fc45.x86_64 | 52cc6bc81a7a8d6dc1c03a6bd296af1f7c50d58618ad5bbb14e468a0bb7e4776 |
+| GO-2026-7052 | golang.org/x/net | v0.15.0 | /usr/bin/kl2tpd | go-l2tp-0.1.8-5.fc45.x86_64 | 4c74f29bdafc256a8ac2cac124a9b49ff229296baef69a0deb2dcddc92ddabe2 |
+| GO-2026-7052 | golang.org/x/net | v0.60.0 | /usr/bin/skopeo | skopeo-1:1.25.1-2.fc45.x86_64 | 0e6ca9bfd1fb368914e1a02f39f9c2a698c5c0d8b2dc37a7953113d27ef633f0 |
+| GO-2026-7052 | golang.org/x/net | v0.61.0 | /usr/bin/podman | podman-5:6.2.1-1.fc45.x86_64 | 5e7724e263bb3523fec5d78495ea43eb9ca36d5b6e79a55981ddc09425f5572a |
+| GO-2026-7077 | github.com/pkg/sftp | v1.13.11 | /usr/bin/podman | podman-5:6.2.1-1.fc45.x86_64 | 5e7724e263bb3523fec5d78495ea43eb9ca36d5b6e79a55981ddc09425f5572a |
+
+The following is historical triage from the previous review; its dates, images and findings are not the current scan.
+
 # Triage: workstation workstation_payload, testing, Fedora 45
 
 Base image: quay.io/fedora/fedora-bootc:45 sha256:d70fb477a35612f651fcfa397f41e2945514374d3fdaaa64b0e75a3ca1da2bbc. Reviewed 2026-11-16 by leandromqrs.
