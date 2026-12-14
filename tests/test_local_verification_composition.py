@@ -1,5 +1,6 @@
 import fcntl
 import hashlib
+import importlib
 import io
 import json
 import os
@@ -14,9 +15,9 @@ from unittest.mock import patch
 SCRIPTS = Path(__file__).resolve().parents[1] / ".github/scripts/workflow"
 sys.path.insert(0, str(SCRIPTS))
 
-import hardware_relay_contract as contract
-import hosted_feature_preflight as hosted_preflight
-import local_verification_composition as composition
+contract = importlib.import_module("hardware_relay_contract")
+hosted_preflight = importlib.import_module("hosted_feature_preflight")
+composition = importlib.import_module("local_verification_composition")
 
 
 def digest(data):
@@ -85,7 +86,7 @@ class LocalCompositionTests(unittest.TestCase):
         self.producer_expected = {
             "repository_id": "1474434141",
             "producer": {
-                "repository": "luminusOS/hardware-support",
+                "repository": "luminusOS/system-extensions",
                 "commit": "b" * 40,
                 "workflow": ".github/workflows/nvidia-open-handoff.yml",
                 "run_id": 77,
@@ -93,7 +94,7 @@ class LocalCompositionTests(unittest.TestCase):
             },
             "feature": "nvidia-driver",
             "source_ref": "refs/heads/main",
-            "workflow_uri": "https://github.com/luminusOS/hardware-support/.github/workflows/nvidia-open-handoff.yml@refs/heads/main",
+            "workflow_uri": "https://github.com/luminusOS/system-extensions/.github/workflows/nvidia-open-handoff.yml@refs/heads/main",
         }
         self.files = {name: name.encode() for name in contract.FILES}
         self.archive_manifest = {
@@ -360,7 +361,7 @@ class LocalCompositionTests(unittest.TestCase):
             "jti": "test",
             "received_at": 1,
             "repository_id": "1474434141",
-            "repository": "luminusOS/hardware-support",
+            "repository": "luminusOS/system-extensions",
             "workflow_ref": self.producer_expected["workflow_uri"].removeprefix(
                 "https://github.com/"
             ),
@@ -416,6 +417,43 @@ class LocalCompositionTests(unittest.TestCase):
                 self.fail("unapproved producer was exposed")
             fetch.assert_not_called()
 
+    def test_relay_rejects_old_mixed_and_wrong_id_before_any_io(self):
+        old = "luminusOS/hardware-support"
+        new = "luminusOS/system-extensions"
+        for repository, workflow_repository, repository_id in (
+            (old, old, "1474434141"),
+            (old, new, "1474434141"),
+            (new, old, "1474434141"),
+            (new, new, "1474434142"),
+        ):
+            expected = {
+                **self.producer_expected,
+                "repository_id": repository_id,
+                "producer": {
+                    **self.producer_expected["producer"],
+                    "repository": repository,
+                },
+                "workflow_uri": self.producer_expected["workflow_uri"].replace(
+                    new, workflow_repository
+                ),
+            }
+            with (
+                self.subTest(
+                    repository=repository,
+                    workflow_repository=workflow_repository,
+                    repository_id=repository_id,
+                ),
+                patch.object(composition, "verify_image_target") as verify,
+                patch.object(
+                    composition.nvidia_relay_consume, "fetch_receipt"
+                ) as fetch,
+                self.assertRaises(ValueError),
+                composition.open_verified_relay(object(), producer_expected=expected),
+            ):
+                self.fail("unapproved producer was accepted")
+            verify.assert_not_called()
+            fetch.assert_not_called()
+
     def test_relay_exposes_verified_descriptor_and_closes_it(self):
         relay = composition.nvidia_relay_consume
         result = self.producer_mock(
@@ -446,8 +484,11 @@ class LocalCompositionTests(unittest.TestCase):
     def test_relay_rejects_invalid_receipt_before_downloading_archive(self):
         relay = composition.nvidia_relay_consume
         with (
-            patch.object(composition, "verify_image_target"),
-            patch.object(relay, "fetch_receipt", return_value={}),
+            patch.object(composition, "verify_image_target") as verify,
+            patch.object(relay, "fetch_receipt", return_value={}) as receipt,
+            patch.object(
+                relay, "validate_receipt", wraps=relay.validate_receipt
+            ) as validate,
             patch.object(relay, "fetch_archive") as fetch,
         ):
             with (
@@ -458,6 +499,9 @@ class LocalCompositionTests(unittest.TestCase):
             ):
                 self.fail("invalid relay receipt was accepted")
             fetch.assert_not_called()
+            verify.assert_called_once()
+            receipt.assert_called_once()
+            validate.assert_called_once()
 
     def test_relay_enforces_envelope_limit_before_download(self):
         relay = composition.nvidia_relay_consume
@@ -470,7 +514,7 @@ class LocalCompositionTests(unittest.TestCase):
             "jti": "test",
             "received_at": 1,
             "repository_id": "1474434141",
-            "repository": "luminusOS/hardware-support",
+            "repository": "luminusOS/system-extensions",
             "workflow_ref": self.producer_expected["workflow_uri"].removeprefix(
                 "https://github.com/"
             ),
@@ -946,6 +990,15 @@ class LocalCompositionTests(unittest.TestCase):
         with image, target, producer, self.assertRaises(ValueError):
             self.invoke()
 
+    def test_verify_local_rejects_wrong_id_before_image_verification(self):
+        self.producer_expected["repository_id"] = "1474434142"
+        with (
+            patch.object(composition, "verify_image_target") as verify,
+            self.assertRaises(ValueError),
+        ):
+            self.invoke()
+        verify.assert_not_called()
+
     def test_malformed_producer_is_rejected_before_image_verification(self):
         self.producer_expected["producer"]["commit"] = "invalid"
         image, target, producer = self.patches()
@@ -985,7 +1038,7 @@ class LocalCompositionTests(unittest.TestCase):
         policy = composition.testing_feature_policy
         entry = policy.Producer(
             1474434141,
-            "luminusOS/hardware-support",
+            "luminusOS/system-extensions",
             self.producer_expected["workflow_uri"].removeprefix("https://github.com/"),
             ("service.raw",),
             2,
@@ -1056,7 +1109,7 @@ class LocalCompositionTests(unittest.TestCase):
                             "certificate": {
                                 "issuer": "https://token.actions.githubusercontent.com",
                                 "sourceRepositoryIdentifier": expected["repository_id"],
-                                "runInvocationURI": "https://github.com/luminusOS/hardware-support/actions/runs/77/attempts/3",
+                                "runInvocationURI": "https://github.com/luminusOS/system-extensions/actions/runs/77/attempts/3",
                                 "buildSignerURI": expected["workflow_uri"],
                             }
                         },

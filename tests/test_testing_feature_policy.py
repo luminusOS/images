@@ -16,10 +16,10 @@ class TestingFeaturePolicyTests(unittest.TestCase):
     def test_nvidia_producer_identity_is_selected_by_feature(self):
         result = policy.producer_for("nvidia-driver")
         self.assertEqual(result.repository_id, 1474434141)
-        self.assertEqual(result.repository, "luminusOS/hardware-support")
+        self.assertEqual(result.repository, "luminusOS/system-extensions")
         self.assertEqual(
             result.workflow_ref,
-            "luminusOS/hardware-support/.github/workflows/nvidia-open-handoff.yml@refs/heads/main",
+            "luminusOS/system-extensions/.github/workflows/nvidia-open-handoff.yml@refs/heads/main",
         )
 
     def test_rejects_unapproved_feature_ids(self):
@@ -76,6 +76,39 @@ class TestingFeaturePolicyTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 policy.require_producer("nvidia-driver", expected | {key: value})
 
+    def test_previous_name_and_mixed_identity_are_rejected_for_new_admission(self):
+        new = "luminusOS/system-extensions"
+        old = "luminusOS/hardware-support"
+        workflow = ".github/workflows/nvidia-open-handoff.yml@refs/heads/main"
+        future = {
+            "repository_id": "1474434141",
+            "repository": new,
+            "workflow_ref": f"{new}/{workflow}",
+        }
+        policy.require_producer("nvidia-driver", future)
+        for repository, workflow_repository, repository_id in (
+            (old, old, "1474434141"),
+            (old, new, "1474434141"),
+            (new, old, "1474434141"),
+            (new, new, "1474434142"),
+        ):
+            with (
+                self.subTest(
+                    repository=repository,
+                    workflow_repository=workflow_repository,
+                    repository_id=repository_id,
+                ),
+                self.assertRaises(ValueError),
+            ):
+                policy.require_producer(
+                    "nvidia-driver",
+                    {
+                        "repository_id": repository_id,
+                        "repository": repository,
+                        "workflow_ref": f"{workflow_repository}/{workflow}",
+                    },
+                )
+
     def test_admission_expectations_are_selected_from_policy_not_payload(self):
         approved = policy.Admission(
             image_repository="luminusOS/images",
@@ -123,14 +156,16 @@ class TestingFeaturePolicyTests(unittest.TestCase):
             capture_output=True,
             text=True,
             check=True,
+            timeout=10,
         )
-        self.assertEqual(result.stdout, "1474434141\tluminusOS/hardware-support\n")
+        self.assertEqual(result.stdout, "1474434141\tluminusOS/system-extensions\n")
         rejected = subprocess.run(
             [sys.executable, str(script), "nvidia-driver"],
             env=env | {"PRODUCER_WORKFLOW_REF": approved.workflow_ref + "-other"},
             capture_output=True,
             text=True,
             check=False,
+            timeout=10,
         )
         self.assertNotEqual(rejected.returncode, 0)
         self.assertEqual(rejected.stdout, "")

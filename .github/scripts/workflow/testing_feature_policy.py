@@ -95,8 +95,11 @@ NVIDIA_FILES = (
 PRODUCERS = {
     "nvidia-driver": Producer(
         repository_id=1474434141,
-        repository="luminusOS/hardware-support",
-        workflow_ref="luminusOS/hardware-support/.github/workflows/nvidia-open-handoff.yml@refs/heads/main",
+        repository="luminusOS/system-extensions",
+        workflow_ref=(
+            "luminusOS/system-extensions/"
+            ".github/workflows/nvidia-open-handoff.yml@refs/heads/main"
+        ),
         archive_files=NVIDIA_FILES,
         manifest_schema=1,
     ),
