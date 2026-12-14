@@ -60,7 +60,7 @@ class RepositoryContracts(unittest.TestCase):
 
     def test_version_and_digest_contracts(self):
         digest = read("tools/fedora-bootc-digest.py")
-        self.assertIn("quay.io/v2/fedora/fedora-bootc/manifests/", digest)
+        self.assertIn("registry.fedoraproject.org/v2/fedora-bootc/manifests/", digest)
         for path in (
             ".github/scripts/workflow/build_metadata.py",
             ".github/workflows/auto-testing.yml",

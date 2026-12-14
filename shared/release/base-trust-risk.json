@@ -1,14 +1,15 @@
 {
   "schema_version": 1,
   "kind": "fedora-bootc-upstream-signature-risk",
-  "repository": "quay.io/fedora/fedora-bootc",
+  "repository": "registry.fedoraproject.org/fedora-bootc",
   "fedora_version": "45",
+  "reviewed_digest": "sha256:ef0ad199732856bdd634bcca5e41ef3ae44ce796fba6a64359813ab4338746b2",
   "owner": "leandromqrs",
-  "accepted_at": "2026-11-16T00:00:00Z",
-  "expires_at": "2026-12-16T00:00:00Z",
+  "accepted_at": "2026-12-14T00:00:00Z",
+  "expires_at": "2027-01-13T00:00:00Z",
   "reason": "Fedora does not publish a verifiable signature for fedora-bootc images.",
   "mitigations": [
     "immutable sha256 digest pin resolved by the build detector",
-    "TLS transport to quay.io"
+    "TLS transport to registry.fedoraproject.org with strict config blob redirect to cdn.registry.fedoraproject.org"
   ]
 }

@@ -1750,7 +1750,7 @@ class PrivateHandoffTests(unittest.TestCase):
         recipe = source / "editions/core/Containerfile"
         recipe.parent.mkdir(parents=True)
         recipe.write_text(
-            "ARG base=quay.io/fedora/fedora-bootc:45\n"
+            "ARG base=registry.fedoraproject.org/fedora-bootc:45\n"
             "FROM scratch AS ctx-scripts\n"
             "FROM ${base} AS python-tools\n"
             "FROM ${base}\n"
@@ -1785,7 +1785,8 @@ class PrivateHandoffTests(unittest.TestCase):
             self.assertEqual(args[0][:3], ["docker", "buildx", "build"])
             self.assertEqual(args[0][-1], str(source))
             self.assertIn(
-                "base=quay.io/fedora/fedora-bootc:45@" + self.policy["base_digest"],
+                "base=registry.fedoraproject.org/fedora-bootc:45@"
+                + self.policy["base_digest"],
                 args[0],
             )
             self.assertEqual(
@@ -1825,7 +1826,7 @@ class PrivateHandoffTests(unittest.TestCase):
         recipe = source / "editions/core/Containerfile"
         recipe.parent.mkdir(parents=True)
         recipe.write_text(
-            "ARG base=quay.io/fedora/fedora-bootc:45\n"
+            "ARG base=registry.fedoraproject.org/fedora-bootc:45\n"
             "FROM scratch AS ctx-scripts\n"
             "FROM ${base} AS python-tools\n"
             "FROM ${base}\n"
@@ -1876,7 +1877,7 @@ class PrivateHandoffTests(unittest.TestCase):
         recipe = source / "editions/core/Containerfile"
         recipe.parent.mkdir(parents=True, exist_ok=True)
         recipe.write_text(
-            "ARG base=quay.io/fedora/fedora-bootc:45\n"
+            "ARG base=registry.fedoraproject.org/fedora-bootc:45\n"
             "FROM scratch AS ctx-scripts\n"
             "FROM ${base} AS python-tools\n"
             "FROM ${base}\n"
@@ -2167,10 +2168,14 @@ class PrivateHandoffTests(unittest.TestCase):
         recipe = (
             Path(__file__).resolve().parents[1] / "editions/core/Containerfile"
         ).read_bytes()
-        reference = "quay.io/fedora/fedora-bootc:45@" + self.policy["base_digest"]
+        reference = (
+            "registry.fedoraproject.org/fedora-bootc:45@" + self.policy["base_digest"]
+        )
         acquisition.verify_core_base_recipe(recipe, reference)
         for changed in (
-            recipe.replace(b"FROM ${base}", b"FROM quay.io/fedora/fedora-bootc:45", 1),
+            recipe.replace(
+                b"FROM ${base}", b"FROM registry.fedoraproject.org/fedora-bootc:45", 1
+            ),
             recipe.replace(b"FROM ${base}", b"FROM ${other}", 1),
         ):
             with self.assertRaises(ValueError):
@@ -2619,10 +2624,8 @@ class PrivateHandoffTests(unittest.TestCase):
 class FedoraMetadataTransportTests(unittest.TestCase):
     def setUp(self):
         self.digest = "sha256:" + "a" * 64
-        self.cdn_path = "/quayio-production-s3/sha256/aa/" + "a" * 64
-        self.location = (
-            "https://cdn01.quay.io" + self.cdn_path + "?opaque=secret-signature"
-        )
+        self.cdn_path = "/v2/fedora-bootc/blobs/" + self.digest
+        self.location = "https://cdn.registry.fedoraproject.org" + self.cdn_path
         self.responses = []
         self.connections = []
         self.pending = []
@@ -2679,13 +2682,13 @@ class FedoraMetadataTransportTests(unittest.TestCase):
         ):
             self.assertEqual(self.get(), b"{}")
         args, kwargs = self.factory.call_args
-        self.assertEqual(args, ("quay.io",))
+        self.assertEqual(args, ("registry.fedoraproject.org",))
         self.assertEqual(set(kwargs), {"timeout"})
         self.assertGreater(kwargs["timeout"], 0)
         self.assertLessEqual(kwargs["timeout"], 15)
         method, path = self.connections[0].request.call_args.args
         self.assertEqual(
-            (method, path), ("GET", "/v2/fedora/fedora-bootc/blobs/" + self.digest)
+            (method, path), ("GET", "/v2/fedora-bootc/blobs/" + self.digest)
         )
         self.assertEqual(
             set(self.connections[0].request.call_args.kwargs["headers"]),
@@ -2694,32 +2697,22 @@ class FedoraMetadataTransportTests(unittest.TestCase):
         self.assert_closed()
 
     def test_only_config_can_redirect_once_with_fresh_anonymous_headers(self):
-        for port in ("", ":443"):
-            with self.subTest(port=port):
-                self.response(
-                    status=302,
-                    headers=[
-                        (
-                            "Location",
-                            "https://cdn01.quay.io"
-                            + port
-                            + self.cdn_path
-                            + "?opaque=secret-signature",
-                        ),
-                        ("Set-Cookie", "secret"),
-                    ],
-                )
-                self.response()
-                self.assertEqual(self.get(), b"{}")
-                self.assertEqual(self.factory.call_args.args, ("cdn01.quay.io",))
-                self.assertEqual(
-                    self.connections[-1].request.call_args.args,
-                    ("GET", self.cdn_path + "?opaque=secret-signature"),
-                )
-                self.assertEqual(
-                    self.connections[-1].request.call_args.kwargs,
-                    self.connections[-2].request.call_args.kwargs,
-                )
+        self.response(
+            status=302,
+            headers=[("Location", self.location), ("Set-Cookie", "secret")],
+        )
+        self.response()
+        self.assertEqual(self.get(), b"{}")
+        self.assertEqual(
+            self.factory.call_args.args, ("cdn.registry.fedoraproject.org",)
+        )
+        self.assertEqual(
+            self.connections[-1].request.call_args.args, ("GET", self.cdn_path)
+        )
+        self.assertEqual(
+            self.connections[-1].request.call_args.kwargs,
+            self.connections[-2].request.call_args.kwargs,
+        )
         self.assert_closed()
 
     def test_redirect_boundary_rejects_other_hosts_paths_schemes_ports_and_authorities(
@@ -2727,19 +2720,34 @@ class FedoraMetadataTransportTests(unittest.TestCase):
     ):
         locations = [
             self.location.replace("https:", "http:"),
-            self.location.replace("cdn01.quay.io", "quay.io"),
-            self.location.replace("cdn01.quay.io", "cdn01.quay.io.attacker.invalid"),
-            self.location.replace("cdn01.quay.io", "user@cdn01.quay.io"),
-            self.location.replace("cdn01.quay.io", "cdn01.quay.io:444"),
-            self.location.replace("/aa/", "/bb/"),
-            self.location.replace("sha256/", "sha256/../"),
+            self.location.replace(
+                "cdn.registry.fedoraproject.org", "registry.fedoraproject.org"
+            ),
+            self.location.replace(
+                "cdn.registry.fedoraproject.org",
+                "cdn.registry.fedoraproject.org.attacker.invalid",
+            ),
+            self.location.replace(
+                "cdn.registry.fedoraproject.org", "user@cdn.registry.fedoraproject.org"
+            ),
+            self.location.replace(
+                "cdn.registry.fedoraproject.org", "cdn.registry.fedoraproject.org:444"
+            ),
+            self.location.replace(
+                "cdn.registry.fedoraproject.org", "cdn.registry.fedoraproject.org:443"
+            ),
+            self.location.replace("/blobs/", "/other/"),
+            self.location.replace("/blobs/", "/blobs/../"),
+            self.location + "?opaque=secret-signature",
+            self.location + "?",
             self.location + "#fragment",
             self.location + "#",
             self.location + "\n",
             "/relative",
-            "//cdn01.quay.io" + self.cdn_path,
-            self.location.replace("a?", "b?"),
-            "https://cdn01.quay.io%2f.attacker.invalid" + self.cdn_path,
+            "//cdn.registry.fedoraproject.org" + self.cdn_path,
+            self.location[:-1] + "b",
+            "https://cdn.registry.fedoraproject.org%2f.attacker.invalid"
+            + self.cdn_path,
         ]
         for location in locations:
             with self.subTest(location=location):
@@ -2885,7 +2893,7 @@ class FedoraMetadataTransportTests(unittest.TestCase):
 
                     def failing(*args, original=original, phase=phase, **kwargs):
                         connection = original(*args, **kwargs)
-                        if args[0] == "cdn01.quay.io":
+                        if args[0] == "cdn.registry.fedoraproject.org":
                             getattr(connection, phase).side_effect = OSError(
                                 "secret-signature"
                             )
@@ -2947,11 +2955,11 @@ class FedoraMetadataTransportTests(unittest.TestCase):
         self.assertGreaterEqual(calls[0][2], before + 60)
         self.assertEqual(signal.getitimer(signal.ITIMER_REAL), (0.0, 0.0))
 
-    def test_full_chain_permits_only_three_quay_gets_and_one_config_cdn_get(self):
+    def test_full_chain_permits_only_three_registry_gets_and_one_config_cdn_get(self):
         ids = ["sha256:" + "a" * 64]
         raw = base_metadata_fixture(ids)
         config_hex = hashlib.sha256(raw[2]).hexdigest()
-        path = f"/quayio-production-s3/sha256/{config_hex[:2]}/{config_hex}"
+        path = f"/v2/fedora-bootc/blobs/sha256:{config_hex}"
         self.response(raw[0], headers=[("Content-Type", acquisition.oci.INDEX)])
         self.response(raw[1], headers=[("Content-Type", acquisition.oci.MANIFEST)])
         self.response(
@@ -2959,7 +2967,7 @@ class FedoraMetadataTransportTests(unittest.TestCase):
             headers=[
                 (
                     "Location",
-                    "https://cdn01.quay.io" + path + "?opaque=secret-signature",
+                    "https://cdn.registry.fedoraproject.org" + path,
                 )
             ],
         )
@@ -2972,14 +2980,15 @@ class FedoraMetadataTransportTests(unittest.TestCase):
         )
         self.assertEqual(
             [call.args for call in self.factory.call_args_list],
-            [("quay.io",)] * 3 + [("cdn01.quay.io",)],
+            [("registry.fedoraproject.org",)] * 3
+            + [("cdn.registry.fedoraproject.org",)],
         )
         self.assertEqual(
             [connection.request.call_args.args for connection in self.connections[:3]],
             [
                 (
                     "GET",
-                    "/v2/fedora/fedora-bootc/"
+                    "/v2/fedora-bootc/"
                     + (
                         "manifests/45"
                         if n == 0

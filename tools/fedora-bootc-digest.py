@@ -21,7 +21,7 @@ def main():
                 "--head",
                 "--header",
                 "Accept: application/vnd.oci.image.index.v1+json",
-                f"https://quay.io/v2/fedora/fedora-bootc/manifests/{args.fedora_version}",
+                f"https://registry.fedoraproject.org/v2/fedora-bootc/manifests/{args.fedora_version}",
             ],
             check=True,
             capture_output=True,

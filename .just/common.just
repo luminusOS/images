@@ -6,7 +6,7 @@ default_update_channel := shell('python3 "$1" "$2"', justfile_directory() / "too
 
 fedora_ver := env("LOS_FEDORA_VERSION", default_fedora_version)
 fedora_bootc_digest := env("LOS_FEDORA_BOOTC_DIGEST", default_fedora_bootc_digest)
-base := env("LOS_BASE", "quay.io/fedora/fedora-bootc:" + fedora_ver + "@" + fedora_bootc_digest)
+base := env("LOS_BASE", "registry.fedoraproject.org/fedora-bootc:" + fedora_ver + "@" + fedora_bootc_digest)
 name := env("LOS_NAME", "LuminusOS")
 pretty := env("LOS_PRETTY_NAME", "Luminus OS")
 registry := env("LOS_REGISTRY", "localhost")

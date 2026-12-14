@@ -776,8 +776,8 @@ class FedoraMetadataTransport:
             require(kind == "manifests", "Fedora tag is valid only for manifests")
         else:
             oci.expected_digest(reference)
-        host = "quay.io"
-        path = f"/v2/fedora/fedora-bootc/{kind}/{reference}"
+        host = "registry.fedoraproject.org"
+        path = f"/v2/fedora-bootc/{kind}/{reference}"
         try:
             for redirected in (False, True):
                 require(
@@ -814,17 +814,14 @@ class FedoraMetadataTransport:
                             "Fedora metadata redirect rejected",
                         )
                         target = urlsplit(locations[0])
-                        expected_path = f"/quayio-production-s3/sha256/{reference[7:9]}/{reference[7:]}"
                         require(
                             target.scheme == "https"
-                            and target.netloc in ("cdn01.quay.io", "cdn01.quay.io:443")
-                            and target.path == expected_path,
+                            and target.netloc == "cdn.registry.fedoraproject.org"
+                            and target.path == path
+                            and "?" not in locations[0],
                             "Fedora metadata redirect rejected",
                         )
-                        host = "cdn01.quay.io"
-                        path = target.path + (
-                            "?" + target.query if target.query else ""
-                        )
+                        host = "cdn.registry.fedoraproject.org"
                         continue
                     require(response.status == 200, "Fedora metadata response rejected")
                     headers = response.getheaders()
@@ -932,7 +929,7 @@ def verify_core_base_recipe(recipe, base_reference):
         line.strip() for line in lines if line.lstrip().upper().startswith("FROM ")
     ]
     require(
-        lines[0].strip() == "ARG base=quay.io/fedora/fedora-bootc:45"
+        lines[0].strip() == "ARG base=registry.fedoraproject.org/fedora-bootc:45"
         and froms
         == [
             "FROM scratch AS ctx-scripts",
@@ -942,9 +939,9 @@ def verify_core_base_recipe(recipe, base_reference):
         "Core recipe base consumers changed",
     )
     require(
-        base_reference.startswith("quay.io/fedora/fedora-bootc:45@sha256:")
+        base_reference.startswith("registry.fedoraproject.org/fedora-bootc:45@sha256:")
         and re.fullmatch(
-            r"quay\.io/fedora/fedora-bootc:45@sha256:[0-9a-f]{64}",
+            r"registry\.fedoraproject\.org/fedora-bootc:45@sha256:[0-9a-f]{64}",
             base_reference,
         ),
         "invalid pinned Fedora base reference",
@@ -1549,7 +1546,9 @@ def private_main() -> int:
             )
             require(revision == policy["source_sha"], "source checkout mismatch")
             build_stage = "approved_base_resolution"
-            base_reference = f"quay.io/fedora/fedora-bootc:45@{policy['base_digest']}"
+            base_reference = (
+                f"registry.fedoraproject.org/fedora-bootc:45@{policy['base_digest']}"
+            )
             base_phase = "recipe_guard"
             verify_core_base_recipe(recipe_raw, base_reference)
             base_phase = "index_fetch_verify"

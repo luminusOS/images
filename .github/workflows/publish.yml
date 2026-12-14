@@ -371,7 +371,7 @@ jobs:
             -e WORKSTATION_ISO_IMAGE="${ISO_IMAGE}" \
             -e OUTPUT_NAME="luminusos-workstation-${VERSION_TAG}.iso" \
             -e GHCR_USER="${GHCR_USER}" -e GHCR_TOKEN="${GHCR_TOKEN}" \
-            "quay.io/fedora/fedora:${{ needs.containers.outputs.fedora_version }}" \
+            "registry.fedoraproject.org/fedora:${{ needs.containers.outputs.fedora_version }}" \
             sh -c 'dnf -y install python3 && exec python3 .github/scripts/ci-package.py iso'
 
       - name: Upload ISO artifact
@@ -421,7 +421,7 @@ jobs:
             -e WORKSTATION_IMAGE="${WORKSTATION_IMAGE}" \
             -e OUTPUT_NAME="luminusos-workstation-${VERSION_TAG}.qcow2" \
             -e GHCR_USER="${GHCR_USER}" -e GHCR_TOKEN="${GHCR_TOKEN}" \
-            "quay.io/fedora/fedora:${{ needs.containers.outputs.fedora_version }}" \
+            "registry.fedoraproject.org/fedora:${{ needs.containers.outputs.fedora_version }}" \
             sh -c 'dnf -y install python3 && exec python3 .github/scripts/ci-package.py qcow2'
 
       - name: Upload qcow2 artifact

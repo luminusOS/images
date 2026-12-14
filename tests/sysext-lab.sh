@@ -20,7 +20,7 @@ command -v "${engine}" >/dev/null || {
   exit 1
 }
 fedora="$(python3 "${ROOT}/tools/config-value.py" DEFAULT_FEDORA_VERSION)" || exit 1
-lab_from="${SYSEXT_LAB_FROM:-quay.io/fedora/fedora-bootc:${fedora}}"
+lab_from="${SYSEXT_LAB_FROM:-registry.fedoraproject.org/fedora-bootc:${fedora}}"
 lab_version="${fedora}.19700101.1"
 sysext="${ROOT}/editions/workstation/sysext"
 build="${ROOT}/editions/workstation/build-sysext.sh"

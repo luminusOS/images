@@ -25,7 +25,7 @@ class FedoraDigestTests(unittest.TestCase):
             self.assertEqual(digest.main(), 0)
             self.assertEqual(
                 run.call_args.args[0][-1],
-                "https://quay.io/v2/fedora/fedora-bootc/manifests/45",
+                "https://registry.fedoraproject.org/v2/fedora-bootc/manifests/45",
             )
 
     def test_invalid_version_never_runs_curl(self):
