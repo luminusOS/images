@@ -11,13 +11,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -33,13 +33,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -55,13 +55,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -77,13 +77,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -99,13 +99,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -121,13 +121,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -143,35 +143,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "linux-kernel",
-      "package_version": "any",
-      "reason": "Grype matches the Fedora 45 kernel vmlinuz through an NVD CPE for linux_kernel without a usable version bound; applicability was not verified for any kernel version. The owner accepted it for every Fedora 45 kernel in the testing channel on 2026-11-17 so kernel updates do not block testing; per-CVE verification is required before stable."
-    },
-    {
-      "advisory": "CVE-2020-27815",
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "linux_kernel_any",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -187,13 +165,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -209,13 +187,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -231,13 +209,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -253,13 +231,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -275,13 +253,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -297,13 +275,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -319,13 +297,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -341,13 +319,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -363,13 +341,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -385,13 +363,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-17T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "linux-kernel",
       "package_version": "any",
@@ -400,34 +378,6 @@
     {
       "advisory": "CVE-2026-56866",
       "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
-    },
-    {
-      "advisory": "CVE-2026-56866",
-      "binary": {
         "path": "/usr/bin/kl2tpd",
         "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
         "sha256": "4c74f29bdafc256a8ac2cac124a9b49ff229296baef69a0deb2dcddc92ddabe2"
@@ -440,13 +390,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -467,13 +417,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -494,45 +444,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 go-l2tp build. Exposure: go-l2tp ships no systemd units; required only by NetworkManager-l2tp-1.52.6-1.fc45 and not started by default. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
-    },
-    {
-      "advisory": "CVE-2026-78659",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
       "advisory": "CVE-2026-78659",
@@ -549,13 +471,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -576,13 +498,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -603,45 +525,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 go-l2tp build. Exposure: go-l2tp ships no systemd units; required only by NetworkManager-l2tp-1.52.6-1.fc45 and not started by default. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
-    },
-    {
-      "advisory": "CVE-2026-78660",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
       "advisory": "CVE-2026-78660",
@@ -658,13 +552,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -685,13 +579,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -712,45 +606,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 go-l2tp build. Exposure: go-l2tp ships no systemd units; required only by NetworkManager-l2tp-1.52.6-1.fc45 and not started by default. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
-    },
-    {
-      "advisory": "CVE-2026-78663",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
       "advisory": "CVE-2026-78663",
@@ -767,13 +633,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -794,13 +660,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -821,45 +687,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 go-l2tp build. Exposure: go-l2tp ships no systemd units; required only by NetworkManager-l2tp-1.52.6-1.fc45 and not started by default. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
-    },
-    {
-      "advisory": "CVE-2026-78667",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
       "advisory": "CVE-2026-78667",
@@ -876,13 +714,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -903,13 +741,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -930,45 +768,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 go-l2tp build. Exposure: go-l2tp ships no systemd units; required only by NetworkManager-l2tp-1.52.6-1.fc45 and not started by default. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
-    },
-    {
-      "advisory": "CVE-2026-78669",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
       "advisory": "CVE-2026-78669",
@@ -985,13 +795,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -1012,13 +822,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -1039,45 +849,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 go-l2tp build. Exposure: go-l2tp ships no systemd units; required only by NetworkManager-l2tp-1.52.6-1.fc45 and not started by default. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
-    },
-    {
-      "advisory": "CVE-2026-94439",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
       "advisory": "CVE-2026-94439",
@@ -1094,13 +876,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -1121,13 +903,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -1148,45 +930,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 go-l2tp build. Exposure: go-l2tp ships no systemd units; required only by NetworkManager-l2tp-1.52.6-1.fc45 and not started by default. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
-    },
-    {
-      "advisory": "CVE-2026-94440",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
       "advisory": "CVE-2026-94440",
@@ -1203,13 +957,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -1230,13 +984,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -1257,45 +1011,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 go-l2tp build. Exposure: go-l2tp ships no systemd units; required only by NetworkManager-l2tp-1.52.6-1.fc45 and not started by default. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
-    },
-    {
-      "advisory": "CVE-2026-94444",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
       "advisory": "CVE-2026-94444",
@@ -1312,13 +1038,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -1339,13 +1065,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -1366,45 +1092,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 go-l2tp build. Exposure: go-l2tp ships no systemd units; required only by NetworkManager-l2tp-1.52.6-1.fc45 and not started by default. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
-    },
-    {
-      "advisory": "CVE-2026-94447",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
       "advisory": "CVE-2026-94447",
@@ -1421,13 +1119,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -1448,13 +1146,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -1475,45 +1173,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 go-l2tp build. Exposure: go-l2tp ships no systemd units; required only by NetworkManager-l2tp-1.52.6-1.fc45 and not started by default. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
-    },
-    {
-      "advisory": "CVE-2026-97031",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
       "advisory": "CVE-2026-97031",
@@ -1530,13 +1200,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -1557,13 +1227,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -1584,45 +1254,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 go-l2tp build. Exposure: go-l2tp ships no systemd units; required only by NetworkManager-l2tp-1.52.6-1.fc45 and not started by default. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
-    },
-    {
-      "advisory": "CVE-2026-97032",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 toolbox build. Exposure: CLI run on user invocation; the RPM ships no systemd units. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
       "advisory": "CVE-2026-97032",
@@ -1639,13 +1281,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -1666,13 +1308,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -1693,13 +1335,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -1720,13 +1362,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -1747,13 +1389,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -1774,13 +1416,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -1804,11 +1446,16 @@
           "path": "stable-45.triage.md",
           "sha256": "e2b328ce02886c3c2c5299ef74ff0d48df1fa576d313bdb8b180aa7cc39b82ac",
           "size_bytes": 33140
+        },
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-12-07T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "go.podman.io/podman/v6",
       "package_version": "v6.0.0-20261124000000-214c316cd6ae+dirty",
@@ -1832,11 +1479,16 @@
           "path": "stable-45.triage.md",
           "sha256": "e2b328ce02886c3c2c5299ef74ff0d48df1fa576d313bdb8b180aa7cc39b82ac",
           "size_bytes": 33140
+        },
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-12-07T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "go.podman.io/podman/v6",
       "package_version": "v6.0.0-20261124000000-214c316cd6ae+dirty",
@@ -1860,11 +1512,16 @@
           "path": "stable-45.triage.md",
           "sha256": "e2b328ce02886c3c2c5299ef74ff0d48df1fa576d313bdb8b180aa7cc39b82ac",
           "size_bytes": 33140
+        },
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-12-07T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "go.podman.io/podman/v6",
       "package_version": "v6.0.0-20261124000000-214c316cd6ae+dirty",
@@ -1888,11 +1545,16 @@
           "path": "stable-45.triage.md",
           "sha256": "e2b328ce02886c3c2c5299ef74ff0d48df1fa576d313bdb8b180aa7cc39b82ac",
           "size_bytes": 33140
+        },
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-18T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "github.com/go-jose/go-jose/v4",
       "package_version": "v4.1.5",
@@ -1916,11 +1578,16 @@
           "path": "stable-45.triage.md",
           "sha256": "e2b328ce02886c3c2c5299ef74ff0d48df1fa576d313bdb8b180aa7cc39b82ac",
           "size_bytes": 33140
+        },
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-12-07T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "github.com/go-jose/go-jose/v4",
       "package_version": "v4.1.5",
@@ -1941,13 +1608,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -1968,13 +1635,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -1995,13 +1662,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2022,13 +1689,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2049,13 +1716,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2076,13 +1743,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2106,11 +1773,16 @@
           "path": "stable-45.triage.md",
           "sha256": "e2b328ce02886c3c2c5299ef74ff0d48df1fa576d313bdb8b180aa7cc39b82ac",
           "size_bytes": 33140
+        },
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-18T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/crypto",
       "package_version": "v0.58.0",
@@ -2134,11 +1806,16 @@
           "path": "stable-45.triage.md",
           "sha256": "e2b328ce02886c3c2c5299ef74ff0d48df1fa576d313bdb8b180aa7cc39b82ac",
           "size_bytes": 33140
+        },
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-12-07T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/crypto",
       "package_version": "v0.58.0",
@@ -2159,13 +1836,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2186,13 +1863,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2213,13 +1890,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2241,13 +1918,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-12-07T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/text",
       "package_version": "v0.21.0",
@@ -2269,13 +1946,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-12-07T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/mod",
       "package_version": "v0.20.0",
@@ -2297,13 +1974,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-12-07T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/mod",
       "package_version": "v0.20.0",
@@ -2324,13 +2001,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2351,13 +2028,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2378,13 +2055,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2405,13 +2082,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2432,13 +2109,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2459,13 +2136,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2486,13 +2163,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2513,13 +2190,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2540,13 +2217,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2567,13 +2244,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2594,13 +2271,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2621,13 +2298,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2648,13 +2325,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2675,13 +2352,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2702,13 +2379,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2730,13 +2407,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-12-07T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/text",
       "package_version": "v0.21.0",
@@ -2757,13 +2434,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2784,13 +2461,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2811,13 +2488,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.15.0",
@@ -2841,11 +2518,16 @@
           "path": "stable-45.triage.md",
           "sha256": "e2b328ce02886c3c2c5299ef74ff0d48df1fa576d313bdb8b180aa7cc39b82ac",
           "size_bytes": 33140
+        },
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-18T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.60.0",
@@ -2869,11 +2551,16 @@
           "path": "stable-45.triage.md",
           "sha256": "e2b328ce02886c3c2c5299ef74ff0d48df1fa576d313bdb8b180aa7cc39b82ac",
           "size_bytes": 33140
+        },
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-12-07T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "golang.org/x/net",
       "package_version": "v0.61.0",
@@ -2894,13 +2581,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -2921,13 +2608,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -2936,34 +2623,6 @@
     {
       "advisory": "CVE-2026-97033",
       "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/d3/e24b52ba6b325a14f0643701119d94b9fe298b214d0f1bdcee6668d7eabd07.file",
-        "path": "/usr/bin/podman",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "c7c17121bf99b9326e6411a7ad0d4eb286dc491aac5f97582b2847ddd46105ec"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/bin/podman from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; shipped podman.service and podman.socket are disabled system-wide and for users. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97033",
-      "binary": {
         "path": "/usr/bin/ql2tpd",
         "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
         "sha256": "e0c0ddbd63bfe1ce3a8a331343027b52c4c093c43ca75e11ce364c45e97c30b2"
@@ -2976,101 +2635,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: go-l2tp ships no systemd units and is required by NetworkManager-l2tp; not started by default. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97033",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; its RPM ships no systemd units. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97033",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/fb/05b06251e848999c38158aa4095e88ac8247113a3d128074148ccf59c0db84.file",
-        "path": "/usr/libexec/podman/quadlet",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "0639f268d7a43224ed3846b2c66189cbd50e7d08038a77b7a46437835f332a78"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/quadlet from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Shipped system/user generators run at boot/login and parse local Quadlet files, even when Podman units are disabled. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97033",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/94/3e9fd89da99dae9856d747a888589709877c369fbe3ce82e379a72d058e1a9.file",
-        "path": "/usr/libexec/podman/rootlessport",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "376de78283b7dfbf1e9429948e846c81dd1bdc2e9276cd23ef0c9f616cec057c"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/rootlessport from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Helper invoked for rootless containers with published ports; no standalone systemd service. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
     },
     {
       "advisory": "CVE-2026-97034",
@@ -3087,13 +2662,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -3114,13 +2689,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -3129,34 +2704,6 @@
     {
       "advisory": "CVE-2026-97034",
       "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/d3/e24b52ba6b325a14f0643701119d94b9fe298b214d0f1bdcee6668d7eabd07.file",
-        "path": "/usr/bin/podman",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "c7c17121bf99b9326e6411a7ad0d4eb286dc491aac5f97582b2847ddd46105ec"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/bin/podman from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; shipped podman.service and podman.socket are disabled system-wide and for users. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97034",
-      "binary": {
         "path": "/usr/bin/ql2tpd",
         "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
         "sha256": "e0c0ddbd63bfe1ce3a8a331343027b52c4c093c43ca75e11ce364c45e97c30b2"
@@ -3169,101 +2716,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: go-l2tp ships no systemd units and is required by NetworkManager-l2tp; not started by default. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97034",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; its RPM ships no systemd units. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97034",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/fb/05b06251e848999c38158aa4095e88ac8247113a3d128074148ccf59c0db84.file",
-        "path": "/usr/libexec/podman/quadlet",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "0639f268d7a43224ed3846b2c66189cbd50e7d08038a77b7a46437835f332a78"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/quadlet from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Shipped system/user generators run at boot/login and parse local Quadlet files, even when Podman units are disabled. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97034",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/94/3e9fd89da99dae9856d747a888589709877c369fbe3ce82e379a72d058e1a9.file",
-        "path": "/usr/libexec/podman/rootlessport",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "376de78283b7dfbf1e9429948e846c81dd1bdc2e9276cd23ef0c9f616cec057c"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/rootlessport from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Helper invoked for rootless containers with published ports; no standalone systemd service. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
     },
     {
       "advisory": "CVE-2026-97035",
@@ -3280,13 +2743,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -3307,45 +2770,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/kpppoed from go-l2tp-0.1.8-5.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: go-l2tp ships no systemd units and is required by NetworkManager-l2tp; not started by default. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97035",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/d3/e24b52ba6b325a14f0643701119d94b9fe298b214d0f1bdcee6668d7eabd07.file",
-        "path": "/usr/bin/podman",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "c7c17121bf99b9326e6411a7ad0d4eb286dc491aac5f97582b2847ddd46105ec"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/bin/podman from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; shipped podman.service and podman.socket are disabled system-wide and for users. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
     },
     {
       "advisory": "CVE-2026-97035",
@@ -3362,101 +2797,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: go-l2tp ships no systemd units and is required by NetworkManager-l2tp; not started by default. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97035",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; its RPM ships no systemd units. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97035",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/fb/05b06251e848999c38158aa4095e88ac8247113a3d128074148ccf59c0db84.file",
-        "path": "/usr/libexec/podman/quadlet",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "0639f268d7a43224ed3846b2c66189cbd50e7d08038a77b7a46437835f332a78"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/quadlet from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Shipped system/user generators run at boot/login and parse local Quadlet files, even when Podman units are disabled. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97035",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/94/3e9fd89da99dae9856d747a888589709877c369fbe3ce82e379a72d058e1a9.file",
-        "path": "/usr/libexec/podman/rootlessport",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "376de78283b7dfbf1e9429948e846c81dd1bdc2e9276cd23ef0c9f616cec057c"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/rootlessport from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Helper invoked for rootless containers with published ports; no standalone systemd service. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
     },
     {
       "advisory": "CVE-2026-97036",
@@ -3473,13 +2824,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -3500,45 +2851,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/kpppoed from go-l2tp-0.1.8-5.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: go-l2tp ships no systemd units and is required by NetworkManager-l2tp; not started by default. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97036",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/d3/e24b52ba6b325a14f0643701119d94b9fe298b214d0f1bdcee6668d7eabd07.file",
-        "path": "/usr/bin/podman",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "c7c17121bf99b9326e6411a7ad0d4eb286dc491aac5f97582b2847ddd46105ec"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/bin/podman from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; shipped podman.service and podman.socket are disabled system-wide and for users. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
     },
     {
       "advisory": "CVE-2026-97036",
@@ -3555,101 +2878,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: go-l2tp ships no systemd units and is required by NetworkManager-l2tp; not started by default. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97036",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; its RPM ships no systemd units. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97036",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/fb/05b06251e848999c38158aa4095e88ac8247113a3d128074148ccf59c0db84.file",
-        "path": "/usr/libexec/podman/quadlet",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "0639f268d7a43224ed3846b2c66189cbd50e7d08038a77b7a46437835f332a78"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/quadlet from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Shipped system/user generators run at boot/login and parse local Quadlet files, even when Podman units are disabled. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97036",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/94/3e9fd89da99dae9856d747a888589709877c369fbe3ce82e379a72d058e1a9.file",
-        "path": "/usr/libexec/podman/rootlessport",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "376de78283b7dfbf1e9429948e846c81dd1bdc2e9276cd23ef0c9f616cec057c"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/rootlessport from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Helper invoked for rootless containers with published ports; no standalone systemd service. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
     },
     {
       "advisory": "CVE-2026-97037",
@@ -3666,13 +2905,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -3693,45 +2932,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/kpppoed from go-l2tp-0.1.8-5.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: go-l2tp ships no systemd units and is required by NetworkManager-l2tp; not started by default. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97037",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/d3/e24b52ba6b325a14f0643701119d94b9fe298b214d0f1bdcee6668d7eabd07.file",
-        "path": "/usr/bin/podman",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "c7c17121bf99b9326e6411a7ad0d4eb286dc491aac5f97582b2847ddd46105ec"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/bin/podman from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; shipped podman.service and podman.socket are disabled system-wide and for users. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
     },
     {
       "advisory": "CVE-2026-97037",
@@ -3748,101 +2959,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: go-l2tp ships no systemd units and is required by NetworkManager-l2tp; not started by default. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97037",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; its RPM ships no systemd units. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97037",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/fb/05b06251e848999c38158aa4095e88ac8247113a3d128074148ccf59c0db84.file",
-        "path": "/usr/libexec/podman/quadlet",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "0639f268d7a43224ed3846b2c66189cbd50e7d08038a77b7a46437835f332a78"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/quadlet from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Shipped system/user generators run at boot/login and parse local Quadlet files, even when Podman units are disabled. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97037",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/94/3e9fd89da99dae9856d747a888589709877c369fbe3ce82e379a72d058e1a9.file",
-        "path": "/usr/libexec/podman/rootlessport",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "376de78283b7dfbf1e9429948e846c81dd1bdc2e9276cd23ef0c9f616cec057c"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/rootlessport from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Helper invoked for rootless containers with published ports; no standalone systemd service. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
     },
     {
       "advisory": "CVE-2026-97038",
@@ -3859,13 +2986,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -3886,45 +3013,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/kpppoed from go-l2tp-0.1.8-5.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: go-l2tp ships no systemd units and is required by NetworkManager-l2tp; not started by default. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97038",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/d3/e24b52ba6b325a14f0643701119d94b9fe298b214d0f1bdcee6668d7eabd07.file",
-        "path": "/usr/bin/podman",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "c7c17121bf99b9326e6411a7ad0d4eb286dc491aac5f97582b2847ddd46105ec"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/bin/podman from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; shipped podman.service and podman.socket are disabled system-wide and for users. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
     },
     {
       "advisory": "CVE-2026-97038",
@@ -3941,101 +3040,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: go-l2tp ships no systemd units and is required by NetworkManager-l2tp; not started by default. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97038",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; its RPM ships no systemd units. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97038",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/fb/05b06251e848999c38158aa4095e88ac8247113a3d128074148ccf59c0db84.file",
-        "path": "/usr/libexec/podman/quadlet",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "0639f268d7a43224ed3846b2c66189cbd50e7d08038a77b7a46437835f332a78"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/quadlet from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Shipped system/user generators run at boot/login and parse local Quadlet files, even when Podman units are disabled. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97038",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/94/3e9fd89da99dae9856d747a888589709877c369fbe3ce82e379a72d058e1a9.file",
-        "path": "/usr/libexec/podman/rootlessport",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "376de78283b7dfbf1e9429948e846c81dd1bdc2e9276cd23ef0c9f616cec057c"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/rootlessport from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Helper invoked for rootless containers with published ports; no standalone systemd service. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
     },
     {
       "advisory": "CVE-2026-97039",
@@ -4052,13 +3067,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -4079,45 +3094,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/kpppoed from go-l2tp-0.1.8-5.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: go-l2tp ships no systemd units and is required by NetworkManager-l2tp; not started by default. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97039",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/d3/e24b52ba6b325a14f0643701119d94b9fe298b214d0f1bdcee6668d7eabd07.file",
-        "path": "/usr/bin/podman",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "c7c17121bf99b9326e6411a7ad0d4eb286dc491aac5f97582b2847ddd46105ec"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/bin/podman from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; shipped podman.service and podman.socket are disabled system-wide and for users. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
     },
     {
       "advisory": "CVE-2026-97039",
@@ -4134,101 +3121,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: go-l2tp ships no systemd units and is required by NetworkManager-l2tp; not started by default. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97039",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; its RPM ships no systemd units. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97039",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/fb/05b06251e848999c38158aa4095e88ac8247113a3d128074148ccf59c0db84.file",
-        "path": "/usr/libexec/podman/quadlet",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "0639f268d7a43224ed3846b2c66189cbd50e7d08038a77b7a46437835f332a78"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/quadlet from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Shipped system/user generators run at boot/login and parse local Quadlet files, even when Podman units are disabled. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97039",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/94/3e9fd89da99dae9856d747a888589709877c369fbe3ce82e379a72d058e1a9.file",
-        "path": "/usr/libexec/podman/rootlessport",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "376de78283b7dfbf1e9429948e846c81dd1bdc2e9276cd23ef0c9f616cec057c"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/rootlessport from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Helper invoked for rootless containers with published ports; no standalone systemd service. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
     },
     {
       "advisory": "CVE-2026-97043",
@@ -4245,13 +3148,13 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
@@ -4272,45 +3175,17 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/kpppoed from go-l2tp-0.1.8-5.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: go-l2tp ships no systemd units and is required by NetworkManager-l2tp; not started by default. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
-    },
-    {
-      "advisory": "CVE-2026-97043",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/d3/e24b52ba6b325a14f0643701119d94b9fe298b214d0f1bdcee6668d7eabd07.file",
-        "path": "/usr/bin/podman",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "c7c17121bf99b9326e6411a7ad0d4eb286dc491aac5f97582b2847ddd46105ec"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
-      "edition": "workstation",
-      "evidence": [
-        {
-          "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
-        }
-      ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/bin/podman from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; shipped podman.service and podman.socket are disabled system-wide and for users. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
     },
     {
       "advisory": "CVE-2026-97043",
@@ -4327,101 +3202,319 @@
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
       "owner": "leandromqrs",
       "package": "stdlib",
       "package_version": "go1.27rc2-X:nodwarf5",
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: go-l2tp ships no systemd units and is required by NetworkManager-l2tp; not started by default. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
     },
     {
-      "advisory": "CVE-2026-97043",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/2e/a8825505d254bd3966b6e98429884c7dab053debc646862a09ace80f9bc57c.file",
-        "path": "/usr/bin/toolbox",
-        "rpm_nevra": "toolbox-0.3-7.fc45.x86_64",
-        "sha256": "daa0a9b94c96ff8ae594723536ab2503818d0854b97fd2ebf0d61154de5a1bd7"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
+      "advisory": "GO-2026-7051",
+      "package": "golang.org/x/net",
+      "package_version": "v0.15.0",
       "edition": "workstation",
+      "component_scope": "installer_live",
+      "channel": "testing",
+      "fedora": "45",
+      "owner": "leandromqrs",
+      "reason": "The maintainer accepted this testing-only finding after the 2026-12-14 scan; exploitability and downstream fixes remain unverified.",
+      "classification": "accepted_risk",
+      "component_type": "embedded_go",
+      "binary": {
+        "path": "/usr/bin/kpppoed",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "52cc6bc81a7a8d6dc1c03a6bd296af1f7c50d58618ad5bbb14e468a0bb7e4776"
+      },
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27rc2-X:nodwarf5",
-      "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in /usr/bin/toolbox from toolbox-0.3-7.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: CLI on invocation; its RPM ships no systemd units. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
+      "issued_at": "2026-12-14T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z"
     },
     {
-      "advisory": "CVE-2026-97043",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/fb/05b06251e848999c38158aa4095e88ac8247113a3d128074148ccf59c0db84.file",
-        "path": "/usr/libexec/podman/quadlet",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "0639f268d7a43224ed3846b2c66189cbd50e7d08038a77b7a46437835f332a78"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
+      "advisory": "GO-2026-7051",
+      "package": "golang.org/x/net",
+      "package_version": "v0.15.0",
       "edition": "workstation",
+      "component_scope": "installer_live",
+      "channel": "testing",
+      "fedora": "45",
+      "owner": "leandromqrs",
+      "reason": "The maintainer accepted this testing-only finding after the 2026-12-14 scan; exploitability and downstream fixes remain unverified.",
+      "classification": "accepted_risk",
+      "component_type": "embedded_go",
+      "binary": {
+        "path": "/usr/bin/kl2tpd",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "4c74f29bdafc256a8ac2cac124a9b49ff229296baef69a0deb2dcddc92ddabe2"
+      },
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
-      "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
-      "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/quadlet from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Shipped system/user generators run at boot/login and parse local Quadlet files, even when Podman units are disabled. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
+      "issued_at": "2026-12-14T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z"
     },
     {
-      "advisory": "CVE-2026-97043",
-      "binary": {
-        "ostree_object": "/sysroot/ostree/repo/objects/94/3e9fd89da99dae9856d747a888589709877c369fbe3ce82e379a72d058e1a9.file",
-        "path": "/usr/libexec/podman/rootlessport",
-        "rpm_nevra": "podman-5:6.2.0-1.fc45.x86_64",
-        "sha256": "376de78283b7dfbf1e9429948e846c81dd1bdc2e9276cd23ef0c9f616cec057c"
-      },
-      "channel": "testing",
-      "classification": "accepted_risk",
-      "component_scope": "installer_live",
-      "component_type": "embedded_go",
+      "advisory": "GO-2026-7051",
+      "package": "golang.org/x/net",
+      "package_version": "v0.15.0",
       "edition": "workstation",
+      "component_scope": "installer_live",
+      "channel": "testing",
+      "fedora": "45",
+      "owner": "leandromqrs",
+      "reason": "The maintainer accepted this testing-only finding after the 2026-12-14 scan; exploitability and downstream fixes remain unverified.",
+      "classification": "accepted_risk",
+      "component_type": "embedded_go",
+      "binary": {
+        "path": "/usr/bin/ql2tpd",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "e0c0ddbd63bfe1ce3a8a331343027b52c4c093c43ca75e11ce364c45e97c30b2"
+      },
       "evidence": [
         {
           "path": "workstation-installer_live-testing-45.triage.md",
-          "sha256": "4e7e868d68eeae4f6425437ab7c0914282ab98ed7d82cd90ebc915ed0bb17ad8",
-          "size_bytes": 27846
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
         }
       ],
-      "expires_at": "2026-12-16T00:00:00Z",
+      "issued_at": "2026-12-14T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z"
+    },
+    {
+      "advisory": "GO-2026-7051",
+      "package": "golang.org/x/net",
+      "package_version": "v0.60.0",
+      "edition": "workstation",
+      "component_scope": "installer_live",
+      "channel": "testing",
       "fedora": "45",
-      "issued_at": "2026-11-19T00:00:00Z",
       "owner": "leandromqrs",
-      "package": "stdlib",
-      "package_version": "go1.27.3-X:nodwarf5",
-      "reason": "stdlib go1.27.3-X:nodwarf5 embedded in /usr/libexec/podman/rootlessport from podman-5:6.2.0-1.fc45.x86_64; Grype lists fixes in Go 1.26.11 and 1.27.4. Bodhi checked 2026-11-19: golang-1.27.4-2.fc45 has been stable since 2026-11-14, but podman-6.2.0-1.fc45 (Go 1.27.3) and toolbox-0.3-7.fc45 (Go 1.27rc2) have not been rebuilt with it. Exposure: Helper invoked for rootless containers with published ports; no standalone systemd service. Prior package review found no setuid bit or file capabilities on this binary. Accepted for Fedora 45 testing only; stable requires separate per-CVE review."
+      "reason": "The maintainer accepted this testing-only finding after the 2026-12-14 scan; exploitability and downstream fixes remain unverified.",
+      "classification": "accepted_risk",
+      "component_type": "embedded_go",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/8f/63d9016d8d9c9d1d103271d56f69dd052b9bc879c3fcbf5f80f7f60a1f2fb9.file",
+        "path": "/usr/bin/skopeo",
+        "rpm_nevra": "skopeo-1:1.25.1-2.fc45.x86_64",
+        "sha256": "0e6ca9bfd1fb368914e1a02f39f9c2a698c5c0d8b2dc37a7953113d27ef633f0"
+      },
+      "evidence": [
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
+        }
+      ],
+      "issued_at": "2026-12-14T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z"
+    },
+    {
+      "advisory": "GO-2026-7051",
+      "package": "golang.org/x/net",
+      "package_version": "v0.61.0",
+      "edition": "workstation",
+      "component_scope": "installer_live",
+      "channel": "testing",
+      "fedora": "45",
+      "owner": "leandromqrs",
+      "reason": "The maintainer accepted this testing-only finding after the 2026-12-14 scan; exploitability and downstream fixes remain unverified.",
+      "classification": "accepted_risk",
+      "component_type": "embedded_go",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/b5/3bb367ec23a398b8fb3fbcfcc5fe890185a6fa5280e91ce501842f1853611a.file",
+        "path": "/usr/bin/podman",
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "5e7724e263bb3523fec5d78495ea43eb9ca36d5b6e79a55981ddc09425f5572a"
+      },
+      "evidence": [
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
+        }
+      ],
+      "issued_at": "2026-12-14T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z"
+    },
+    {
+      "advisory": "GO-2026-7052",
+      "package": "golang.org/x/net",
+      "package_version": "v0.15.0",
+      "edition": "workstation",
+      "component_scope": "installer_live",
+      "channel": "testing",
+      "fedora": "45",
+      "owner": "leandromqrs",
+      "reason": "The maintainer accepted this testing-only finding after the 2026-12-14 scan; exploitability and downstream fixes remain unverified.",
+      "classification": "accepted_risk",
+      "component_type": "embedded_go",
+      "binary": {
+        "path": "/usr/bin/ql2tpd",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "e0c0ddbd63bfe1ce3a8a331343027b52c4c093c43ca75e11ce364c45e97c30b2"
+      },
+      "evidence": [
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
+        }
+      ],
+      "issued_at": "2026-12-14T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z"
+    },
+    {
+      "advisory": "GO-2026-7052",
+      "package": "golang.org/x/net",
+      "package_version": "v0.15.0",
+      "edition": "workstation",
+      "component_scope": "installer_live",
+      "channel": "testing",
+      "fedora": "45",
+      "owner": "leandromqrs",
+      "reason": "The maintainer accepted this testing-only finding after the 2026-12-14 scan; exploitability and downstream fixes remain unverified.",
+      "classification": "accepted_risk",
+      "component_type": "embedded_go",
+      "binary": {
+        "path": "/usr/bin/kpppoed",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "52cc6bc81a7a8d6dc1c03a6bd296af1f7c50d58618ad5bbb14e468a0bb7e4776"
+      },
+      "evidence": [
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
+        }
+      ],
+      "issued_at": "2026-12-14T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z"
+    },
+    {
+      "advisory": "GO-2026-7052",
+      "package": "golang.org/x/net",
+      "package_version": "v0.15.0",
+      "edition": "workstation",
+      "component_scope": "installer_live",
+      "channel": "testing",
+      "fedora": "45",
+      "owner": "leandromqrs",
+      "reason": "The maintainer accepted this testing-only finding after the 2026-12-14 scan; exploitability and downstream fixes remain unverified.",
+      "classification": "accepted_risk",
+      "component_type": "embedded_go",
+      "binary": {
+        "path": "/usr/bin/kl2tpd",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "4c74f29bdafc256a8ac2cac124a9b49ff229296baef69a0deb2dcddc92ddabe2"
+      },
+      "evidence": [
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
+        }
+      ],
+      "issued_at": "2026-12-14T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z"
+    },
+    {
+      "advisory": "GO-2026-7052",
+      "package": "golang.org/x/net",
+      "package_version": "v0.60.0",
+      "edition": "workstation",
+      "component_scope": "installer_live",
+      "channel": "testing",
+      "fedora": "45",
+      "owner": "leandromqrs",
+      "reason": "The maintainer accepted this testing-only finding after the 2026-12-14 scan; exploitability and downstream fixes remain unverified.",
+      "classification": "accepted_risk",
+      "component_type": "embedded_go",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/8f/63d9016d8d9c9d1d103271d56f69dd052b9bc879c3fcbf5f80f7f60a1f2fb9.file",
+        "path": "/usr/bin/skopeo",
+        "rpm_nevra": "skopeo-1:1.25.1-2.fc45.x86_64",
+        "sha256": "0e6ca9bfd1fb368914e1a02f39f9c2a698c5c0d8b2dc37a7953113d27ef633f0"
+      },
+      "evidence": [
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
+        }
+      ],
+      "issued_at": "2026-12-14T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z"
+    },
+    {
+      "advisory": "GO-2026-7052",
+      "package": "golang.org/x/net",
+      "package_version": "v0.61.0",
+      "edition": "workstation",
+      "component_scope": "installer_live",
+      "channel": "testing",
+      "fedora": "45",
+      "owner": "leandromqrs",
+      "reason": "The maintainer accepted this testing-only finding after the 2026-12-14 scan; exploitability and downstream fixes remain unverified.",
+      "classification": "accepted_risk",
+      "component_type": "embedded_go",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/b5/3bb367ec23a398b8fb3fbcfcc5fe890185a6fa5280e91ce501842f1853611a.file",
+        "path": "/usr/bin/podman",
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "5e7724e263bb3523fec5d78495ea43eb9ca36d5b6e79a55981ddc09425f5572a"
+      },
+      "evidence": [
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
+        }
+      ],
+      "issued_at": "2026-12-14T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z"
+    },
+    {
+      "advisory": "GO-2026-7077",
+      "package": "github.com/pkg/sftp",
+      "package_version": "v1.13.11",
+      "edition": "workstation",
+      "component_scope": "installer_live",
+      "channel": "testing",
+      "fedora": "45",
+      "owner": "leandromqrs",
+      "reason": "The maintainer accepted this testing-only finding after the 2026-12-14 scan; exploitability and downstream fixes remain unverified.",
+      "classification": "accepted_risk",
+      "component_type": "embedded_go",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/b5/3bb367ec23a398b8fb3fbcfcc5fe890185a6fa5280e91ce501842f1853611a.file",
+        "path": "/usr/bin/podman",
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "5e7724e263bb3523fec5d78495ea43eb9ca36d5b6e79a55981ddc09425f5572a"
+      },
+      "evidence": [
+        {
+          "path": "workstation-installer_live-testing-45.triage.md",
+          "sha256": "d267f7b6150c5a5817d7916c8e57fd300d639f59d6239c90687f19548c514e1f",
+          "size_bytes": 31593
+        }
+      ],
+      "issued_at": "2026-12-14T00:00:00Z",
+      "expires_at": "2027-01-13T00:00:00Z"
     }
   ],
   "kind": "policy",
