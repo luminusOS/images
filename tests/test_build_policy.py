@@ -192,7 +192,7 @@ class MetadataTests(unittest.TestCase):
             if step.get("id") == "build"
         )
         self.assertIn(
-            "base=quay.io/fedora/fedora-bootc:"
+            "base=registry.fedoraproject.org/fedora-bootc:"
             "${{ needs.metadata.outputs.fedora_version }}"
             "@${{ needs.metadata.outputs.fedora_bootc_digest }}",
             core_build,

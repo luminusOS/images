@@ -162,7 +162,7 @@ jobs:
           cache-from: type=gha,scope=core-${{ needs.metadata.outputs.fedora_version }}-${{ runner.arch }}
           cache-to: type=gha,scope=core-${{ needs.metadata.outputs.fedora_version }}-${{ runner.arch }},mode=max
           build-args: |
-            base=quay.io/fedora/fedora-bootc:${{ needs.metadata.outputs.fedora_version }}@${{ needs.metadata.outputs.fedora_bootc_digest }}
+            base=registry.fedoraproject.org/fedora-bootc:${{ needs.metadata.outputs.fedora_version }}@${{ needs.metadata.outputs.fedora_bootc_digest }}
             fedora_version=${{ needs.metadata.outputs.fedora_version }}
             distro_version=${{ needs.metadata.outputs.build_version }}
             distro_name=LuminusOS
@@ -253,7 +253,7 @@ jobs:
           build-contexts: '${{ needs.core.outputs.reused != ''true'' && format(''luminusos-core-context.invalid/core=oci-layout://{0}/core-oci@{1}'', runner.temp, needs.core.outputs.built_oci_manifest_digest) || '''' }}'
           build-args: |
             core_image=${{ needs.core.outputs.reused != 'true' && 'luminusos-core-context.invalid/core' || needs.metadata.outputs.core_image }}
-            fedora_bootc_base=quay.io/fedora/fedora-bootc:${{ needs.metadata.outputs.fedora_version }}@${{ needs.metadata.outputs.fedora_bootc_digest }}
+            fedora_bootc_base=registry.fedoraproject.org/fedora-bootc:${{ needs.metadata.outputs.fedora_version }}@${{ needs.metadata.outputs.fedora_bootc_digest }}
             fedora_version=${{ needs.metadata.outputs.fedora_version }}
             fedora_bootc_digest=${{ needs.metadata.outputs.fedora_bootc_digest }}
             image_version=${{ needs.metadata.outputs.build_version }}

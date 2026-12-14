@@ -25,7 +25,7 @@ Additional edition scaffolding should not be added unless package scope, target 
 
 ```mermaid
 flowchart TD
-    Fedora["Fedora bootc base<br/>quay.io/fedora/fedora-bootc"]
+    Fedora["Fedora bootc base<br/>registry.fedoraproject.org/fedora-bootc"]
     Core["core image<br/>luminusos:<tag>"]
     Shared["shared inputs<br/>Flatpak refs + image-builder config"]
     Aurora["Aurora Shell release<br/>GNOME extension zip"]
@@ -110,7 +110,7 @@ flowchart TD
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `LOS_BASE` | `quay.io/fedora/fedora-bootc:<fedora>@<digest>` | Pinned base image for the core edition. |
+| `LOS_BASE` | `registry.fedoraproject.org/fedora-bootc:<fedora>@<digest>` | Pinned base image for the core edition. |
 | `LOS_FEDORA_VERSION` | From `config/versions.env` | Fedora release version used for base images, DNF repos and tags. |
 | `LOS_FEDORA_BOOTC_DIGEST` | From `config/versions.env` | Fedora bootc composition for local builds. CI resolves the current digest with `python3 tools/fedora-bootc-digest.py`. If the configured digest is no longer available, set `LOS_FEDORA_BOOTC_DIGEST=$(python3 tools/fedora-bootc-digest.py 45)`. |
 | `LOS_REGISTRY` | `localhost` | Registry prefix for local builds. |

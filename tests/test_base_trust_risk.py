@@ -13,8 +13,8 @@ policy = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(policy)
 
 RECORD = json.loads((ROOT / "shared/release/base-trust-risk.json").read_text())
-BASE = "quay.io/fedora/fedora-bootc@sha256:" + "a" * 64
-NOW = datetime(2026, 11, 20, tzinfo=UTC)
+BASE = "registry.fedoraproject.org/fedora-bootc@sha256:" + "a" * 64
+NOW = datetime(2026, 12, 14, tzinfo=UTC)
 
 
 def errors(record=RECORD, base=BASE, version="45", now=NOW):
@@ -40,10 +40,11 @@ class BaseTrustRiskTests(unittest.TestCase):
 
     def test_floating_foreign_or_other_release_base_is_rejected(self):
         for base, version in (
-            ("quay.io/fedora/fedora-bootc:45", "45"),
-            ("quay.io/fedora/fedora-bootc@sha256:" + "A" * 64, "45"),
+            ("registry.fedoraproject.org/fedora-bootc:45", "45"),
+            ("registry.fedoraproject.org/fedora-bootc@sha256:" + "A" * 64, "45"),
             ("quay.io/evil/fedora-bootc@sha256:" + "a" * 64, "45"),
-            ("quay.io/fedora/fedora-bootc@sha256:" + "a" * 64 + "x", "45"),
+            ("registry.fedoraproject.org/fedora-bootc@sha256:" + "a" * 64 + "x", "45"),
+            ("quay.io/fedora/fedora-bootc@sha256:" + "a" * 64, "45"),
             (BASE, "44"),
             (BASE, 45),
         ):
@@ -54,7 +55,7 @@ class BaseTrustRiskTests(unittest.TestCase):
         for change in (
             lambda r: r.update(owner=""),
             lambda r: r.pop("expires_at"),
-            lambda r: r.update(expires_at="2026-12-17T00:00:00Z"),
+            lambda r: r.update(expires_at="2027-01-14T00:00:00Z"),
             lambda r: r.update(expires_at="2026-12-01T00:00:00"),
             lambda r: r.update(kind="other"),
             lambda r: r.update(schema_version=2),
@@ -101,8 +102,9 @@ class StableRecordsTests(unittest.TestCase):
         record = json.loads(
             (ROOT / "shared/release/base-trust-risk-stable.json").read_text()
         )
-        self.assertEqual(errors(record), [])
-        self.assertTrue(errors(record, version="46"))
+        stable_base = "quay.io/fedora/fedora-bootc@sha256:" + "a" * 64
+        self.assertEqual(errors(record, base=stable_base), [])
+        self.assertTrue(errors(record, base=stable_base, version="46"))
         self.assertTrue(
             errors(record, base="quay.io/other/fedora-bootc@sha256:" + "a" * 64)
         )

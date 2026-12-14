@@ -1,7 +1,7 @@
 # CI toolbox image for lint/test jobs. Rebuilt only when its content hash
 # changes — see tools/ci-image-name.py and .github/workflows/ci.yml.
 ARG fedora_version
-FROM quay.io/fedora/fedora:${fedora_version}
+FROM registry.fedoraproject.org/fedora:${fedora_version}
 
 RUN dnf -y install \
       curl \

@@ -94,7 +94,7 @@ jobs:
             --security-opt label=type:unconfined_t \
             -v "$PWD:/work" -w /work \
             -e WORKSTATION_IMAGE="${WORKSTATION_IMAGE}" -e OUTPUT_NAME="${DISK_NAME}" \
-            "quay.io/fedora/fedora:${FEDORA_VERSION}" \
+            "registry.fedoraproject.org/fedora:${FEDORA_VERSION}" \
             sh -c 'dnf -y install python3 && exec python3 .github/scripts/ci-package.py qcow2'
           sudo chown "$(id -u):$(id -g)" "$DISK_NAME"
           sudo rm -rf .osbuild-cache
