@@ -24,5 +24,6 @@ The test prints its sysupdate version. It requires Bubblewrap and sysupdate; mis
 failure cause an error, not a skip. Its Bubblewrap sandbox uses a separate
 network namespace and disposable writable directories. It runs offline
 `features` and `list` only; it never runs update, acquire, or installation.
-The NVIDIA definitions are real repository files in a separate control
-directory, not transfers belonging to the feature under test.
+The association checks use a separate NVIDIA control directory. The snapd
+check places the shipped feature next to the NVIDIA transfers and confirms
+that changing the snapd selection leaves the driver selection unchanged.

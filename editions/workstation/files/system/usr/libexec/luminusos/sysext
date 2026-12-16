@@ -1006,6 +1006,28 @@ def discovery():
 
 
 NVIDIA_FEATURE = "/usr/lib/sysupdate.d/nvidia-driver.feature"
+SNAPD_FEATURE = "/usr/lib/sysupdate.d/snapd.feature"
+SNAPD_IMAGE = "/run/luminusos-snapd/luminusos-snapd.raw"
+SNAPD_SOCKET = "/run/snapd.socket"
+
+
+def snapd_status():
+    try:
+        result = subprocess.run(
+            [SYSUPDATE, "--offline", "--json=short", "features", "snapd"],
+            check=True, capture_output=True, text=True, timeout=15,
+        )
+        info = json.loads(result.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "unknown"
+    if (not isinstance(info, dict) or info.get("id") != "snapd"
+            or type(info.get("enabled")) is not bool):
+        return "unknown"
+    image = os.path.isfile(SNAPD_IMAGE)
+    socket = os.path.exists(SNAPD_SOCKET)
+    if info["enabled"]:
+        return "active" if image and socket else "pending"
+    return "pending removal" if image else "disabled"
 
 
 def features_cli(argv):
@@ -1016,6 +1038,8 @@ def features_cli(argv):
         with contextlib.suppress(FileNotFoundError):
             with open(MARKER) as f:
                 merged = {NAME_RE.match(l.strip()).group(1) for l in f if l.strip()}
+        if os.path.exists(SNAPD_FEATURE):
+            print(f"snapd\t{snapd_status()}\tSnap applications (experimental)")
         for feat in discovery():
             fid = feat.get("id")
             state = ("merged" if fid in merged else "pending") if fid in sel else "disabled"
@@ -1024,6 +1048,16 @@ def features_cli(argv):
         return 0
     if cmd in ("enable", "disable") and len(argv) == 2:
         fid = argv[1]
+        if fid == "snapd":
+            if not os.path.exists(SNAPD_FEATURE):
+                print("snapd is only available on Fedora 45 x86_64 testing images", file=sys.stderr)
+                return 2
+            try:
+                subprocess.run(["updatectl", cmd, "snapd"], check=True)
+                subprocess.run(["systemctl", "start", "luminusos-snapd.service"], check=True)
+            except subprocess.CalledProcessError as error:
+                return error.returncode
+            return 0
         if fid == "nvidia":
             if os.path.exists(NVIDIA_FEATURE):
                 print(f"the NVIDIA driver is managed by updatectl: "
@@ -1047,6 +1081,9 @@ def features_cli(argv):
             print(f"{fid} disabled. Restart required to deactivate.")
         return 0
     if cmd == "status":
+        if os.path.exists(SNAPD_FEATURE):
+            print(f"snapd\t{snapd_status()}")
+
         def load(p, default):
             with contextlib.suppress(FileNotFoundError, ValueError):
                 with open(p) as f:

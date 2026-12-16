@@ -1,0 +1,18 @@
+[Unit]
+Description=Apply the snapd system extension selection
+After=systemd-sysext.service local-fs.target network.target
+ConditionPathExists=/usr/lib/sysupdate.d/snapd.feature
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/libexec/luminusos/snapd/reconcile.py
+RuntimeDirectory=luminusos-snapd
+RuntimeDirectoryPreserve=yes
+StateDirectory=luminusos-snapd
+StateDirectoryMode=0700
+CacheDirectory=luminusos-snapd
+CacheDirectoryMode=0700
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=multi-user.target

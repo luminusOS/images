@@ -1,0 +1,1 @@
+(filecon "/etc/sysupdate\.d/snapd\.feature\.d/50-systemd-sysupdate-enabled\.conf" file (system_u object_r etc_runtime_t ((s0) (s0))))
