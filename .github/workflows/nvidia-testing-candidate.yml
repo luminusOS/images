@@ -3,6 +3,11 @@ name: NVIDIA Testing Candidate
 on:
   workflow_dispatch:
     inputs:
+      feature_id:
+        description: Feature allowed to use the module signer
+        required: false
+        default: nvidia-driver
+        type: string
       target_json:
         description: Trusted target JSON
         required: true
@@ -78,6 +83,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Resolve module producer
+        id: producer
+        env:
+          FEATURE_ID: ${{ inputs.feature_id }}
+          PRODUCER_WORKFLOW_REF: ${{ inputs.producer_workflow_ref }}
+        run: |
+          set -euo pipefail
+          test "$FEATURE_ID" = nvidia-driver
+          identity="$(python3 .github/scripts/workflow/testing_feature_policy.py "$FEATURE_ID")"
+          IFS=$'\t' read -r repository_id repository <<< "$identity"
+          printf 'repository_id=%s\nrepository=%s\n' "$repository_id" "$repository" >> "$GITHUB_OUTPUT"
       - name: Install signing tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends erofs-utils rpm rpm2cpio cpio kmod gnupg curl
       - name: Create private scratch
@@ -98,6 +114,8 @@ jobs:
           IMAGE_RECEIPT_JSON: ${{ inputs.image_receipt_json }}
           EXPECTED_RECEIPT_JSON: ${{ inputs.expected_receipt_json }}
           PRODUCER_WORKFLOW_REF: ${{ inputs.producer_workflow_ref }}
+          PRODUCER_REPOSITORY_ID: ${{ steps.producer.outputs.repository_id }}
+          PRODUCER_REPOSITORY: ${{ steps.producer.outputs.repository }}
           PRODUCER_SHA: ${{ inputs.producer_sha }}
           PRODUCER_RUN_ID: ${{ inputs.producer_run_id }}
           PRODUCER_RUN_ATTEMPT: ${{ inputs.producer_run_attempt }}
@@ -120,7 +138,6 @@ jobs:
           set -euo pipefail
           umask 077
           export TMPDIR="$SCRATCH"
-          test "$PRODUCER_WORKFLOW_REF" = 'luminusOS/system-extensions/.github/workflows/nvidia-open-handoff.yml@refs/heads/main'
           export NVIDIA_STAGING_R2_ENDPOINT="https://${NVIDIA_STAGING_R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
           printf '%s' "$NVIDIA_MODULE_SIGNING_PRIVATE_KEY" > "$SCRATCH/signing.key"
           unset NVIDIA_MODULE_SIGNING_PRIVATE_KEY
@@ -228,8 +245,8 @@ jobs:
             --target-json "$SCRATCH/target.json" \
             --image-receipt-json "$SCRATCH/image-receipt.json" \
             --expected-image-receipt-json "$SCRATCH/expected-receipt.json" \
-            --expected-repository-id 1474434141 \
-            --expected-repository luminusOS/system-extensions \
+            --expected-repository-id "$PRODUCER_REPOSITORY_ID" \
+            --expected-repository "$PRODUCER_REPOSITORY" \
             --expected-workflow-ref "$PRODUCER_WORKFLOW_REF" \
             --expected-ref refs/heads/main \
             --expected-sha "$PRODUCER_SHA" \

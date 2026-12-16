@@ -192,12 +192,29 @@ jobs:
             --version "$VERSION" --manifest "$MANIFEST" --core "$CORE" --kernel "$KERNEL" \
             --key "$root/key" --url "$KERNEL_DEVEL_URL" --scratch "$root" --output "$root/target.json"
       - name: Attest public target
+        id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
           subject-path: ${{ runner.temp }}/nvidia-target-${{ github.run_id }}-${{ github.run_attempt }}/target.json
           push-to-registry: false
           create-storage-record: false
           show-summary: false
+      - name: Collect public target attestation
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          root="$RUNNER_TEMP/nvidia-target-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test -s "$root/target.json"
+          test -s "$BUNDLE"
+          install -m 600 "$BUNDLE" "$root/target.bundle"
+      - name: Preserve public target evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: testing-feature-target-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/nvidia-target-${{ github.run_id }}-${{ github.run_attempt }}/target.json
+            ${{ runner.temp }}/nvidia-target-${{ github.run_id }}-${{ github.run_attempt }}/target.bundle
+          if-no-files-found: error
       - name: Remove scratch files
         if: ${{ always() }}
         shell: bash

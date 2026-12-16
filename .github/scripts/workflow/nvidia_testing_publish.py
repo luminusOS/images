@@ -247,27 +247,40 @@ def content_type(name):
     return "application/octet-stream"
 
 
-def validate_args(args):
-    version = args.expected_version
-    kernel = args.expected_kernel
+def validate_bundle_identity(
+    *, feature_id, version, kernel, bundle_key, bundle_sha256, image_digest, revision
+):
     if (
-        not re.fullmatch(contract.TARGET["version"], version, re.ASCII)
+        feature_id != "nvidia-driver"
+        or not re.fullmatch(contract.TARGET["version"], version, re.ASCII)
         or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", kernel)
         or ".." in kernel
-        or not re.fullmatch(r"[0-9a-f]{64}", args.expected_bundle_sha256)
-        or not re.fullmatch(contract.TARGET["manifest"], args.expected_image_digest)
-        or args.expected_arch != "x86_64"
-        or args.expected_channel != handoff.DEFAULT_SYSUPDATE_CHANNEL
-        or (
-            args.expected_revision is not None
-            and not 1 <= args.expected_revision <= 999999
-        )
+        or not re.fullmatch(r"[0-9a-f]{64}", bundle_sha256)
+        or not re.fullmatch(contract.TARGET["manifest"], image_digest)
+        or (revision is not None and not 1 <= revision <= 999999)
         or not re.fullmatch(
             rf"nvidia-testing-bundles/{re.escape(version)}/{re.escape(kernel)}/[1-9][0-9]*/[1-9][0-9]*/nvidia-testing-bundle\.tar",
-            args.bundle_key,
+            bundle_key,
         )
     ):
         raise ValueError("invalid bundle identity")
+
+
+def validate_args(args):
+    if (
+        args.expected_arch != "x86_64"
+        or args.expected_channel != handoff.DEFAULT_SYSUPDATE_CHANNEL
+    ):
+        raise ValueError("invalid bundle identity")
+    validate_bundle_identity(
+        feature_id=args.feature_id,
+        version=args.expected_version,
+        kernel=args.expected_kernel,
+        bundle_key=args.bundle_key,
+        bundle_sha256=args.expected_bundle_sha256,
+        image_digest=args.expected_image_digest,
+        revision=args.expected_revision,
+    )
 
 
 def verify_sysupdate(args, unpacked, source, verified, work, snapshot):
@@ -554,6 +567,7 @@ def publish(args):
                     )
             publish_sysupdate(public, update, writes)
         receipt = {
+            "feature_id": args.feature_id,
             "channel": "testing",
             "dry_run": args.dry_run,
             "legacy_kept": legacy_kept,
@@ -605,6 +619,7 @@ def parse_args(argv=None):
         "receipt-out",
     ):
         parser.add_argument("--" + name, required=True)
+    parser.add_argument("--feature-id", default="nvidia-driver")
     parser.add_argument("--expected-channel", default=handoff.DEFAULT_SYSUPDATE_CHANNEL)
     parser.add_argument("--expected-revision", type=int)
     parser.add_argument("--cert", default=str(DEFAULT_CERT))

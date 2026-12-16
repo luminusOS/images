@@ -18,6 +18,45 @@ layer. Removing that layer gives back the bytes the binding signs. Revisions
 published without it cannot be verified by a host; publishing a new revision
 replaces them.
 
+## Selecting a testing feature
+
+[Publish testing feature](../.github/workflows/nvidia-testing-publish.yml) keeps
+the original workflow filename. Existing NVIDIA dispatches use the default
+`feature_id=nvidia-driver` and leave `admission_id` empty. The bundle key and
+SHA-256 are required in this mode. The selector checks the bundle identity
+before requesting the `testing-publish` environment. The signed receipt
+records the feature ID.
+
+### Preview an approved admission
+
+The preview checks whether a private producer archive matches an independently
+approved Workstation image and kernel target. It ends after verification.
+It cannot sign a module, upload a public object or authorize a later release.
+
+1. Use the isolated [image candidate](../.github/workflows/testing-feature-candidate.yml)
+   and [target](../.github/workflows/nvidia-testing-target.yml) workflows on
+   `main`. Keep the run ID and attempt for each. The image workflow attests
+   `candidate.json`. The target workflow retains `target.json` and its bundle.
+   The preview reads the OCI metadata directly from GHCR.
+2. Check the producer identity and file list in the [feature policy](../.github/scripts/workflow/testing_feature_policy.py).
+   An admission pins the image, target and producer attempts independently.
+   Only reviewed entries in `ADMISSIONS` can run. The table is empty until
+   there is an approved set of inputs. The local snapd recipe has no hosted
+   producer approval.
+3. The `testing-feature-admission` environment needs `NVIDIA_RELAY_R2_ENDPOINT`
+   and the read-only `FEATURE_RELAY_READ_ACCESS_KEY_ID` and
+   `FEATURE_RELAY_READ_SECRET_ACCESS_KEY` for the private relay bucket.
+   Keep signing keys and public bucket credentials outside this environment.
+4. Dispatch with the approved `feature_id` and `admission_id`, set `dry_run`
+   to true and leave the bundle and revision fields empty. Supply the target
+   version, kernel and linux/amd64 **manifest** digest in `image_digest`.
+   The image admission separately pins the parent OCI index digest.
+
+The preview logs the feature and admission IDs and the verified target,
+archive and manifest hashes. A missing artifact, a different run attempt or
+a mismatch ends verification. Do not reuse a preview result as a signing
+decision. See [#225](https://github.com/luminusOS/images/issues/225).
+
 ## Revisions
 
 Leave the `revision` input of both workflows empty. The candidate takes the next
