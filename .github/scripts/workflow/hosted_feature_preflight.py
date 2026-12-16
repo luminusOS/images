@@ -83,7 +83,7 @@ def assemble(output, *, candidate, attestation, target, oci):
         raise
 
 
-def _validated_admission(admission_id):
+def validated_admission(admission_id):
     image, target_expected, producer = testing_feature_policy.admission_for(
         admission_id
     )
@@ -96,7 +96,7 @@ def _validated_admission(admission_id):
 
 
 def evidence_for(admission_id, directory):
-    _validated_admission(admission_id)
+    validated_admission(admission_id)
     root = Path(directory)
     target = image_candidate_identity._read(
         root / "target.json", hardware_relay_contract.MAX_DOCUMENT_BYTES
@@ -142,18 +142,18 @@ def main():
     if sum((args.producer, args.select_artifacts, args.assemble)) > 1:
         parser.error("select only one operation")
     if args.select_artifacts:
-        _validated_admission(args.admission_id)
+        validated_admission(args.admission_id)
         coordinates = artifact_coordinates(args.admission_id)
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             output.writelines(
                 f"{name}={value}\n" for name, value in coordinates.items()
             )
     elif args.assemble:
-        _validated_admission(args.admission_id)
+        validated_admission(args.admission_id)
         root = Path(args.evidence_dir)
         assemble(root / "assembled", **{name: root / name for name in SOURCES})
     elif args.producer:
-        _validated_admission(args.admission_id)
+        validated_admission(args.admission_id)
         verify_producer(
             args.admission_id, args.evidence_dir, nvidia_relay_consume.R2(os.environ)
         )

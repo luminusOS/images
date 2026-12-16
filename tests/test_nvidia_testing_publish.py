@@ -405,6 +405,7 @@ class HostCompatibilityTests(PipelineCase):
         receipt = self.run_publish(self.candidate())
         served = self.legacy_objects()
         self.assertEqual(set(served), handoff.LEGACY_NAMES)
+        self.assertEqual(receipt["feature_id"], "nvidia-driver")
         self.assertEqual(len(receipt["objects"]), 9)
         self.assertEqual(json.loads(served["binding.json"])["schema"], 1)
         store = self.root / "legacy-store"

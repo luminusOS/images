@@ -133,11 +133,18 @@ class WorkflowHardeningTests(unittest.TestCase):
             self.assertNotIn(forbidden, self.text.lower())
 
     def test_producer_and_digest_contract(self):
-        self.assertIn("--expected-repository-id 1474434141", self.text)
-        self.assertIn("--expected-repository luminusOS/system-extensions", self.text)
+        self.assertIn('--expected-repository-id "$PRODUCER_REPOSITORY_ID"', self.text)
+        self.assertIn('--expected-repository "$PRODUCER_REPOSITORY"', self.text)
         self.assertIn(
-            "luminusOS/system-extensions/.github/workflows/nvidia-open-handoff.yml@refs/heads/main",
+            "PRODUCER_REPOSITORY_ID: ${{ steps.producer.outputs.repository_id }}",
             self.text,
+        )
+        self.assertIn(
+            "PRODUCER_REPOSITORY: ${{ steps.producer.outputs.repository }}", self.text
+        )
+        self.assertLess(
+            self.text.index("testing_feature_policy.py"),
+            self.text.index("secrets.NVIDIA_MODULE_SIGNING_PRIVATE_KEY"),
         )
         self.assertIn(
             "EXPECTED_ARCHIVE_SHA256: ${{ inputs.expected_archive_sha256 }}", self.text
@@ -151,6 +158,46 @@ class WorkflowHardeningTests(unittest.TestCase):
             self.assertRegex(
                 self.text, rf"(?m)^      {name}:\n(?:.*\n)*?        required: false$"
             )
+
+    def test_signer_uses_only_the_approved_nvidia_producer(self):
+        script = (
+            self.text.split("      - name: Resolve module producer", 1)[1]
+            .split("        run: |", 1)[1]
+            .split("      - name:", 1)[0]
+        )
+        approved = "luminusOS/system-extensions/.github/workflows/nvidia-open-handoff.yml@refs/heads/main"
+        for feature, ref, ok in (
+            ("nvidia-driver", approved, True),
+            ("snapd", approved, False),
+            ("nvidia-driver", approved + "-other", False),
+        ):
+            with (
+                self.subTest(feature=feature, ref=ref),
+                tempfile.TemporaryDirectory() as tmp,
+            ):
+                output = Path(tmp) / "output"
+                output.touch()
+                r = subprocess.run(
+                    ["bash", "-c", textwrap.dedent(script)],
+                    cwd=ROOT,
+                    env={
+                        "PATH": os.environ["PATH"],
+                        "FEATURE_ID": feature,
+                        "PRODUCER_WORKFLOW_REF": ref,
+                        "GITHUB_OUTPUT": str(output),
+                        "PYTHONDONTWRITEBYTECODE": "1",
+                    },
+                    check=False,
+                    capture_output=True,
+                    timeout=15,
+                )
+                self.assertEqual(r.returncode == 0, ok, r.stderr)
+                self.assertEqual(
+                    output.read_text(),
+                    "repository_id=1474434141\nrepository=luminusOS/system-extensions\n"
+                    if ok
+                    else "",
+                )
 
     def test_derived_receipt_uses_verified_rpm_and_target(self):
         import hardware_relay_contract as contract

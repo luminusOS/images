@@ -1,15 +1,24 @@
-name: Publish NVIDIA testing bundle
+name: Publish testing feature
 
 on:
   workflow_dispatch:
     inputs:
+      feature_id:
+        description: Feature ID from the testing policy
+        required: false
+        default: nvidia-driver
+        type: string
+      admission_id:
+        description: Approved admission for a read-only preview (requires dry_run)
+        required: false
+        type: string
       bundle_key:
-        description: Staged bundle key
-        required: true
+        description: Staged NVIDIA bundle key
+        required: false
         type: string
       bundle_sha256:
-        description: Staged bundle SHA-256
-        required: true
+        description: Staged NVIDIA bundle SHA-256
+        required: false
         type: string
       version:
         description: Image version
@@ -34,15 +43,88 @@ on:
         default: false
         type: boolean
 
-permissions:
-  contents: read
-  id-token: write
-  attestations: write
+permissions: {}
+
+env:
+  FEATURE_ID: ${{ inputs.feature_id }}
+  ADMISSION_ID: ${{ inputs.admission_id }}
+  BUNDLE_KEY: ${{ inputs.bundle_key }}
+  BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
+  VERSION: ${{ inputs.version }}
+  KERNEL: ${{ inputs.kernel }}
+  REVISION: ${{ inputs.revision }}
+  IMAGE_DIGEST: ${{ inputs.image_digest }}
+  DRY_RUN: ${{ inputs.dry_run }}
 
 jobs:
-  publish:
+  select:
     if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      route: ${{ steps.select.outputs.route }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check feature and admission policy
+        id: select
+        run: python3 .github/scripts/workflow/testing_feature_publication.py select
+
+  preview:
+    needs: select
+    if: needs.select.outputs.route == 'preview'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    environment: testing-feature-admission
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532
+        with:
+          cosign-release: v2.6.5
+      - name: Install OCI inspector
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends skopeo
+      - name: Retrieve approved evidence
+        env:
+          RELEASE_MAX_TOTAL_BYTES: '67108864'
+          RELEASE_MAX_FILE_BYTES: '16777216'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export REGISTRY_AUTH_FILE="$RUNNER_TEMP/feature-auth.json"
+          trap 'rm -f -- "$REGISTRY_AUTH_FILE"' EXIT
+          printf '%s' "$GH_TOKEN" | skopeo login --authfile "$REGISTRY_AUTH_FILE" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          python3 .github/scripts/workflow/testing_feature_publication.py download
+      - name: Verify candidate, target and private producer without publishing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NVIDIA_RELAY_R2_ENDPOINT: ${{ vars.NVIDIA_RELAY_R2_ENDPOINT }}
+          NVIDIA_RELAY_R2_BUCKET: luminusos-hardware-candidates
+          AWS_ACCESS_KEY_ID: ${{ secrets.FEATURE_RELAY_READ_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.FEATURE_RELAY_READ_SECRET_ACCESS_KEY }}
+        run: python3 .github/scripts/workflow/testing_feature_publication.py preview
+      - name: Remove admission evidence
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/feature-evidence" "$RUNNER_TEMP/feature-auth.json"
+
+  publish:
+    needs: select
+    if: needs.select.outputs.route == 'nvidia' && github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     environment: testing-publish
     concurrency:
       group: image-publication-${{ github.repository }}-testing
@@ -59,13 +141,6 @@ jobs:
           mkdir "$RUNNER_TEMP/nvidia-testing-publish"
       - name: Verify and publish
         env:
-          BUNDLE_KEY: ${{ inputs.bundle_key }}
-          BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
-          VERSION: ${{ inputs.version }}
-          KERNEL: ${{ inputs.kernel }}
-          REVISION: ${{ inputs.revision }}
-          IMAGE_DIGEST: ${{ inputs.image_digest }}
-          DRY_RUN: ${{ inputs.dry_run }}
           TMPDIR: ${{ runner.temp }}/nvidia-testing-publish
           STAGING_ACCOUNT_ID: ${{ vars.TESTING_FEATURE_R2_ACCOUNT_ID }}
           NVIDIA_STAGING_R2_BUCKET: luminusos-testing-features
@@ -87,6 +162,7 @@ jobs:
             args+=(--dry-run)
           fi
           python3 .github/scripts/workflow/nvidia_testing_publish.py \
+            --feature-id "$FEATURE_ID" \
             --bundle-key "$BUNDLE_KEY" \
             --expected-bundle-sha256 "$BUNDLE_SHA256" \
             --expected-version "$VERSION" \
