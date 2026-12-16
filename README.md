@@ -35,6 +35,46 @@ For a directly bootable VM disk, use `just package workstation qcow2`. To build 
 
 For workflow changes, run the [workflow lint checks](CONTRIBUTING.md#workflow-lint), including ShellCheck and Pyflakes.
 
+## Snapd
+
+Fedora 45 x86-64 testing images offer snapd as an experimental, opt-in system extension. SELinux must be enforcing. Fedora's snapd policy includes permissive domains, so this setup does not provide strict snap confinement.
+
+### Choose an account
+
+Workstation keeps its default home directory under `/var/home`. The snap client needs the account's home path to start with `/home/` for the tested `core24` base. Check the path with `getent passwd "$USER" | cut -d: -f6`. If it already starts with `/home/`, skip this step.
+
+For an account that uses `/var/home`, the following optional change registers the same directory through Workstation's `/home` symlink. Log the account out first and run the commands from a separate administrator account. Replace `alice` with the local account name. The checks require both paths to point to the same directory. Do not use `--move-home`.
+
+```sh
+account=alice
+test "$(getent passwd "$account" | cut -d: -f6)" = "/var/home/$account" &&
+    test -d "/home/$account" &&
+    test "/home/$account" -ef "/var/home/$account" &&
+    sudo usermod --home "/home/$account" "$account"
+```
+
+To undo the change after disabling snapd, log that account out again and run `sudo usermod --home /var/home/alice alice` from the other administrator account. The image and activation service leave account records and user creation defaults untouched.
+
+### Enable and disable
+
+```sh
+sudo luminus-features enable snapd
+luminus-features status
+snap version
+```
+
+The first activation needs network access to download three signed Fedora RPMs. Workstation caches the RPMs and builds the extension for the running deployment. Sign out and back in to refresh desktop launchers and the terminal search path.
+
+Close running snap applications before disabling the feature.
+
+```sh
+sudo luminus-features disable snapd
+```
+
+Disabling stops the system and session services, withdraws the extension and removes its SELinux module. Installed snaps and application data stay on disk. To check a failed operation, run `journalctl -b -u luminusos-snapd.service` and retry the command after resolving the problem.
+
+You can also use `updatectl enable snapd` and `updatectl disable snapd` as root. The service applies the selection asynchronously. Omit `--now` here because it also requests a host transfer update, which can fail when no driver transfer is enabled. The `luminus-features` commands wait for the service to finish.
+
 ## NVIDIA driver
 
 On testing images, enable the proprietary driver and reboot:

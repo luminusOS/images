@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch the snapd feature selection
+
+[Path]
+PathChanged=/etc/sysupdate.d/snapd.feature.d
+PathChanged=/run/sysupdate.d/snapd.feature.d
+
+[Install]
+WantedBy=multi-user.target

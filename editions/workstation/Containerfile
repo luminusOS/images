@@ -14,6 +14,7 @@ FROM scratch AS ctx-sysext
 
 COPY editions/workstation/sysext/feature-manifest.sh /feature-manifest.sh
 COPY editions/workstation/features /features
+COPY editions/workstation/snapd /snapd
 COPY editions/workstation/sysext/testing-feature-staging.pgp /testing-feature-staging.pgp
 
 FROM scratch AS ctx-flatpaks
@@ -218,18 +219,27 @@ RUN --mount=type=cache,target=/var/cache/dnf \
 # live in a separate overlay consumed only by Containerfile.installer.
 COPY editions/workstation/files/system/ /
 ARG isolated_feature_keyring=0
-RUN --mount=type=bind,from=ctx-sysext,source=/testing-feature-staging.pgp,target=/testing-feature-staging.pgp,ro \
+RUN --mount=type=bind,from=ctx-sysext,source=/,target=/ctx,ro \
     case "${image_channel}:${isolated_feature_keyring}" in \
       stable:0) ;; \
-      testing:0|testing:1) test -s /testing-feature-staging.pgp && \
-         install -m 0644 /testing-feature-staging.pgp /usr/share/luminusos/sysupdate/luminusos.pgp && \
+      testing:0|testing:1) test -s /ctx/testing-feature-staging.pgp && \
+         install -m 0644 /ctx/testing-feature-staging.pgp /usr/share/luminusos/sysupdate/luminusos.pgp && \
          printf '%s\n' testing > /usr/lib/luminusos/sysext-channel && \
          install -D -m 0644 -t /usr/lib/sysupdate.d \
            /usr/share/luminusos/nvidia-sysupdate/*.feature \
            /usr/share/luminusos/nvidia-sysupdate/*.transfer && \
          cp -r /usr/share/luminusos/nvidia-sysupdate/root/. / && \
-         semodule -n -i /usr/share/luminusos/nvidia-sysupdate/luminusos-nvidia.cil && \
+         set -- -i /usr/share/luminusos/nvidia-sysupdate/luminusos-nvidia.cil && \
          systemctl enable luminusos-nvidia-fetch.timer luminusos-nvidia-fetch.path && \
+         if [ "${fedora_version}" = 45 ] && [ "$(uname -m)" = x86_64 ]; then \
+           dnf -y --releasever="${fedora_version}" install fedora-gpg-keys squashfs-tools libselinux-utils policycoreutils xdelta bash-completion && \
+           dnf clean all && \
+           cp -r /ctx/snapd/root/. / && \
+           python3 -I -B /ctx/snapd/install.py && \
+           set -- "$@" -i /ctx/snapd/luminusos-snapd.cil && \
+           systemctl enable luminusos-snapd.path luminusos-snapd.service || exit 1; \
+         fi && \
+         semodule -n "$@" && \
          systemctl mask systemd-sysupdate-reboot.timer systemd-sysupdate-reboot.service ;; \
       *) exit 1 ;; \
     esac
@@ -368,7 +378,18 @@ RUN set -eux; \
       test "${IMAGE_VERSION}" = "${image_version}" && \
       test "${SYSEXT_LEVEL}" = "${image_version}" ) && \
     if [ -e /usr/lib/luminusos/sysext-channel ]; then \
-      test "$(ls /usr/lib/sysupdate.d | wc -l)" = 8 && \
+      test "$(find /usr/lib/sysupdate.d -name '*.transfer' | wc -l)" = 7 && \
+      if [ "${fedora_version}" = 45 ] && [ "$(uname -m)" = x86_64 ]; then \
+        test "$(ls /usr/lib/sysupdate.d | wc -l)" = 9 && \
+        test ! -e /usr/bin/snap && \
+        test ! -e /usr/libexec/snapd/snapd && \
+        test -s /usr/libexec/luminusos/snapd/producer.py && \
+        test -s /usr/libexec/luminusos/snapd/reconcile.py && \
+        systemctl is-enabled luminusos-snapd.path luminusos-snapd.service && \
+        /usr/lib/systemd/systemd-sysupdate features snapd --json=short | jq -e '.id == "snapd" and .enabled == false' || exit 1; \
+      else \
+        test "$(ls /usr/lib/sysupdate.d | wc -l)" = 8 || exit 1; \
+      fi && \
       for t in /usr/lib/sysupdate.d/*.transfer; do \
         grep -qx 'Features=nvidia-driver' "${t}" || exit 1; \
       done && \
@@ -380,6 +401,7 @@ RUN set -eux; \
       test "$(systemctl is-enabled systemd-sysupdate-reboot.timer 2>/dev/null)" = masked; \
     else \
       test ! -e /usr/lib/sysupdate.d && \
+      test ! -e /usr/libexec/luminusos/snapd && \
       test -z "$(cd /usr/share/luminusos/nvidia-sysupdate/root && find . -type f -exec sh -c 'for f; do test ! -e "/${f#./}" || echo "$f"; done' _ {} +)"; \
     fi && \
     test -x /usr/lib/systemd/systemd-pull && \
