@@ -9,7 +9,7 @@ on:
         default: nvidia-driver
         type: string
       admission_id:
-        description: Approved admission for a read-only preview (requires dry_run)
+        description: Admission ID for preview or an independently approved publication
         required: false
         type: string
       bundle_key:
@@ -66,7 +66,8 @@ jobs:
     outputs:
       route: ${{ steps.select.outputs.route }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Check feature and admission policy
@@ -79,21 +80,22 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     environment: testing-feature-admission
-    permissions:
+    permissions: &evidence-permissions
       actions: read
       contents: read
       packages: read
       attestations: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532
+      - *checkout
+      - &cosign
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532
         with:
           cosign-release: v2.6.5
-      - name: Install OCI inspector
+      - &skopeo
+        name: Install OCI inspector
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends skopeo
-      - name: Retrieve approved evidence
+      - &evidence
+        name: Retrieve approved evidence
         env:
           RELEASE_MAX_TOTAL_BYTES: '67108864'
           RELEASE_MAX_FILE_BYTES: '16777216'
@@ -106,33 +108,60 @@ jobs:
           printf '%s' "$GH_TOKEN" | skopeo login --authfile "$REGISTRY_AUTH_FILE" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
           python3 .github/scripts/workflow/testing_feature_publication.py download
       - name: Verify candidate, target and private producer without publishing
-        env:
+        env: &relay-read
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NVIDIA_RELAY_R2_ENDPOINT: ${{ vars.NVIDIA_RELAY_R2_ENDPOINT }}
           NVIDIA_RELAY_R2_BUCKET: luminusos-hardware-candidates
           AWS_ACCESS_KEY_ID: ${{ secrets.FEATURE_RELAY_READ_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.FEATURE_RELAY_READ_SECRET_ACCESS_KEY }}
         run: python3 .github/scripts/workflow/testing_feature_publication.py preview
-      - name: Remove admission evidence
+      - &cleanup
+        name: Remove admission evidence
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/feature-evidence" "$RUNNER_TEMP/feature-auth.json"
+
+  stage:
+    needs: select
+    if: needs.select.outputs.route == 'feature'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    environment: testing-feature-transfer
+    permissions: *evidence-permissions
+    steps:
+      - *checkout
+      - *cosign
+      - *skopeo
+      - *evidence
+      - name: Verify admission and prepare the approved files
+        env: *relay-read
+        run: python3 .github/scripts/workflow/testing_feature_publication.py prepare
+      - name: Stage reviewed files in the private bucket
+        env:
+          STAGING_ACCOUNT_ID: ${{ vars.TESTING_FEATURE_R2_ACCOUNT_ID }}
+          FEATURE_STAGING_R2_BUCKET: luminusos-testing-features
+          FEATURE_STAGING_R2_ACCESS_KEY_ID: ${{ secrets.TESTING_FEATURE_R2_ACCESS_KEY_ID }}
+          FEATURE_STAGING_R2_SECRET_ACCESS_KEY: ${{ secrets.TESTING_FEATURE_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$STAGING_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]
+          export FEATURE_STAGING_R2_ENDPOINT="https://${STAGING_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          python3 .github/scripts/workflow/testing_feature_delivery.py stage
+      - *cleanup
 
   publish:
     needs: select
     if: needs.select.outputs.route == 'nvidia' && github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
-    permissions:
+    permissions: &publication-permissions
       contents: read
       id-token: write
       attestations: write
     environment: testing-publish
-    concurrency:
+    concurrency: &publication-lock
       group: image-publication-${{ github.repository }}-testing
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Install GnuPG
         run: sudo apt-get update && sudo apt-get install -y gnupg
       - name: Create scratch
@@ -194,3 +223,45 @@ jobs:
       - name: Remove scratch
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/nvidia-testing-publish"
+
+  publish-feature:
+    needs: [select, stage]
+    if: needs.select.outputs.route == 'feature' && needs.stage.result == 'success' && github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    environment: testing-publish
+    permissions: *publication-permissions
+    concurrency: *publication-lock
+    steps:
+      - *checkout
+      - name: Verify the staged files and publish the approved manifest last
+        env:
+          STAGING_ACCOUNT_ID: ${{ vars.TESTING_FEATURE_R2_ACCOUNT_ID }}
+          FEATURE_STAGING_R2_BUCKET: luminusos-testing-features
+          FEATURE_STAGING_R2_ACCESS_KEY_ID: ${{ secrets.TESTING_FEATURE_STAGING_R2_ACCESS_KEY_ID }}
+          FEATURE_STAGING_R2_SECRET_ACCESS_KEY: ${{ secrets.TESTING_FEATURE_STAGING_R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: https://89e6fc75aed6d04cd84a0c7d11a5594e.r2.cloudflarestorage.com
+          R2_BUCKET: luminus-downloads
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$STAGING_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]
+          export FEATURE_STAGING_R2_ENDPOINT="https://${STAGING_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          python3 .github/scripts/workflow/testing_feature_delivery.py publish
+      - name: Attest publication receipt
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: ${{ runner.temp }}/feature-evidence/receipt.json
+          push-to-registry: false
+          create-storage-record: false
+      - name: Preserve publication receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: testing-feature-publication-receipt
+          path: |
+            ${{ runner.temp }}/feature-evidence/receipt.json
+            ${{ steps.attest.outputs.bundle-path }}
+          if-no-files-found: error
+      - *cleanup

@@ -34,6 +34,7 @@ class Admission:
 
 
 ADMISSIONS = {}
+PUBLICATIONS: dict[str, str] = {}
 
 
 def admission_for(name):
@@ -115,6 +116,31 @@ def producer_for(feature_id):
         return PRODUCERS[feature_id]
     except (KeyError, TypeError) as error:
         raise ValueError("unapproved feature ID") from error
+
+
+def publication_for(admission_id):
+    _, _, identity = admission_for(admission_id)
+    feature = identity["feature"]
+    producer = producer_for(feature)
+    digest = PUBLICATIONS.get(admission_id)
+    if type(digest) is not str or not re.fullmatch(r"[a-f0-9]{64}", digest):
+        raise ValueError("unapproved publication manifest")
+    if feature == "nvidia-driver" or producer.manifest_schema != 2:
+        raise ValueError("publication requires a schema 2 feature")
+    names = producer.archive_files
+    if (
+        type(names) is not tuple
+        or not 0 < len(names) <= 64
+        or any(
+            type(name) is not str
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", name)
+            or name == "candidate.json"
+            for name in names
+        )
+        or tuple(sorted(set(names))) != names
+    ):
+        raise ValueError("invalid public feature filenames")
+    return digest
 
 
 def require_workflow(feature_id, workflow_ref):

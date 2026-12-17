@@ -166,12 +166,19 @@ def validate_untrusted_record(raw, target):
 
 
 def validate_untrusted_manifest(raw, target, record, *, feature_id="nvidia-driver"):
-    feature = policy.producer_for(feature_id)
     _require(type(record) is ValidatedRecordShape)
     _require(record == validate_untrusted_record(record.canonical_json, target))
-    value = _parse(raw, newline=True)
     record_value = _parse(record.canonical_json)
+    value = validate_manifest_contents(raw, feature_id=feature_id)
     _require(_hash(raw) == record_value["manifest_sha256"])
+    _require(value["producer"] == record_value["producer"])
+    _require(value["target"] == _parse(target.canonical_json))
+    return value
+
+
+def validate_manifest_contents(raw, *, feature_id):
+    feature = policy.producer_for(feature_id)
+    value = _parse(raw, newline=True)
     fields = ("schema", "producer", "target", "files")
     if feature.manifest_schema == 2:
         fields += ("feature_id",)
@@ -187,8 +194,6 @@ def validate_untrusted_manifest(raw, target, record, *, feature_id="nvidia-drive
         _require(feature_id == "nvidia-driver")
     _identity(value["producer"], PRODUCER)
     _identity(value["target"], TARGET)
-    _require(value["producer"] == record_value["producer"])
-    _require(value["target"] == _parse(target.canonical_json))
     files = value["files"]
     _require(bool(feature.archive_files))
     _fields(files, feature.archive_files)
