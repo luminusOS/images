@@ -35,9 +35,13 @@ It cannot sign a module, upload a public object or authorize a later release.
 
 1. Use the isolated [image candidate](../.github/workflows/testing-feature-candidate.yml)
    and [target](../.github/workflows/nvidia-testing-target.yml) workflows on
-   `main`. Keep the run ID and attempt for each. The image workflow attests
-   `candidate.json`. The target workflow retains `target.json` and its bundle.
-   The preview reads the OCI metadata directly from GHCR.
+   `main`. Keep the run ID and attempt for each. The image workflow saves
+   `candidate.json`, `candidate.json.sig` and `candidate.bundle` together in
+   `testing-feature-attestation-<run_id>-<attempt>`. Admission reads these
+   three files without downloading the scan reports in the full candidate.
+   If the artifact lacks any of them, start a new image run. The target
+   workflow retains `target.json` and its bundle. The preview reads the OCI
+   metadata directly from GHCR.
 2. Check the producer identity and file list in the [feature policy](../.github/scripts/workflow/testing_feature_policy.py).
    An admission pins the image, target and producer attempts independently.
    Only reviewed entries in `ADMISSIONS` can run. The table is empty until
