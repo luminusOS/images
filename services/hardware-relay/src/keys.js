@@ -1,5 +1,8 @@
-export function candidatePrefix({ repositoryId, runId, runAttempt }) {
-  return `candidates/${repositoryId}/${runId}/${runAttempt}`;
+export function candidatePrefix({ repository, workflowRef, repositoryId, runId, runAttempt }) {
+  const prefix = workflowRef === `${repository}/.github/workflows/feature-handoff.yml@refs/heads/main`
+    ? "private-envelopes/v1"
+    : "candidates";
+  return `${prefix}/${repositoryId}/${runId}/${runAttempt}`;
 }
 
 export function archiveKey(identity) {

@@ -51,7 +51,6 @@ class DeliveryTests(unittest.TestCase):
             "R2_ACCESS_KEY_ID": "public-id",
             "R2_SECRET_ACCESS_KEY": "public-secret",
         }
-        self.enterContext(patch.dict(policy.PRODUCERS, {"snapd": PRODUCER}))
         self.enterContext(patch.dict(policy.ADMISSIONS, {"approved": APPROVED}))
         self.enterContext(patch.dict(policy.PUBLICATIONS, {}, clear=True))
         _, _, expected = policy.admission_for("approved")
