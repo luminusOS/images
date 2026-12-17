@@ -226,12 +226,20 @@ class PublicationTests(unittest.TestCase):
 
     def test_fetch_selects_the_authorized_attempts_only(self):
         seen = []
+        artifacts = {
+            "testing-feature-attestation-11-2": (
+                "candidate.json",
+                "candidate.json.sig",
+                "candidate.bundle",
+            ),
+            "testing-feature-target-22-3": ("target.json", "target.bundle"),
+        }
 
         def download(repository, run, name, dest):
             seen.append((repository, run, name))
             dest.mkdir()
-            for file in publication.preflight.SOURCES[dest.name]:
-                (dest / file).write_bytes(b"evidence")
+            for file in artifacts[name]:
+                (dest / file).write_bytes(file.encode())
 
         def metadata(root, index, manifest):
             self.assertEqual(index, APPROVED.image_digest)
@@ -250,14 +258,42 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(
             {p.name for p in root.iterdir()}, set(publication.preflight.FILES)
         )
+        for files in artifacts.values():
+            for file in files:
+                self.assertEqual((root / file).read_bytes(), file.encode())
         self.assertEqual(
             seen,
             [
-                ("luminusOS/images", 11, "testing-feature-candidate-2"),
                 ("luminusOS/images", 11, "testing-feature-attestation-11-2"),
                 ("luminusOS/images", 22, "testing-feature-target-22-3"),
             ],
         )
+
+    def test_incomplete_image_attestation_cannot_use_the_full_candidate(self):
+        def download(repository, run, name, dest):
+            dest.mkdir()
+            files = (
+                ("candidate.bundle",) if run == 11 else ("target.json", "target.bundle")
+            )
+            for file in files:
+                (dest / file).write_bytes(b"evidence")
+
+        with (
+            patch.object(
+                publication.release_pipeline, "download", side_effect=download
+            ) as fetch,
+            patch.object(
+                publication, "download_oci", side_effect=lambda root, *_: root.mkdir()
+            ),
+            self.assertRaises(FileNotFoundError) as missing,
+        ):
+            publication.download_evidence(DISPATCH, self.temp)
+        self.assertEqual(missing.exception.filename, "candidate.json")
+        self.assertNotIn(
+            "testing-feature-candidate-2",
+            [call.args[2] for call in fetch.call_args_list],
+        )
+        self.assertFalse((self.temp / "assembled").exists())
 
     def test_cross_target_rejected_before_using_relay(self):
         for name in publication.preflight.FILES:
@@ -612,7 +648,7 @@ class WorkflowTests(unittest.TestCase):
                 "testing-feature-candidate.yml",
                 "attest-candidate",
                 "testing-feature-attestation",
-                {"candidate.bundle"},
+                {"candidate.json", "candidate.json.sig", "candidate.bundle"},
             ),
             (
                 "nvidia-testing-target.yml",
@@ -632,7 +668,7 @@ class WorkflowTests(unittest.TestCase):
                     upload["with"]["name"],
                     prefix + "-${{ github.run_id }}-${{ github.run_attempt }}",
                 )
-                self.assertEqual(
-                    {Path(p).name for p in upload["with"]["path"].splitlines()}, files
-                )
+                paths = [Path(p) for p in upload["with"]["path"].splitlines()]
+                self.assertEqual({p.name for p in paths}, files)
+                self.assertEqual(len({p.parent for p in paths}), 1)
                 self.assertEqual(upload["with"]["if-no-files-found"], "error")

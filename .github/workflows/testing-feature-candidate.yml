@@ -61,15 +61,18 @@ jobs:
           push-to-registry: false
           create-storage-record: false
           show-summary: false
-      - name: Collect candidate attestation
+      - name: Collect signed candidate and attestation
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
-        run: test -s "$BUNDLE" && install -m 600 "$BUNDLE" candidate.bundle
-      - name: Preserve candidate attestation
+        run: test -s "$BUNDLE" && install -m 600 "$BUNDLE" candidate/candidate.bundle
+      - name: Preserve candidate evidence for admission
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: testing-feature-attestation-${{ github.run_id }}-${{ github.run_attempt }}
-          path: candidate.bundle
+          path: |
+            candidate/candidate.json
+            candidate/candidate.json.sig
+            candidate/candidate.bundle
           if-no-files-found: error
 
   snapshot:

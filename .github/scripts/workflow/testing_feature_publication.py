@@ -113,16 +113,28 @@ def download_evidence(env, work):
     run, attempt = image["run_id"], image["run_attempt"]
     target_run = int(target["target_run_id"])
     target_attempt = target["target_run_attempt"]
-    sources = {group: work / group for group in preflight.SOURCES}
-    for group, run_id, name in (
-        ("candidate", run, testing_snapshot.artifact_name(attempt)),
-        ("attestation", run, f"testing-feature-attestation-{run}-{attempt}"),
-        ("target", target_run, f"testing-feature-target-{target_run}-{target_attempt}"),
-    ):
-        release_pipeline.download(image["repository"], run_id, name, sources[group])
-    download_oci(sources["oci"], image["image_digest"], env["IMAGE_DIGEST"])
+    image_dir = work / "image"
+    release_pipeline.download(
+        image["repository"],
+        run,
+        f"testing-feature-attestation-{run}-{attempt}",
+        image_dir,
+    )
+    release_pipeline.download(
+        image["repository"],
+        target_run,
+        f"testing-feature-target-{target_run}-{target_attempt}",
+        work / "target",
+    )
+    download_oci(work / "oci", image["image_digest"], env["IMAGE_DIGEST"])
     root = work / "assembled"
-    preflight.assemble(root, **sources)
+    preflight.assemble(
+        root,
+        candidate=image_dir,
+        attestation=image_dir,
+        target=work / "target",
+        oci=work / "oci",
+    )
     return root
 
 
