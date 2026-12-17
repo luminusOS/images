@@ -166,6 +166,53 @@ class PublicationTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 publication.select(DISPATCH | change)
 
+    def test_only_a_reviewed_schema_two_manifest_can_be_published(self):
+        release = DISPATCH | {"DRY_RUN": "false"}
+        for digest in (None, "", "c" * 63, "C" * 64, "c" * 64 + "\n"):
+            with (
+                self.subTest(digest=digest),
+                patch.dict(policy.PUBLICATIONS, {"approved": digest}),
+                self.assertRaises(ValueError),
+            ):
+                publication.select(release)
+        with patch.dict(policy.PUBLICATIONS, {"approved": "f" * 64}):
+            self.assertEqual(publication.select(release), "feature")
+            self.assertEqual(publication.select(DISPATCH), "preview")
+            for change in (
+                {"FEATURE_ID": "nvidia-driver"},
+                {"ADMISSION_ID": "other"},
+                {"BUNDLE_KEY": "other"},
+                {"BUNDLE_SHA256": "a" * 64},
+                {"REVISION": "4"},
+            ):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    publication.select(release | change)
+            for names in (
+                (),
+                ("../file",),
+                ("dir/file",),
+                ("x", "x"),
+                ("z", "a"),
+                ("demo+1.raw",),
+                ("x" * 101,),
+                tuple(f"item-{i:02}" for i in range(65)),
+                ("candidate.json",),
+            ):
+                with (
+                    self.subTest(names=names),
+                    patch.dict(
+                        policy.PRODUCERS,
+                        {"snapd": replace(PRODUCER, archive_files=names)},
+                    ),
+                    self.assertRaises(ValueError),
+                ):
+                    publication.select(release)
+            policy.ADMISSIONS["approved"] = replace(
+                APPROVED, feature_id="nvidia-driver"
+            )
+            with self.assertRaises(ValueError):
+                publication.select(release | {"FEATURE_ID": "nvidia-driver"})
+
     def test_unapproved_attempt_never_gets_downloads_or_relay(self):
         with (
             patch.dict(policy.ADMISSIONS, {}, clear=True),
@@ -244,6 +291,9 @@ class PublicationTests(unittest.TestCase):
             with self.subTest(feature=feature):
                 self.check_envelope(feature)
 
+    def test_prepares_only_reviewed_files_from_the_authenticated_archive(self):
+        self.check_envelope("snapd", release=True)
+
     def test_snapd_requires_the_full_producer_recipe(self):
         for missing in PRODUCER.archive_files:
             with (
@@ -254,7 +304,7 @@ class PublicationTests(unittest.TestCase):
             ):
                 self.check_envelope("snapd", missing=missing)
 
-    def check_envelope(self, feature, *, missing=None):
+    def check_envelope(self, feature, *, missing=None, release=False):
         entry = policy.producer_for(feature)
         config = canonical(
             {
@@ -389,9 +439,29 @@ class PublicationTests(unittest.TestCase):
                 },
             )
             self.assertEqual(r2.return_value.get.call_count, 2)
+            if release:
+                outgoing = self.temp / "outgoing"
+                publish = dispatch | {"DRY_RUN": "false"}
+                with patch.dict(policy.PUBLICATIONS, {"approved": "0" * 64}):
+                    with self.assertRaisesRegex(ValueError, "publication policy"):
+                        publication.prepare(publish, self.temp, outgoing)
+                    self.assertFalse(outgoing.exists())
+                with patch.dict(policy.PUBLICATIONS, {"approved": sha(candidate)}):
+                    with self.assertRaises(ValueError):
+                        publication.prepare(dispatch, self.temp, outgoing)
+                    publication.prepare(publish, self.temp, outgoing)
+                    self.assertEqual(
+                        {path.name: path.read_bytes() for path in outgoing.iterdir()},
+                        {"candidate.json": candidate, **files},
+                    )
             objects[prefix + "candidate.tar"] = envelope[:-1] + b"x"
             with self.assertRaises(ValueError):
                 publication.preview(dispatch, self.temp)
+            if release:
+                with patch.dict(policy.PUBLICATIONS, {"approved": sha(candidate)}):
+                    with self.assertRaises(ValueError):
+                        publication.prepare(publish, self.temp, self.temp / "bad")
+                    self.assertFalse((self.temp / "bad").exists())
 
     def test_only_the_platform_selected_by_the_index_can_be_downloaded(self):
         manifest = canonical(
@@ -458,7 +528,7 @@ class WorkflowTests(unittest.TestCase):
     def workflow(self, name):
         return yaml.load((WORKFLOWS / name).read_text(), Loader=yaml.BaseLoader)
 
-    def test_only_legacy_job_has_public_write_capabilities(self):
+    def test_only_publish_jobs_have_public_write_capabilities(self):
         workflow = self.workflow("nvidia-testing-publish.yml")
         inputs = workflow["on"]["workflow_dispatch"]["inputs"]
         self.assertEqual(inputs["feature_id"]["default"], "nvidia-driver")
@@ -484,6 +554,48 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(jobs["preview"]["environment"], "testing-feature-admission")
         self.assertEqual(jobs["preview"]["needs"], "select")
         self.assertEqual(jobs["publish"]["needs"], "select")
+        stage = jobs["stage"]
+        release = jobs["publish-feature"]
+        self.assertEqual(stage["needs"], "select")
+        self.assertEqual(stage["if"], "needs.select.outputs.route == 'feature'")
+        self.assertEqual(stage["environment"], "testing-feature-transfer")
+        self.assertEqual(stage["permissions"], jobs["preview"]["permissions"])
+        for forbidden in (
+            "secrets.R2_",
+            "OPENPGP",
+            "SIGNING_PRIVATE_KEY",
+            "luminus-downloads",
+        ):
+            self.assertNotIn(forbidden, str(stage))
+        prepare, transfer = stage["steps"][-3:-1]
+        self.assertIn("testing_feature_publication.py prepare", prepare["run"])
+        self.assertNotIn("TESTING_FEATURE_R2_", str(prepare))
+        self.assertIn("testing_feature_delivery.py stage", transfer["run"])
+        self.assertNotIn("RELAY", str(transfer))
+        self.assertNotIn("GH_TOKEN", str(transfer))
+        self.assertEqual(release["needs"], ["select", "stage"])
+        for guard in (
+            "needs.select.outputs.route == 'feature'",
+            "needs.stage.result == 'success'",
+            "refs/heads/main",
+            "1118572971",
+            "workflow_dispatch",
+        ):
+            self.assertIn(guard, release["if"])
+        self.assertEqual(release["environment"], "testing-publish")
+        self.assertEqual(release["concurrency"], jobs["publish"]["concurrency"])
+        self.assertEqual(release["permissions"], jobs["publish"]["permissions"])
+        self.assertNotIn("RELAY", str(release))
+        self.assertNotIn("OPENPGP", str(release))
+        self.assertIn("testing_feature_delivery.py publish", str(release))
+        self.assertEqual(
+            release["steps"][2]["with"]["subject-path"],
+            "${{ runner.temp }}/feature-evidence/receipt.json",
+        )
+        self.assertIn("receipt.json", release["steps"][3]["with"]["path"])
+        for name in ("stage", "publish-feature"):
+            self.assertEqual(jobs[name]["steps"][-1]["if"], "always()")
+            self.assertNotIn("actions/download-artifact", str(jobs[name]))
         for job in jobs.values():
             for step in job["steps"]:
                 if "run" in step:

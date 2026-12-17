@@ -57,6 +57,54 @@ archive and manifest hashes. A missing artifact, a different run attempt or
 a mismatch ends verification. Do not reuse a preview result as a signing
 decision. See [#225](https://github.com/luminusOS/images/issues/225).
 
+### Publish a reviewed feature
+
+The same workflow publishes schema 2 features whose files are ready for
+distribution. The NVIDIA module signer and the NVIDIA revision indexes stay
+on the bundle path. A feature that needs module signing cannot use this route.
+The snapd recipe currently has no hosted handoff or approved release. This
+workflow does not change how Workstation installs snapd.
+
+1. Register the producer repository ID, workflow on `main` and ordered
+   filenames in `PRODUCERS`. Match the
+   [producer recipe](https://github.com/luminusOS/system-extensions/blob/b1c7f2de67693085e8dc4a5249a43271a8338d0d/extensions/snapd/recipe.json)
+   exactly. Each recipe has up to 64 distinct, sorted filenames with no
+   directories. The build and recipe stay in `system-extensions`.
+2. Review the image, target and producer attempts, add the corresponding
+   `ADMISSIONS` entry and run the preview above. Review the actual files
+   for distribution. Independently compute the SHA-256 of the exact
+   `candidate.json` bytes, including the final newline, and compare it
+   with the preview. This manifest binds the feature, target, producer
+   and every file's size and SHA-256.
+3. In a reviewed change to the [policy](../.github/scripts/workflow/testing_feature_policy.py),
+   map that admission ID to the lowercase manifest SHA-256 in
+   `PUBLICATIONS`. Both tables start empty. An admission on its own grants
+   preview access only.
+4. Dispatch from `main` with the same inputs and `dry_run=false`. Leave
+   `bundle_key`, `bundle_sha256` and `revision` empty. The transfer job
+   repeats the admission checks against the authenticated archive.
+
+Configure `testing-feature-transfer` in `images` with the same read-only
+relay settings as `testing-feature-admission`. Add the account ID variable
+`TESTING_FEATURE_R2_ACCOUNT_ID` and the secrets `TESTING_FEATURE_R2_ACCESS_KEY_ID`
+and `TESTING_FEATURE_R2_SECRET_ACCESS_KEY` for read and insert access to
+`luminusos-testing-features` only. Keep module keys, OpenPGP keys and
+public bucket credentials out of this environment. Only the approved files
+and `candidate.json` enter staging. The relay envelope stays private.
+
+After approval in `testing-publish`, a fresh runner reads staging with the
+existing staging read credentials. It checks the approved manifest, producer,
+target and all payloads before writing to `luminus-downloads` under
+`features/testing/<feature_id>/<manifest_sha256>/`. The public job uses
+the same publication lock as NVIDIA. It attests the receipt and retains it
+with its attestation bundle in `testing-feature-publication-receipt`.
+
+Both buckets use insert-only writes. The manifest goes last, so readers
+must wait for it before using a release. Retry the same dispatch after an
+interruption. Matching files are reused. A different object at an existing
+key stops publication and requires investigation. A new manifest gets a
+new prefix.
+
 ## Revisions
 
 Leave the `revision` input of both workflows empty. The candidate takes the next

@@ -3,7 +3,10 @@ import json
 import os
 import re
 import resource
+import shutil
 import subprocess
+import tarfile
+from contextlib import contextmanager
 from pathlib import Path
 
 import candidate_oci_snapshot as oci
@@ -48,12 +51,8 @@ def select(env):
             revision=int(revision) if revision else None,
         )
         return "nvidia"
-    if env["DRY_RUN"] != "true" or any(
-        env[k] for k in ("BUNDLE_KEY", "BUNDLE_SHA256", "REVISION")
-    ):
-        raise ValueError(
-            "an admission requires a read-only preview without a bundle or revision"
-        )
+    if any(env[k] for k in ("BUNDLE_KEY", "BUNDLE_SHA256", "REVISION")):
+        raise ValueError("an admission cannot specify a bundle or revision")
     image, _, producer = preflight.validated_admission(admission)
     if producer["feature"] != feature:
         raise ValueError("feature differs from admission")
@@ -64,7 +63,10 @@ def select(env):
         or image["workflow"] != testing_snapshot.WORKFLOW
     ):
         raise ValueError("unexpected image producer")
-    return "preview"
+    if env["DRY_RUN"] == "true":
+        return "preview"
+    policy.publication_for(admission)
+    return "feature"
 
 
 def limit_metadata():
@@ -105,7 +107,7 @@ def download_oci(root, index, manifest):
 
 
 def download_evidence(env, work):
-    if select(env) != "preview":
+    if select(env) not in ("preview", "feature"):
         raise ValueError("expected an approved admission")
     image, target, _ = policy.admission_for(env["ADMISSION_ID"])
     run, attempt = image["run_id"], image["run_attempt"]
@@ -124,20 +126,23 @@ def download_evidence(env, work):
     return root
 
 
-def preview(env, root):
-    if select(env) != "preview":
-        raise ValueError("expected an approved admission")
-    admission = env["ADMISSION_ID"]
-    evidence = preflight.evidence_for(admission, root)
-    target = json.loads(
-        contract.validate_untrusted_target(evidence["target_raw"]).canonical_json
-    )
+def check_target(env, target):
     if (
         target["manifest"] != env["IMAGE_DIGEST"]
         or target["version"] != env["VERSION"]
         or target["kernel"] != env["KERNEL"]
     ):
         raise ValueError("dispatch differs from target")
+
+
+@contextmanager
+def verified_feature(env, root):
+    admission = env["ADMISSION_ID"]
+    evidence = preflight.evidence_for(admission, root)
+    target = json.loads(
+        contract.validate_untrusted_target(evidence["target_raw"]).canonical_json
+    )
+    check_target(env, target)
     client = relay_transport.R2(env)
     with verification.open_authorized_relay(
         client, admission_id=admission, **evidence
@@ -147,10 +152,16 @@ def preview(env, root):
             or json.loads(result["target_shape"].canonical_json) != target
         ):
             raise ValueError("authenticated identity mismatch")
-        record = json.loads(result["record_shape"].canonical_json)
+        yield result["archive_fd"], json.loads(result["record_shape"].canonical_json)
+
+
+def preview(env, root):
+    if select(env) != "preview":
+        raise ValueError("expected a read-only admission")
+    with verified_feature(env, root) as (_, record):
         return {
-            "feature_id": result["feature"],
-            "admission_id": admission,
+            "feature_id": env["FEATURE_ID"],
+            "admission_id": env["ADMISSION_ID"],
             "dry_run": True,
             "target_sha256": record["target_sha256"],
             "archive_sha256": record["archive_sha256"],
@@ -158,9 +169,33 @@ def preview(env, root):
         }
 
 
+def prepare(env, root, output):
+    if select(env) != "feature":
+        raise ValueError("expected an approved publication")
+    digest = policy.publication_for(env["ADMISSION_ID"])
+    files = policy.producer_for(env["FEATURE_ID"]).archive_files
+    with verified_feature(env, root) as (fd, record):
+        if record["manifest_sha256"] != digest:
+            raise ValueError("manifest differs from publication policy")
+        output.mkdir(mode=0o700)
+        with (
+            os.fdopen(os.dup(fd), "rb") as stream,
+            tarfile.open(fileobj=stream, mode="r:") as archive,
+        ):
+            for name in ("candidate.json", *files):
+                member = archive.next()
+                if member is None or member.name != name or not member.isfile():
+                    raise ValueError("unexpected feature archive member")
+                with (
+                    archive.extractfile(member) as source,
+                    (output / name).open("xb") as dest,
+                ):
+                    shutil.copyfileobj(source, dest)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("select", "download", "preview"))
+    parser.add_argument("action", choices=("select", "download", "preview", "prepare"))
     args = parser.parse_args()
     if args.action == "select":
         route = select(os.environ)
@@ -175,7 +210,10 @@ def main():
         env = dict(os.environ)
         for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
             os.environ.pop(name, None)
-        print(json.dumps(preview(env, work / "assembled"), sort_keys=True))
+        if args.action == "preview":
+            print(json.dumps(preview(env, work / "assembled"), sort_keys=True))
+        else:
+            prepare(env, work / "assembled", work / "outgoing")
 
 
 if __name__ == "__main__":
