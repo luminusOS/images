@@ -41,8 +41,11 @@ It cannot sign a module, upload a public object or authorize a later release.
 2. Check the producer identity and file list in the [feature policy](../.github/scripts/workflow/testing_feature_policy.py).
    An admission pins the image, target and producer attempts independently.
    Only reviewed entries in `ADMISSIONS` can run. The table is empty until
-   there is an approved set of inputs. The local snapd recipe has no hosted
-   producer approval.
+   there is an approved set of inputs. For snapd, use the
+   [feature handoff](https://github.com/luminusOS/system-extensions/blob/main/.github/workflows/feature-handoff.yml)
+   with the exact target JSON and the [private envelope relay](../services/hardware-relay/README.md#object-layout).
+   Record the commit, run ID and attempt of a successful private upload.
+   A dry run creates no relay objects.
 3. The `testing-feature-admission` environment needs `NVIDIA_RELAY_R2_ENDPOINT`
    and the read-only `FEATURE_RELAY_READ_ACCESS_KEY_ID` and
    `FEATURE_RELAY_READ_SECRET_ACCESS_KEY` for the private relay bucket.
@@ -62,7 +65,7 @@ decision. See [#225](https://github.com/luminusOS/images/issues/225).
 The same workflow publishes schema 2 features whose files are ready for
 distribution. The NVIDIA module signer and the NVIDIA revision indexes stay
 on the bundle path. A feature that needs module signing cannot use this route.
-The snapd recipe currently has no hosted handoff or approved release. This
+The snapd producer registration grants no run or release approval. This
 workflow does not change how Workstation installs snapd.
 
 1. Register the producer repository ID, workflow on `main` and ordered

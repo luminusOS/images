@@ -21,12 +21,7 @@ import testing_feature_policy as policy
 import testing_feature_publication as publication
 
 WORKFLOWS = ROOT / ".github/workflows"
-PRODUCER = policy.Producer(
-    1474434141,
-    "luminusOS/system-extensions",
-    "luminusOS/system-extensions/.github/workflows/feature-handoff.yml@refs/heads/main",
-    ("inventory.json", "luminusos-snapd.raw", "snappy.pp.bz2"),
-)
+PRODUCER = policy.producer_for("snapd")
 APPROVED = policy.Admission(
     image_repository="luminusOS/images",
     image_repository_id="1118572971",
@@ -68,7 +63,6 @@ def sha(data):
 
 class PublicationTests(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.dict(policy.PRODUCERS, {"snapd": PRODUCER}))
         self.enterContext(patch.dict(policy.ADMISSIONS, {"approved": APPROVED}))
         self.temp = Path(self.enterContext(tempfile.TemporaryDirectory()))
 

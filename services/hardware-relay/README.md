@@ -45,6 +45,22 @@ candidates/<repository_id>/<run_id>/<run_attempt>/candidate.tar
 candidates/<repository_id>/<run_id>/<run_attempt>/receipt.json
 ```
 
+For the generic feature handoff, use a separate deployment with
+`ALLOWED_WORKFLOW=.github/workflows/feature-handoff.yml`, its own audience
+and the same private staging bucket. Keep the NVIDIA deployment restricted
+to its existing workflow. The authenticated workflow ref selects these keys
+for the envelope and its receipt, for both single and multipart uploads.
+
+```text
+private-envelopes/v1/<repository_id>/<run_id>/<run_attempt>/candidate.tar
+private-envelopes/v1/<repository_id>/<run_id>/<run_attempt>/receipt.json
+```
+
+This outer tar contains the declaration, its attestation bundle and the
+inner candidate archive. The relay hashes the envelope. The admission
+verifier checks the attested declaration against the inner archive and
+the independently approved target and producer.
+
 The archive key matches the handoff contract (`REPOSITORY_ID/RUN_ID/ATTEMPT`).
 `archive_sha256` and `sha` are not part of the key because the contract allows
 one object per attempt; binding them in the key would let one attempt store

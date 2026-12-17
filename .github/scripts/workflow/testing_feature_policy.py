@@ -104,6 +104,15 @@ PRODUCERS = {
         archive_files=NVIDIA_FILES,
         manifest_schema=1,
     ),
+    "snapd": Producer(
+        repository_id=1474434141,
+        repository="luminusOS/system-extensions",
+        workflow_ref=(
+            "luminusOS/system-extensions/"
+            ".github/workflows/feature-handoff.yml@refs/heads/main"
+        ),
+        archive_files=("inventory.json", "luminusos-snapd.raw", "snappy.pp.bz2"),
+    ),
 }
 
 

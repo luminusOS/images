@@ -22,8 +22,28 @@ class TestingFeaturePolicyTests(unittest.TestCase):
             "luminusOS/system-extensions/.github/workflows/nvidia-open-handoff.yml@refs/heads/main",
         )
 
+    def test_snapd_has_a_separate_schema_2_producer(self):
+        producer = policy.producer_for("snapd")
+        self.assertEqual(producer.repository, "luminusOS/system-extensions")
+        self.assertEqual(producer.repository_id, 1474434141)
+        self.assertEqual(producer.manifest_schema, 2)
+        self.assertEqual(
+            producer.workflow_ref,
+            "luminusOS/system-extensions/.github/workflows/feature-handoff.yml@refs/heads/main",
+        )
+        self.assertEqual(
+            producer.archive_files,
+            ("inventory.json", "luminusos-snapd.raw", "snappy.pp.bz2"),
+        )
+        with self.assertRaises(ValueError):
+            policy.require_workflow("nvidia-driver", producer.workflow_ref)
+        with self.assertRaises(ValueError):
+            policy.require_workflow(
+                "snapd", policy.producer_for("nvidia-driver").workflow_ref
+            )
+
     def test_rejects_unapproved_feature_ids(self):
-        for feature_id in ("", "nvidia", "snapd", "../nvidia-driver", "NVIDIA-DRIVER"):
+        for feature_id in ("", "nvidia", "snap", "../nvidia-driver", "NVIDIA-DRIVER"):
             with self.subTest(feature_id=feature_id), self.assertRaises(ValueError):
                 policy.producer_for(feature_id)
 

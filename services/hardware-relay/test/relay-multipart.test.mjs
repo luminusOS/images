@@ -80,6 +80,39 @@ async function startUpload(h, data, overrides = {}) {
   return started.json.upload_id;
 }
 
+test("only the configured feature workflow writes private envelopes for both upload modes", async () => {
+  const workflow = ".github/workflows/feature-handoff.yml";
+  const repository = "luminusOS/system-extensions";
+  const identity = {
+    repository, repository_id: "1474434141",
+    workflow_ref: `${repository}/${workflow}@refs/heads/main`,
+  };
+  const env = { ALLOWED_REPOSITORY: repository, ALLOWED_REPOSITORY_ID: identity.repository_id };
+  const legacy = newHarness({ env });
+  assert.equal((await legacy.send({ claims: claimsAt(identity) })).status, 401);
+  assert.equal(legacy.bucket.calls.length, 0);
+  const h = newHarness({ env: { ...env, ALLOWED_WORKFLOW: workflow } });
+  const data = material();
+  const claims = () => claimsAt(identity);
+  const id = await startUpload(h, data, { claims: claims() });
+  for (const [index, bytes] of data.parts.entries()) {
+    const part = await putPart(h, id, index + 1, bytes, { claims: claims() });
+    assert.equal(part.status, 201, part.text);
+  }
+  const multipart = await complete(h, id, { claims: claims() });
+  const single = await h.send({ claims: claimsAt({ ...identity, run_attempt: "3" }) });
+  for (const [attempt, result] of [[2, multipart], [3, single]]) {
+    assert.equal(result.status, 201, result.text);
+    const prefix = `private-envelopes/v1/1474434141/456/${attempt}`;
+    assert.equal(result.json.archive_key, `${prefix}/candidate.tar`);
+    assert.equal(result.json.receipt_key, `${prefix}/receipt.json`);
+    const receipt = JSON.parse(h.bucket.objects.get(result.json.receipt_key).bytes);
+    assert.equal(receipt.workflow_ref, identity.workflow_ref);
+    assert.equal(receipt.archive_key, result.json.archive_key);
+    assert.equal(receipt.archive_sha256, sha256Hex(h.bucket.objects.get(receipt.archive_key).bytes));
+  }
+});
+
 async function uploadAll(h, uploadId, data) {
   for (const [index, bytes] of data.parts.entries()) {
     const result = await putPart(h, uploadId, index + 1, bytes);
