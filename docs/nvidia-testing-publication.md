@@ -44,8 +44,7 @@ It cannot sign a module, upload a public object or authorize a later release.
    metadata directly from GHCR.
 2. Check the producer identity and file list in the [feature policy](../.github/scripts/workflow/testing_feature_policy.py).
    An admission pins the image, target and producer attempts independently.
-   Only reviewed entries in `ADMISSIONS` can run. The table is empty until
-   there is an approved set of inputs. For snapd, use the
+   Only reviewed entries in `ADMISSIONS` can run. For snapd, use the
    [feature handoff](https://github.com/luminusOS/system-extensions/blob/main/.github/workflows/feature-handoff.yml)
    with the exact target JSON and the [private envelope relay](../services/hardware-relay/README.md#object-layout).
    Record the commit, run ID and attempt of a successful private upload.
@@ -58,6 +57,19 @@ It cannot sign a module, upload a public object or authorize a later release.
    to true and leave the bundle and revision fields empty. Supply the target
    version, kernel and linux/amd64 **manifest** digest in `image_digest`.
    The image admission separately pins the parent OCI index digest.
+
+The `snapd-50557676790-1` preview pairs the [private upload](https://github.com/luminusOS/system-extensions/actions/runs/50557676790/attempts/1)
+with the [Workstation candidate](https://github.com/luminusOS/images/actions/runs/50073010371/attempts/2)
+and its [kernel target](https://github.com/luminusOS/images/actions/runs/50081777409/attempts/1).
+After dispatching from `main`, review the `testing-feature-admission`
+deployment in GitHub Actions.
+
+```sh
+gh workflow run nvidia-testing-publish.yml -R luminusOS/images --ref main \
+  -f feature_id=snapd -f admission_id=snapd-50557676790-1 -f dry_run=true \
+  -f version=45.20261217.1 -f kernel=7.3.9-300.fc45.x86_64 \
+  -f image_digest=sha256:2f463933beda887f686d0856a71adfa39effffb7adaf169692f23c307ba6d4eb
+```
 
 The preview logs the feature and admission IDs and the verified target,
 archive and manifest hashes. A missing artifact, a different run attempt or
@@ -85,8 +97,7 @@ workflow does not change how Workstation installs snapd.
    and every file's size and SHA-256.
 3. In a reviewed change to the [policy](../.github/scripts/workflow/testing_feature_policy.py),
    map that admission ID to the lowercase manifest SHA-256 in
-   `PUBLICATIONS`. Both tables start empty. An admission on its own grants
-   preview access only.
+   `PUBLICATIONS`. An admission on its own grants preview access only.
 4. Dispatch from `main` with the same inputs and `dry_run=false`. Leave
    `bundle_key`, `bundle_sha256` and `revision` empty. The transfer job
    repeats the admission checks against the authenticated archive.

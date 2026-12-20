@@ -33,7 +33,26 @@ class Admission:
     producer_attempt: int
 
 
-ADMISSIONS = {}
+ADMISSIONS = {
+    "snapd-50557676790-1": Admission(
+        image_repository="luminusOS/images",
+        image_repository_id="1118572971",
+        image_workflow=".github/workflows/testing-feature-candidate.yml",
+        image_source_sha="b4c15ad84245267b7cbb6b32b548f755e97d7884",
+        image_source_ref="refs/heads/main",
+        image_run_id=50073010371,
+        image_run_attempt=2,
+        image_digest="sha256:00668a31215d6ccd05ee9dbc5613e12e7b9e6aa7824347d4a972eaf20488be88",
+        candidate_key_sha256="22ef08c90ac10e8a4d6d7e22e1ec5abf205b113a9d8bd0696d84c31f7d452d26",
+        target_run_id="50081777409",
+        target_run_attempt="1",
+        target_workflow_sha="b4c15ad84245267b7cbb6b32b548f755e97d7884",
+        feature_id="snapd",
+        producer_commit="b25fe6e38aa8d3321a19ce88d699601141878cd0",
+        producer_run_id=50557676790,
+        producer_attempt=1,
+    ),
+}
 PUBLICATIONS: dict[str, str] = {}
 
 
