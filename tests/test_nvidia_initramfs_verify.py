@@ -216,7 +216,7 @@ class VerifyPairTests(unittest.TestCase):
         self.rebuild_bundle(bundle, env)
         return bundle, env
 
-    def rebuild_bundle(self, bundle, env):
+    def rebuild_bundle(self, bundle, env, driver_version="620.70.06"):
         def record(name):
             data = (bundle / name).read_bytes()
             return {
@@ -237,7 +237,7 @@ class VerifyPairTests(unittest.TestCase):
                 "feature": "nvidia",
                 "version": version,
                 "kernel_release": self.kernel,
-                "driver_version": "620.70.06",
+                "driver_version": driver_version,
                 **{
                     key: record(name)
                     for key, name in zip(
@@ -256,7 +256,7 @@ class VerifyPairTests(unittest.TestCase):
                 "feature": "nvidia",
                 "version": version,
                 "kernel_release": self.kernel,
-                "driver_version": "620.70.06",
+                "driver_version": driver_version,
                 "artifacts": [
                     record(name) for name in sorted((*artifacts, "pair-manifest.json"))
                 ],
@@ -799,7 +799,7 @@ def write_revision_binding(pair, revision, env, certificate=b"certificate"):
                 "schema": 2,
                 "channel": "testing",
                 "feature": "nvidia",
-                "driver_version": "620.70.06",
+                "driver_version": revision.name.removeprefix("rev_").rsplit("-", 1)[0],
                 "revision": int(revision.name.rsplit("-", 1)[1]),
                 "kernel": pair.kernel,
                 "architecture": pair.arch,

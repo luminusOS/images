@@ -376,7 +376,7 @@ class LoaderTests(unittest.TestCase):
         source.exec_module(loader)
         loader.UNCOMPRESSED_LIMIT = 1024
         with self.assertRaisesRegex(ValueError, "gzip uncompressed size exceeds limit"):
-            loader.unpack(gzip.compress(b"\0" * 2048), "test-kernel")
+            loader.unpack(gzip.compress(b"\0" * 2048), "test-kernel", early.DRIVER)
 
     def test_first_insmod_timeout_is_indeterminate(self):
         loader = self.load_script()

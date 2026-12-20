@@ -15,7 +15,7 @@ import threading
 import zlib
 from pathlib import Path
 
-DRIVER = "620.70.06"
+REVISION = re.compile(r"rev_([0-9]+(?:\.[0-9]+)+)-([1-9][0-9]{0,5})")
 MODULES = ("nvidia.ko", "nvidia-modeset.ko", "nvidia-drm.ko", "nvidia-uvm.ko")
 MODULE_ARGS = {
     "nvidia.ko": ("NVreg_PreserveVideoMemoryAllocations=1",),
@@ -174,8 +174,10 @@ def reject_constant(value):
 def snapshot(args):
     if not re.fullmatch(r"[0-9a-f]{64}", args.digest):
         raise ValueError("invalid manifest digest")
-    if not re.fullmatch(r"rev_[0-9]+(?:\.[0-9]+)+-[1-9][0-9]{0,5}", args.revision):
+    revision = REVISION.fullmatch(args.revision)
+    if revision is None:
         raise ValueError("invalid revision")
+    driver = revision[1]
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}", args.kernel):
         raise ValueError("invalid kernel")
     dfd = None
@@ -209,9 +211,9 @@ def snapshot(args):
             or type(binding["schema"]) is not int
             or binding["schema"] != 2
             or binding["feature"] != "nvidia"
-            or binding["driver_version"] != DRIVER
+            or binding["driver_version"] != driver
             or type(binding["revision"]) is not int
-            or args.revision != f"rev_{DRIVER}-{binding['revision']}"
+            or binding["revision"] != int(revision[2])
             or binding["architecture"] != "x86_64"
             or binding["kernel"] != args.kernel
             or not isinstance(binding["files"], dict)
@@ -223,7 +225,7 @@ def snapshot(args):
             raise TypeError("invalid manifest")
         if manifest.get("kernel_release") != args.kernel:
             raise ValueError("manifest kernel mismatch")
-        if manifest.get("driver_version") != DRIVER:
+        if manifest.get("driver_version") != driver:
             raise ValueError("manifest driver mismatch")
         if manifest.get("schema_version") != 1 or manifest.get("feature") != "nvidia":
             raise ValueError("invalid manifest identity")
@@ -242,13 +244,13 @@ def snapshot(args):
                 raise ValueError(f"{key} mismatch")
         if runtime_size < 1152 or head[1024:1028] != b"\xe2\xe1\xf5\xe0":
             raise ValueError("runtime lacks EROFS magic")
-        return early, sha, runtime_sha
+        return early, sha, runtime_sha, driver
     finally:
         if dfd is not None:
             close_fd(dfd)
 
 
-def unpack(compressed, kernel):
+def unpack(compressed, kernel, driver):
     inflater = zlib.decompressobj(31)
     data = bytearray()
     offset = 0
@@ -267,7 +269,7 @@ def unpack(compressed, kernel):
     if inflater.unused_data or offset != len(compressed):
         raise ValueError("trailing gzip data")
     modules = f"usr/lib/modules/{kernel}/extra/nvidia"
-    firmware = f"usr/lib/firmware/nvidia/{DRIVER}"
+    firmware = f"usr/lib/firmware/nvidia/{driver}"
     files = {f"{modules}/{name}": name for name in MODULES}
     files.update({f"{firmware}/{name}": name for name in FIRMWARE})
     directories = set()
@@ -424,8 +426,8 @@ def main():
 
     try:
         signal.pthread_sigmask(signal.SIG_SETMASK, entry_mask)
-        early, early_sha, runtime_sha = snapshot(args)
-        contents = unpack(early, args.kernel)
+        early, early_sha, runtime_sha, driver = snapshot(args)
+        contents = unpack(early, args.kernel, driver)
         firmware_root = Path(args.firmware_dir)
         with sigterm_blocked():
             scratch = Path(tempfile.mkdtemp(prefix=".load-pair-", dir=firmware_root))
@@ -439,7 +441,7 @@ def main():
             raise ValueError("unsafe firmware parent")
         firmware_parent = parent
         apply_selinux_context(parent, SELINUX_FIRMWARE_CONTEXT)
-        candidate = parent / DRIVER
+        candidate = parent / driver
         with sigterm_blocked():
             candidate.mkdir(mode=0o755)
             firmware_path = candidate
@@ -452,7 +454,7 @@ def main():
         marker = {
             "revision": args.revision,
             "kernel": args.kernel,
-            "driver": DRIVER,
+            "driver": driver,
             "runtime_sha256": runtime_sha,
             "early_sha256": early_sha,
             "status": "loading",
@@ -461,7 +463,9 @@ def main():
             atomic_json(handoff, "handoff.json", marker, mark_handoff_written)
         for name in MODULES:
             failed_module = name
-            run_insmod([args.insmod, str(scratch / name), *MODULE_ARGS[name]], in_flight)
+            run_insmod(
+                [args.insmod, str(scratch / name), *MODULE_ARGS[name]], in_flight
+            )
             with sigterm_blocked():
                 loaded.append(name)
                 in_flight[0] = False

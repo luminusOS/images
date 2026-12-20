@@ -123,14 +123,14 @@ def sign_index(args, prefix, destination, work):
     if best_before is None:
         raise ValueError("SHA256SUMS lacks BEST-BEFORE")
     published = datetime.date.fromisoformat(best_before)
-    if published < today() and prefix != args.allow_expired:
+    if published <= today() and prefix != args.allow_expired:
         raise ValueError("published index is expired")
     renewed = today() + datetime.timedelta(days=args.best_before_days)
     if published >= renewed:
         return False
-    renewed_sums = sums.replace(
-        f"BEST-BEFORE-{best_before}".encode(),
-        f"BEST-BEFORE-{renewed.isoformat()}".encode(),
+    renewed_sums = b"".join(
+        handoff.best_before_line(renewed).encode() if b"BEST-BEFORE-" in line else line
+        for line in sums.splitlines(keepends=True)
     )
     signature = handoff.sign_sysupdate_sums(
         renewed_sums,
@@ -216,6 +216,8 @@ def apply_index(client_info, staged, args, work):
     best_before, revisions = handoff.parse_sysupdate_sums(new["SHA256SUMS"])
     if best_before is None:
         raise ValueError("SHA256SUMS lacks BEST-BEFORE")
+    if datetime.date.fromisoformat(best_before) <= today():
+        raise ValueError("staged index is expired")
     keys = {name: f"{prefix}/{name}" for name in publish.INDEX_ORDER}
     live = {
         name: publish.read_index_object(client_info, keys[name])

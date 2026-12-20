@@ -89,7 +89,7 @@ sudo updatectl enable nvidia-driver --now
 
 `updatectl` cannot downgrade. The two newest revisions of a kernel are kept, and boot loads the newest one that verifies and loads. Only a revision that fails before its first module is loaded is skipped automatically. To force the older one, for example after a driver that loads and then misbehaves, write its directory name (such as `rev_620.70.06-1`) to `/etc/luminusos/nvidia-driver.pin` and reboot before updating again; from that boot on, the pinned revision is kept when newer ones arrive. Remove the file and reboot to return to the newest. A pin that names no downloaded revision of the booted kernel is ignored.
 
-Testing images verify every `systemd-sysupdate` download made by the system services with the LuminusOS keyring, so components of your own need to be signed with it or updated by calling `systemd-sysupdate` directly.
+Testing images use the LuminusOS OpenPGP keyring for both the system services and direct `systemd-sysupdate` downloads. For a separate component you manage yourself, set `SYSTEMD_OPENPGP_KEYRING` to its trusted keyring when invoking `systemd-sysupdate` for that component. Driver downloads take effect on the next boot.
 
 Earlier opt-ins made with `luminus-features enable nvidia`, or with the `luminusos.nvidia=1` kernel argument, move to the `updatectl` setting on the first boot. That first boot uses `nouveau` until the driver is downloaded; reboot once more afterwards.
 

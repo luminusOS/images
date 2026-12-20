@@ -240,6 +240,11 @@ class HandoffValidationTests(unittest.TestCase):
         self.write_record()
         self.assert_rejected("handoff status is not loaded")
 
+    def test_driver_must_match_the_loaded_revision(self):
+        self.record["driver"] = "625.12.34"
+        self.write_record()
+        self.assert_rejected("invalid handoff identity")
+
     def test_revision_cannot_escape_the_store(self):
         self.record["revision"] = "../.."
         self.write_record()

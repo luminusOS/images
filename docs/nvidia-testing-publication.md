@@ -121,13 +121,24 @@ a complete legacy publication keeps that publication and only updates the
 `sysupdate` layout, after checking it the way a host would. The job summary says
 so: hosts reading the legacy layout stay on the older driver for that image.
 
+A driver release starts its own revision sequence. Update the approved driver
+recipe and its input digests together. A packaging fix increments the revision
+of the existing driver. Both can reuse the same Workstation target when the
+kernel, architecture, Fedora major version and module signing certificate
+still match. Hosts verify the driver version against the signed binding,
+manifest and archive before loading the firmware.
+
 Publish a candidate before building the next one. Two candidates built from the
 same index take the same number, and the second is rejected.
 
 ## Index expiry
 
-`systemd-sysupdate` refuses an index whose `BEST-BEFORE` date has passed. The
-`Refresh NVIDIA testing indexes` workflow runs weekly and moves the date 30 days
+`systemd-sysupdate` stops accepting an index at 00:00 UTC on its `BEST-BEFORE`
+date. Publication and renewal check this deadline again before writing. The
+marker uses the SHA-256 of an empty file. Renewal also replaces the zero hash
+on older signed indexes while preserving every revision and file digest.
+
+The `Refresh NVIDIA testing indexes` workflow runs weekly and moves the date 30 days
 ahead without changing what the index lists. Each of its three jobs waits for
 the approval of its environment, so a run left unapproved renews nothing. Every
 index under `sysupdate/testing/nvidia/` is renewed; delete an index to retire its

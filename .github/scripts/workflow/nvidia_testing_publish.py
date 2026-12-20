@@ -331,7 +331,7 @@ def verify_sysupdate(args, unpacked, source, verified, work, snapshot):
         raise ValueError("SHA256SUMS lacks BEST-BEFORE")
     if (
         datetime.date.fromisoformat(best_before)
-        < datetime.datetime.now(datetime.UTC).date()
+        <= datetime.datetime.now(datetime.UTC).date()
     ):
         raise ValueError("SHA256SUMS BEST-BEFORE is expired")
     rev_dir = handoff.revision_dir_name(binding["driver_version"], binding["revision"])

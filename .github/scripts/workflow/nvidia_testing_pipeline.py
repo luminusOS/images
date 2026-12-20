@@ -21,7 +21,8 @@ import nvidia_early as early
 import nvidia_module_signer as signer
 import nvidia_pair_manifest as pair
 
-FIRMWARE = "nvidia-firmware-ga10x-620.70.06.tar.gz"
+RUNTIME = f"nvidia-runtime-{early.DRIVER}.tar.gz"
+FIRMWARE = f"nvidia-firmware-ga10x-{early.DRIVER}.tar.gz"
 SOURCE = "source-and-notices.tar.gz"
 
 

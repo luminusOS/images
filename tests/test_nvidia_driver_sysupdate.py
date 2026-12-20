@@ -72,6 +72,23 @@ class DefinitionTests(unittest.TestCase):
                     path.read_text(),
                 )
 
+    def test_testing_replaces_import_keys_and_defers_activation_to_boot(self):
+        recipe = (ROOT / "editions/workstation/Containerfile").read_text()
+        start = recipe.index("testing:0|testing:1)")
+        install = recipe[start : recipe.index("*) exit 1 ;;", start)]
+        self.assertIn(
+            f"install -m 0644 {KEYRING} /usr/lib/systemd/import-pubring.pgp",
+            install,
+        )
+        self.assertIn(
+            "systemd-sysupdate-notify-sysext.socket",
+            install.split("systemctl mask ", 1)[1],
+        )
+        self.assertIn("sha256sum < /usr/lib/systemd/import-pubring.pgp", recipe)
+        self.assertIn(
+            "systemctl is-enabled systemd-sysupdate-notify-sysext.socket", recipe
+        )
+
     def test_stable_images_do_not_install_the_feature(self):
         recipe = (ROOT / "editions/workstation/Containerfile").read_text()
         stable = recipe.index("stable:0) ;;")
@@ -161,11 +178,11 @@ class FetchTests(unittest.TestCase):
     def stored(self, kernel):
         (self.store / kernel).mkdir(parents=True)
 
-    def run_fetch(self):
+    def run_fetch(self, definitions=DEFINITIONS):
         argv = [
             str(FETCH),
             "--definitions",
-            str(DEFINITIONS),
+            str(definitions),
             "--store",
             str(self.store),
             "--sysroot",
@@ -215,6 +232,20 @@ class FetchTests(unittest.TestCase):
             self.assertFalse(
                 [text for text in files.values() if "%v" in text],
             )
+
+    def test_prefetch_ignores_a_different_feature_with_the_same_prefix(self):
+        (self.root / "enabled").touch()
+        definitions = self.root / "definitions"
+        definitions.mkdir()
+        for source in (*DEFINITIONS.glob("*.transfer"), *DEFINITIONS.glob("*.feature")):
+            (definitions / source.name).symlink_to(source)
+        (definitions / "60-nvidia-driver-tools.transfer").write_text(
+            "[Transfer]\nFeatures=nvidia-driver-tools\n"
+        )
+        code, downloads, err = self.run_fetch(definitions)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.kernels(downloads), [self.running])
+        self.assertNotIn("60-nvidia-driver-tools.transfer", downloads[0])
 
     def test_downloads_protect_the_pinned_revision(self):
         (self.root / "enabled").touch()
