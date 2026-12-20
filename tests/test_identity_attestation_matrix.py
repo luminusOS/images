@@ -190,7 +190,10 @@ class IdentityAttestationMatrix(unittest.TestCase):
         self.assertEqual(producer.repository_id, int(REPO_ID))
         self.assertEqual(producer.repository, NEW)
         self.assertEqual(producer.workflow_ref, f"{NEW}/{WORKFLOW}@{REF}")
-        self.assertEqual(feature_policy.ADMISSIONS, {})
+        self.assertNotIn(
+            "nvidia-driver",
+            {entry.feature_id for entry in feature_policy.ADMISSIONS.values()},
+        )
         with self.assertRaises(ValueError):
             feature_policy.require_producer(
                 "nvidia-driver",

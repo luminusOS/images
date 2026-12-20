@@ -161,10 +161,22 @@ class TestingFeaturePolicyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 policy.admission_for("unknown")
 
-    def test_no_candidate_or_target_attempt_is_implicitly_authorized(self):
-        self.assertEqual(policy.ADMISSIONS, {})
-        with self.assertRaises(ValueError):
-            policy.admission_for("example")
+    def test_snapd_preview_pins_one_attempt_without_allowing_publication(self):
+        name = "snapd-50557676790-1"
+        self.assertEqual(set(policy.ADMISSIONS), {name})
+        image, target, identity = policy.admission_for(name)
+        self.assertEqual((image["run_id"], image["run_attempt"]), (50073010371, 2))
+        self.assertEqual(
+            (target["target_run_id"], target["target_run_attempt"]),
+            ("50081777409", "1"),
+        )
+        self.assertEqual(identity["feature"], "snapd")
+        producer = identity["producer"]
+        self.assertEqual((producer["run_id"], producer["attempt"]), (50557676790, 1))
+        with self.assertRaisesRegex(ValueError, "unapproved admission"):
+            policy.admission_for("snapd-50557676790-2")
+        with self.assertRaisesRegex(ValueError, "unapproved publication"):
+            policy.publication_for(name)
 
     def test_cli_emits_only_trusted_repository_identity_after_validation(self):
         script = Path(policy.__file__)

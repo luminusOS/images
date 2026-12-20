@@ -116,7 +116,7 @@ class AdmissionBoundaryTests(unittest.TestCase):
             local_verification_composition.require_signing_gate()
 
     def test_unknown_admission_before_evidence_or_relay_io(self):
-        self.assertEqual(testing_feature_policy.ADMISSIONS, {})
+        self.assertNotIn("unknown", testing_feature_policy.ADMISSIONS)
         with self.assertRaisesRegex(ValueError, "unapproved admission"):
             hosted_feature_preflight.verify_producer("unknown", NoIO(), NoIO())
         with (
