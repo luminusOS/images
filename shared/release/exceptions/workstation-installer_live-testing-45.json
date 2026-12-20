@@ -1348,6 +1348,890 @@
       "reason": "stdlib go1.27rc2-X:nodwarf5 embedded in Fedora-built /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; grype reports a fix in 1.26.9, 1.27.2. Bodhi has no newer Fedora 45 go-l2tp build. Exposure: go-l2tp ships no systemd units; required only by NetworkManager-l2tp-1.52.6-1.fc45 and not started by default. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
+      "advisory": "CVE-2026-97044",
+      "binary": {
+        "path": "/usr/bin/kl2tpd",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "4c74f29bdafc256a8ac2cac124a9b49ff229296baef69a0deb2dcddc92ddabe2"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-l2tp-20261220-testing-45.triage.md",
+          "sha256": "b05e29c95ac7e360551b0c173a1f7aaf5848921c388a14dee4ff4ce5eb79693a",
+          "size_bytes": 2136
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27rc2-X:nodwarf5",
+      "reason": "/usr/bin/kl2tpd embeds Go 1.27rc2. Fedora 45 still ships go-l2tp 0.1.8-5 without the Go 1.27.5 fix. Limit this testing exception to the matched binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97044",
+      "binary": {
+        "path": "/usr/bin/kpppoed",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "52cc6bc81a7a8d6dc1c03a6bd296af1f7c50d58618ad5bbb14e468a0bb7e4776"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-l2tp-20261220-testing-45.triage.md",
+          "sha256": "b05e29c95ac7e360551b0c173a1f7aaf5848921c388a14dee4ff4ce5eb79693a",
+          "size_bytes": 2136
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27rc2-X:nodwarf5",
+      "reason": "/usr/bin/kpppoed embeds Go 1.27rc2. Fedora 45 still ships go-l2tp 0.1.8-5 without the Go 1.27.5 fix. Limit this testing exception to the matched binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97044",
+      "binary": {
+        "path": "/usr/bin/ql2tpd",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "e0c0ddbd63bfe1ce3a8a331343027b52c4c093c43ca75e11ce364c45e97c30b2"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-l2tp-20261220-testing-45.triage.md",
+          "sha256": "b05e29c95ac7e360551b0c173a1f7aaf5848921c388a14dee4ff4ce5eb79693a",
+          "size_bytes": 2136
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27rc2-X:nodwarf5",
+      "reason": "/usr/bin/ql2tpd embeds Go 1.27rc2. Fedora 45 still ships go-l2tp 0.1.8-5 without the Go 1.27.5 fix. Limit this testing exception to the matched binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97044",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/b5/3bb367ec23a398b8fb3fbcfcc5fe890185a6fa5280e91ce501842f1853611a.file",
+        "path": "/usr/bin/podman",
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "5e7724e263bb3523fec5d78495ea43eb9ca36d5b6e79a55981ddc09425f5572a"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/bin/podman embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97044",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/8f/63d9016d8d9c9d1d103271d56f69dd052b9bc879c3fcbf5f80f7f60a1f2fb9.file",
+        "path": "/usr/bin/skopeo",
+        "rpm_nevra": "skopeo-1:1.25.1-2.fc45.x86_64",
+        "sha256": "0e6ca9bfd1fb368914e1a02f39f9c2a698c5c0d8b2dc37a7953113d27ef633f0"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/bin/skopeo embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97044",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/49/df9aa8a761f5ad1344273d4b80175038ad71b0af8498c8999ca74668595e00.file",
+        "path": "/usr/bin/toolbox",
+        "rpm_nevra": "toolbox-0.4-1.fc45.x86_64",
+        "sha256": "8a41f69deec74479a60a513d56ed1746b55d9e58158287c1f8922273c2da0c7a"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/bin/toolbox embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97044",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/ed/ac5ee3080f863fb18f2523fe266680050e4c2b7f63f30cf033c3387528beb2.file",
+        "path": "/usr/libexec/podman/quadlet",
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "a5819a59a553f9e567beb9a7b5b07bf3931eaf3fa90b52be93820dccd05dae24"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/libexec/podman/quadlet embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97044",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/98/358c07f8a97b80a9ec0e256b5b8bda81c4f5375cb06d6bdaf4811862b41be1.file",
+        "path": "/usr/libexec/podman/rootlessport",
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "4a0b2101867cd41999641c9088812e79e1c52770ae3483815e0a7c053e7e6614"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/libexec/podman/rootlessport embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97047",
+      "binary": {
+        "path": "/usr/bin/kl2tpd",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "4c74f29bdafc256a8ac2cac124a9b49ff229296baef69a0deb2dcddc92ddabe2"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-l2tp-20261220-testing-45.triage.md",
+          "sha256": "b05e29c95ac7e360551b0c173a1f7aaf5848921c388a14dee4ff4ce5eb79693a",
+          "size_bytes": 2136
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27rc2-X:nodwarf5",
+      "reason": "/usr/bin/kl2tpd embeds Go 1.27rc2. Fedora 45 still ships go-l2tp 0.1.8-5 without the Go 1.27.5 fix. Limit this testing exception to the matched binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97047",
+      "binary": {
+        "path": "/usr/bin/kpppoed",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "52cc6bc81a7a8d6dc1c03a6bd296af1f7c50d58618ad5bbb14e468a0bb7e4776"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-l2tp-20261220-testing-45.triage.md",
+          "sha256": "b05e29c95ac7e360551b0c173a1f7aaf5848921c388a14dee4ff4ce5eb79693a",
+          "size_bytes": 2136
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27rc2-X:nodwarf5",
+      "reason": "/usr/bin/kpppoed embeds Go 1.27rc2. Fedora 45 still ships go-l2tp 0.1.8-5 without the Go 1.27.5 fix. Limit this testing exception to the matched binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97047",
+      "binary": {
+        "path": "/usr/bin/ql2tpd",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "e0c0ddbd63bfe1ce3a8a331343027b52c4c093c43ca75e11ce364c45e97c30b2"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-l2tp-20261220-testing-45.triage.md",
+          "sha256": "b05e29c95ac7e360551b0c173a1f7aaf5848921c388a14dee4ff4ce5eb79693a",
+          "size_bytes": 2136
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27rc2-X:nodwarf5",
+      "reason": "/usr/bin/ql2tpd embeds Go 1.27rc2. Fedora 45 still ships go-l2tp 0.1.8-5 without the Go 1.27.5 fix. Limit this testing exception to the matched binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97047",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/b5/3bb367ec23a398b8fb3fbcfcc5fe890185a6fa5280e91ce501842f1853611a.file",
+        "path": "/usr/bin/podman",
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "5e7724e263bb3523fec5d78495ea43eb9ca36d5b6e79a55981ddc09425f5572a"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/bin/podman embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97047",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/8f/63d9016d8d9c9d1d103271d56f69dd052b9bc879c3fcbf5f80f7f60a1f2fb9.file",
+        "path": "/usr/bin/skopeo",
+        "rpm_nevra": "skopeo-1:1.25.1-2.fc45.x86_64",
+        "sha256": "0e6ca9bfd1fb368914e1a02f39f9c2a698c5c0d8b2dc37a7953113d27ef633f0"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/bin/skopeo embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97047",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/49/df9aa8a761f5ad1344273d4b80175038ad71b0af8498c8999ca74668595e00.file",
+        "path": "/usr/bin/toolbox",
+        "rpm_nevra": "toolbox-0.4-1.fc45.x86_64",
+        "sha256": "8a41f69deec74479a60a513d56ed1746b55d9e58158287c1f8922273c2da0c7a"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/bin/toolbox embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97047",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/ed/ac5ee3080f863fb18f2523fe266680050e4c2b7f63f30cf033c3387528beb2.file",
+        "path": "/usr/libexec/podman/quadlet",
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "a5819a59a553f9e567beb9a7b5b07bf3931eaf3fa90b52be93820dccd05dae24"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/libexec/podman/quadlet embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97047",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/98/358c07f8a97b80a9ec0e256b5b8bda81c4f5375cb06d6bdaf4811862b41be1.file",
+        "path": "/usr/libexec/podman/rootlessport",
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "4a0b2101867cd41999641c9088812e79e1c52770ae3483815e0a7c053e7e6614"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/libexec/podman/rootlessport embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97048",
+      "binary": {
+        "path": "/usr/bin/kl2tpd",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "4c74f29bdafc256a8ac2cac124a9b49ff229296baef69a0deb2dcddc92ddabe2"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-l2tp-20261220-testing-45.triage.md",
+          "sha256": "b05e29c95ac7e360551b0c173a1f7aaf5848921c388a14dee4ff4ce5eb79693a",
+          "size_bytes": 2136
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27rc2-X:nodwarf5",
+      "reason": "/usr/bin/kl2tpd embeds Go 1.27rc2. Fedora 45 still ships go-l2tp 0.1.8-5 without the Go 1.27.5 fix. Limit this testing exception to the matched binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97048",
+      "binary": {
+        "path": "/usr/bin/kpppoed",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "52cc6bc81a7a8d6dc1c03a6bd296af1f7c50d58618ad5bbb14e468a0bb7e4776"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-l2tp-20261220-testing-45.triage.md",
+          "sha256": "b05e29c95ac7e360551b0c173a1f7aaf5848921c388a14dee4ff4ce5eb79693a",
+          "size_bytes": 2136
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27rc2-X:nodwarf5",
+      "reason": "/usr/bin/kpppoed embeds Go 1.27rc2. Fedora 45 still ships go-l2tp 0.1.8-5 without the Go 1.27.5 fix. Limit this testing exception to the matched binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97048",
+      "binary": {
+        "path": "/usr/bin/ql2tpd",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "e0c0ddbd63bfe1ce3a8a331343027b52c4c093c43ca75e11ce364c45e97c30b2"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-l2tp-20261220-testing-45.triage.md",
+          "sha256": "b05e29c95ac7e360551b0c173a1f7aaf5848921c388a14dee4ff4ce5eb79693a",
+          "size_bytes": 2136
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27rc2-X:nodwarf5",
+      "reason": "/usr/bin/ql2tpd embeds Go 1.27rc2. Fedora 45 still ships go-l2tp 0.1.8-5 without the Go 1.27.5 fix. Limit this testing exception to the matched binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97048",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/b5/3bb367ec23a398b8fb3fbcfcc5fe890185a6fa5280e91ce501842f1853611a.file",
+        "path": "/usr/bin/podman",
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "5e7724e263bb3523fec5d78495ea43eb9ca36d5b6e79a55981ddc09425f5572a"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/bin/podman embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97048",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/8f/63d9016d8d9c9d1d103271d56f69dd052b9bc879c3fcbf5f80f7f60a1f2fb9.file",
+        "path": "/usr/bin/skopeo",
+        "rpm_nevra": "skopeo-1:1.25.1-2.fc45.x86_64",
+        "sha256": "0e6ca9bfd1fb368914e1a02f39f9c2a698c5c0d8b2dc37a7953113d27ef633f0"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/bin/skopeo embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97048",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/49/df9aa8a761f5ad1344273d4b80175038ad71b0af8498c8999ca74668595e00.file",
+        "path": "/usr/bin/toolbox",
+        "rpm_nevra": "toolbox-0.4-1.fc45.x86_64",
+        "sha256": "8a41f69deec74479a60a513d56ed1746b55d9e58158287c1f8922273c2da0c7a"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/bin/toolbox embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97048",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/ed/ac5ee3080f863fb18f2523fe266680050e4c2b7f63f30cf033c3387528beb2.file",
+        "path": "/usr/libexec/podman/quadlet",
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "a5819a59a553f9e567beb9a7b5b07bf3931eaf3fa90b52be93820dccd05dae24"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/libexec/podman/quadlet embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97048",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/98/358c07f8a97b80a9ec0e256b5b8bda81c4f5375cb06d6bdaf4811862b41be1.file",
+        "path": "/usr/libexec/podman/rootlessport",
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "4a0b2101867cd41999641c9088812e79e1c52770ae3483815e0a7c053e7e6614"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/libexec/podman/rootlessport embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97050",
+      "binary": {
+        "path": "/usr/bin/kl2tpd",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "4c74f29bdafc256a8ac2cac124a9b49ff229296baef69a0deb2dcddc92ddabe2"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-l2tp-20261220-testing-45.triage.md",
+          "sha256": "b05e29c95ac7e360551b0c173a1f7aaf5848921c388a14dee4ff4ce5eb79693a",
+          "size_bytes": 2136
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27rc2-X:nodwarf5",
+      "reason": "/usr/bin/kl2tpd embeds Go 1.27rc2. Fedora 45 still ships go-l2tp 0.1.8-5 without the Go 1.27.5 fix. Limit this testing exception to the matched binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97050",
+      "binary": {
+        "path": "/usr/bin/kpppoed",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "52cc6bc81a7a8d6dc1c03a6bd296af1f7c50d58618ad5bbb14e468a0bb7e4776"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-l2tp-20261220-testing-45.triage.md",
+          "sha256": "b05e29c95ac7e360551b0c173a1f7aaf5848921c388a14dee4ff4ce5eb79693a",
+          "size_bytes": 2136
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27rc2-X:nodwarf5",
+      "reason": "/usr/bin/kpppoed embeds Go 1.27rc2. Fedora 45 still ships go-l2tp 0.1.8-5 without the Go 1.27.5 fix. Limit this testing exception to the matched binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97050",
+      "binary": {
+        "path": "/usr/bin/ql2tpd",
+        "rpm_nevra": "go-l2tp-0.1.8-5.fc45.x86_64",
+        "sha256": "e0c0ddbd63bfe1ce3a8a331343027b52c4c093c43ca75e11ce364c45e97c30b2"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-l2tp-20261220-testing-45.triage.md",
+          "sha256": "b05e29c95ac7e360551b0c173a1f7aaf5848921c388a14dee4ff4ce5eb79693a",
+          "size_bytes": 2136
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27rc2-X:nodwarf5",
+      "reason": "/usr/bin/ql2tpd embeds Go 1.27rc2. Fedora 45 still ships go-l2tp 0.1.8-5 without the Go 1.27.5 fix. Limit this testing exception to the matched binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97050",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/b5/3bb367ec23a398b8fb3fbcfcc5fe890185a6fa5280e91ce501842f1853611a.file",
+        "path": "/usr/bin/podman",
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "5e7724e263bb3523fec5d78495ea43eb9ca36d5b6e79a55981ddc09425f5572a"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/bin/podman embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97050",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/8f/63d9016d8d9c9d1d103271d56f69dd052b9bc879c3fcbf5f80f7f60a1f2fb9.file",
+        "path": "/usr/bin/skopeo",
+        "rpm_nevra": "skopeo-1:1.25.1-2.fc45.x86_64",
+        "sha256": "0e6ca9bfd1fb368914e1a02f39f9c2a698c5c0d8b2dc37a7953113d27ef633f0"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/bin/skopeo embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97050",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/49/df9aa8a761f5ad1344273d4b80175038ad71b0af8498c8999ca74668595e00.file",
+        "path": "/usr/bin/toolbox",
+        "rpm_nevra": "toolbox-0.4-1.fc45.x86_64",
+        "sha256": "8a41f69deec74479a60a513d56ed1746b55d9e58158287c1f8922273c2da0c7a"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/bin/toolbox embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97050",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/ed/ac5ee3080f863fb18f2523fe266680050e4c2b7f63f30cf033c3387528beb2.file",
+        "path": "/usr/libexec/podman/quadlet",
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "a5819a59a553f9e567beb9a7b5b07bf3931eaf3fa90b52be93820dccd05dae24"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/libexec/podman/quadlet embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
+      "advisory": "CVE-2026-97050",
+      "binary": {
+        "ostree_object": "/sysroot/ostree/repo/objects/98/358c07f8a97b80a9ec0e256b5b8bda81c4f5375cb06d6bdaf4811862b41be1.file",
+        "path": "/usr/libexec/podman/rootlessport",
+        "rpm_nevra": "podman-5:6.2.1-1.fc45.x86_64",
+        "sha256": "4a0b2101867cd41999641c9088812e79e1c52770ae3483815e0a7c053e7e6614"
+      },
+      "channel": "testing",
+      "classification": "accepted_risk",
+      "component_scope": "installer_live",
+      "component_type": "embedded_go",
+      "edition": "workstation",
+      "evidence": [
+        {
+          "path": "go-stdlib-20261220-testing-45.triage.md",
+          "sha256": "ddf7458db927320560371c247803892691199f6cddbc88df05c8a9b9813741be",
+          "size_bytes": 2555
+        }
+      ],
+      "expires_at": "2027-01-19T00:00:00Z",
+      "fedora": "45",
+      "issued_at": "2026-12-20T00:00:00Z",
+      "owner": "leandromqrs",
+      "package": "stdlib",
+      "package_version": "go1.27.4-X:nodwarf5",
+      "reason": "/usr/libexec/podman/rootlessport embeds Go 1.27.4. Fedora 45 has no rebuild with the Go 1.27.5 fix as of 2026-12-20. Limit the risk to this testing binary for 30 days or until a fixed build replaces it."
+    },
+    {
       "advisory": "GHSA-4374-p667-p6c8",
       "binary": {
         "path": "/usr/bin/kl2tpd",
