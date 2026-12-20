@@ -686,6 +686,20 @@ flowchart TD
 
 The workstation image records `SYSEXT_LEVEL` alongside `IMAGE_VERSION` and generates offline discovery metadata from `editions/workstation/features/`. The lab verifies a signed extension against the exact build digest and keeps discovery separate from the stock sysupdate timers. The `dummy` fixture exists to exercise this contract. The pull request lab uses disposable images and signing keys; it does not publish a snapshot or run in a release environment.
 
+### Optional driver updates
+
+The [driver roadmap](https://github.com/luminusOS/images/issues/217) keeps OS updates in `bootc`. Workstation uses the optional host feature `nvidia-driver` in place of the separate `component:nvidia` proposed in [#216](https://github.com/luminusOS/images/issues/216). On systemd 262, [updatectl enable](https://www.freedesktop.org/software/systemd/man/262/updatectl.html) selects host features. This lets users run `sudo updatectl enable nvidia-driver --now` and select snapd independently. The host has no OS transfers. Each NVIDIA transfer writes only to the driver store.
+
+Testing images stage signed driver revisions under `/var/lib/luminusos/nvidia/sysupdate/<kernel>/`. A Workstation rebuild can reuse a revision when the kernel release, architecture, Fedora major version, channel and module signing certificate still match. A new driver or packaging fix can use the same Workstation build. The [publication workflow](docs/nvidia-testing-publication.md) retains the older image-specific layout for existing clients.
+
+Both the sysupdate services and the default systemd import keyring use the LuminusOS key. The signed index authenticates the download. At boot the signed binding authenticates the files independently of the current index. The loader checks that the revision, manifest and firmware directory name agree on the driver version. Workstation masks the sysext notification socket so an update cannot replace the userspace libraries under a running kernel module.
+
+The fetch service checks the running and staged kernels, and keeps the rollback deployment's files. A pin can select a retained revision. Boot can try another revision or return to Nouveau until the first NVIDIA module loads. After that point it stops on failure to avoid mixing modules from different revisions.
+
+### Hardware feature commands
+
+Keep `luminus-features` for generic extensions and synchronous snapd operations as discussed in [#219](https://github.com/luminusOS/images/issues/219). The validation driver uses `list`, `enable dummy` and `status` to test the exact-build contract. The snapd commands wait for activation or withdrawal and report service failures. Removing the command would leave the shared `sysext` implementation in place because the boot units also use it. Revisit removal when the replacement can report those outcomes and the validation driver and both image recipes have migrated.
+
 ### Snapd on testing images
 
 The Fedora 45 x86-64 Workstation build installs a disabled `snapd.feature`, a systemd path unit and the [pinned upstream recipe](https://github.com/luminusOS/system-extensions/tree/b1c7f2de67693085e8dc4a5249a43271a8338d0d/extensions/snapd). The installer verifies each source digest. No snapd RPM, executable or active snapd policy is installed by the image build. The small CIL rule preserves the SELinux type of the sysupdate selection file across relabels.

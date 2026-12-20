@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import test_nvidia_initramfs_load as fixtures
 import test_nvidia_initramfs_verify as verifier_fixtures
@@ -45,6 +46,15 @@ class LoadActivationTests(unittest.TestCase):
         result = self.run_loader()
         self.assertEqual(result.returncode, 1)
         self.assertIn("invalid driver binding", result.stderr)
+        self.assertFalse((self.handoff / "handoff.json").exists())
+
+    def test_wrong_firmware_version_never_loads_modules(self):
+        self.revision = "rev_625.12.34-1"
+        with mock.patch.object(fixtures.early, "DRIVER", "625.12.34"):
+            self.write_manifest()
+        result = self.run_loader()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertFalse(self.log.exists())
         self.assertFalse((self.handoff / "handoff.json").exists())
 
     def test_invalid_bindings_never_load_modules(self):
@@ -146,13 +156,34 @@ class LoadActivationTests(unittest.TestCase):
         self.assertEqual(self.activate(store, "test-kernel"), runtime)
 
     def test_signed_verified_revision_loads_and_activates(self):
+        self.verify_and_activate(fixtures.early.DRIVER)
+
+    def test_new_signed_driver_on_the_same_kernel(self):
+        driver = "625.12.34"
+        self.revision = f"rev_{driver}-2"
+        archive = self.snapshot / "early.cpio.gz"
+        archive.unlink()
+        with mock.patch.object(fixtures.early, "DRIVER", driver):
+            fixtures.early.build(
+                self.root / "modules", self.root / "blobs", "test-kernel", archive
+            )
+        self.verify_and_activate(driver)
+        record = json.loads((self.handoff / "handoff.json").read_text())
+        self.assertEqual(record["driver"], driver)
+        self.assertEqual(record["revision"], self.revision)
+        for name in fixtures.early.FIRMWARE:
+            self.assertEqual(
+                (self.firmware / "nvidia" / driver / name).read_bytes(), name.encode()
+            )
+
+    def verify_and_activate(self, driver):
         verifier = verifier_fixtures.VerifyPairTests()
         verifier.setUp()
         try:
             verifier.kernel = "test-kernel"
             bundle, env = verifier.make_bundle()
             shutil.copyfile(self.snapshot / "early.cpio.gz", bundle / "early.cpio.gz")
-            verifier.rebuild_bundle(bundle, env)
+            verifier.rebuild_bundle(bundle, env, driver)
             revision = verifier.store / verifier.kernel / self.revision
             revision.parent.mkdir()
             bundle.rename(revision)

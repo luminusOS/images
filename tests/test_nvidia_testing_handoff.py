@@ -659,7 +659,7 @@ class ArchiveTests(unittest.TestCase):
             )
             self.assertEqual(
                 release.read_text(),
-                "ID=fedora\nVERSION_ID=45\nARCHITECTURE=x86-64\nEXTENSION_RELOAD_MANAGER=1\n",
+                "ID=fedora\nIMAGE_ID=luminusos\nVERSION_ID=45\nARCHITECTURE=x86-64\nEXTENSION_RELOAD_MANAGER=1\n",
             )
 
     def test_runtime_permissions_and_file_contexts_under_umask_077(self):
@@ -794,7 +794,11 @@ class ArchiveTests(unittest.TestCase):
                 ],
                 text=True,
             )
+            self.assertIn("ID=fedora\n", release_text)
+            self.assertIn("IMAGE_ID=luminusos\n", release_text)
+            self.assertIn("VERSION_ID=45\n", release_text)
             self.assertIn("ARCHITECTURE=x86-64\n", release_text)
+            self.assertNotIn("SYSEXT_LEVEL=", release_text)
 
             data = output.read_bytes()
             magic, _csum, _compat, blkszbits = struct.unpack_from("<IIIB", data, 1024)
@@ -883,11 +887,16 @@ class ArchiveTests(unittest.TestCase):
                 self.assertEqual(selinux, expected_label, path)
 
     def test_canonical_runtime_wrapper_and_metadata(self):
+        for version in ("620.70.06", "625.12"):
+            with self.subTest(driver=version):
+                self.check_runtime_wrapper(version)
+
+    def check_runtime_wrapper(self, driver):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            archive = root / "nvidia-runtime-620.70.06.tar.gz"
+            wrapper = f"nvidia-runtime-{driver}"
+            archive = root / f"{wrapper}.tar.gz"
             with tarfile.open(archive, "w:gz") as tar:
-                wrapper = "nvidia-runtime-620.70.06"
                 for name, data in (
                     (f"{wrapper}/.build-info", b"{}"),
                     (f"{wrapper}/SHA256SUMS", b""),
@@ -1262,6 +1271,7 @@ class SignStageTests(unittest.TestCase):
                 release_text = release.read_text()
                 self.assertNotIn("SYSEXT_LEVEL=", release_text)
                 self.assertIn("ID=fedora\n", release_text)
+                self.assertIn("IMAGE_ID=luminusos\n", release_text)
                 self.assertIn("VERSION_ID=45\n", release_text)
                 self.assertIn("ARCHITECTURE=x86-64\n", release_text)
                 Path(command[-2]).write_bytes(
@@ -1565,7 +1575,7 @@ class SysupdateIndexTests(unittest.TestCase):
         lines1 = sums1.decode("ascii").splitlines()
         self.assertEqual(
             lines1[0],
-            f"{'0' * 64}  BEST-BEFORE-2027-01-08",
+            f"{hashlib.sha256(b'').hexdigest()}  BEST-BEFORE-2027-01-08",
         )
         bb1, parsed1 = handoff.parse_sysupdate_sums(sums1)
         self.assertEqual(bb1, "2027-01-08")

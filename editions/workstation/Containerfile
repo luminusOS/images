@@ -239,8 +239,10 @@ RUN --mount=type=bind,from=ctx-sysext,source=/,target=/ctx,ro \
            set -- "$@" -i /ctx/snapd/luminusos-snapd.cil && \
            systemctl enable luminusos-snapd.path luminusos-snapd.service || exit 1; \
          fi && \
+         install -m 0644 /usr/share/luminusos/sysupdate/luminusos.pgp /usr/lib/systemd/import-pubring.pgp && \
          semodule -n "$@" && \
-         systemctl mask systemd-sysupdate-reboot.timer systemd-sysupdate-reboot.service ;; \
+         systemctl mask systemd-sysupdate-reboot.timer systemd-sysupdate-reboot.service \
+           systemd-sysupdate-notify-sysext.socket ;; \
       *) exit 1 ;; \
     esac
 COPY shared/trust/ /
@@ -398,6 +400,8 @@ RUN set -eux; \
       systemctl is-enabled luminusos-nvidia-fetch.timer && \
       systemctl is-enabled luminusos-nvidia-fetch.path && \
       test -f /usr/lib/systemd/system/systemd-sysupdated.service.d/50-luminusos-keyring.conf && \
+      test "$(sha256sum < /usr/lib/systemd/import-pubring.pgp)" = "$(sha256sum < /usr/share/luminusos/sysupdate/luminusos.pgp)" && \
+      test "$(systemctl is-enabled systemd-sysupdate-notify-sysext.socket 2>/dev/null)" = masked && \
       test "$(systemctl is-enabled systemd-sysupdate-reboot.timer 2>/dev/null)" = masked; \
     else \
       test ! -e /usr/lib/sysupdate.d && \

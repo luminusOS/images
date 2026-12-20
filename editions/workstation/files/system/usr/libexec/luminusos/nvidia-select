@@ -123,6 +123,7 @@ protect_pin() {
     pin=${BASH_REMATCH[1]}
     for conf in "$root"/usr/lib/sysupdate.d/*nvidia-driver*.transfer; do
         [[ -f $conf ]] || continue
+        grep -Fxq 'Features=nvidia-driver' "$conf" || continue
         dir=$root/run/sysupdate.d/${conf##*/}.d
         mkdir -p -m 0755 -- "$dir" &&
             printf '[Transfer]\nProtectVersion=%s\n' "$pin" > "$dir/50-luminusos-pin.conf" ||

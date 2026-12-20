@@ -43,7 +43,8 @@ ARCH_TO_SYSUPDATE = {"x86_64": "x86-64"}
 ZERO_HASH = "0" * 64
 EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 MAX_INDEX_BYTES = 1 << 20
-REV_DIR_RE = re.compile(r"rev_([0-9]+\.[0-9]+(?:\.[0-9]+)*)-([1-9][0-9]*)")
+DRIVER_VERSION_PATTERN = r"[0-9]+(?:\.[0-9]+)+"
+REV_DIR_RE = re.compile(rf"rev_({DRIVER_VERSION_PATTERN})-([1-9][0-9]*)")
 BEST_BEFORE_RE = re.compile(r"BEST-BEFORE-([0-9]{4}-[0-9]{2}-[0-9]{2})")
 CERTIFICATE_SHA256 = "2ca997dfbf07eb866a9ff4bfde37c3980243712f02e399420aea38c6acb9eebc"
 RUNTIME_FILE_CONTEXTS = (
@@ -265,7 +266,7 @@ def prepare_runtime(archive: Path, tree: Path, output: Path, version: str) -> No
         ):
             entries = tar.getmembers()
             driver = re.fullmatch(
-                r"nvidia-runtime-([0-9]+\.[0-9]+\.[0-9]+)\.tar\.gz", archive.name
+                rf"nvidia-runtime-({DRIVER_VERSION_PATTERN})\.tar\.gz", archive.name
             )
             wrapper = f"nvidia-runtime-{driver.group(1)}" if driver else None
             normalized = []
@@ -388,7 +389,7 @@ def prepare_runtime(archive: Path, tree: Path, output: Path, version: str) -> No
         release_file = release / "extension-release.luminus-nvidia"
         os_version_id = version.split(".", 1)[0]
         release_file.write_text(
-            f"ID=fedora\nVERSION_ID={os_version_id}\n"
+            f"ID=fedora\nIMAGE_ID=luminusos\nVERSION_ID={os_version_id}\n"
             "ARCHITECTURE=x86-64\nEXTENSION_RELOAD_MANAGER=1\n",
             encoding="utf-8",
         )
@@ -604,7 +605,7 @@ def cmd_sign_and_stage(args: argparse.Namespace) -> None:
             target,
         )
         source = directory / pipeline.SOURCE
-        runtime_archive = directory / "nvidia-runtime-620.70.06.tar.gz"
+        runtime_archive = directory / pipeline.RUNTIME
         with (
             relay_archive.private_archive(
                 archive, target, record, max_size=contract.MAX_ARCHIVE_BYTES
@@ -733,7 +734,7 @@ def sysupdate_prefix(
 def revision_dir_name(driver_version: str, revision: int) -> str:
     if (
         not isinstance(driver_version, str)
-        or not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)*", driver_version)
+        or not re.fullmatch(DRIVER_VERSION_PATTERN, driver_version)
         or type(revision) is not int
         or not 1 <= revision <= 999999
     ):
@@ -799,6 +800,10 @@ def parse_sysupdate_sums(raw: bytes) -> tuple[str | None, dict[str, dict[str, st
     return best_before, revisions
 
 
+def best_before_line(expiry: datetime.date) -> str:
+    return f"{EMPTY_SHA256}  BEST-BEFORE-{expiry.isoformat()}\n"
+
+
 def merge_sysupdate_sums(
     new_rev_dir: str,
     new_hashes: dict[str, str],
@@ -837,7 +842,7 @@ def merge_sysupdate_sums(
         best_before = datetime.datetime.now(datetime.UTC).date() + datetime.timedelta(
             days=DEFAULT_BEST_BEFORE_DAYS
         )
-    lines = [f"{ZERO_HASH}  BEST-BEFORE-{best_before.isoformat()}\n"]
+    lines = [best_before_line(best_before)]
     entries = sorted(
         (f"{rev_dir}/{name}", revisions[rev_dir][name])
         for rev_dir in kept_revs

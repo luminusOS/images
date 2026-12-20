@@ -363,7 +363,8 @@ def validate_contents(
         or snapshot["schema_version"] != 1
         or snapshot["channel"] != "testing-feature-staging"
         or snapshot["feature"] != "nvidia"
-        or snapshot["driver_version"] != "620.70.06"
+        or not isinstance(snapshot["driver_version"], str)
+        or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", snapshot["driver_version"])
         or snapshot["artifacts"] != [records[name] for name in sorted(NAMES[:4])]
         or snapshot["gpg_key_fingerprint"] not in signers
         or not all(
@@ -517,9 +518,7 @@ def run(args: argparse.Namespace) -> None:
         store_fd = open_directory_path(args.store)
         fds.append(store_fd)
         first, second = (
-            (args.kernel, args.revision)
-            if revision
-            else (args.digest[7:], args.kernel)
+            (args.kernel, args.revision) if revision else (args.digest[7:], args.kernel)
         )
         first_fd = os.open(
             first,

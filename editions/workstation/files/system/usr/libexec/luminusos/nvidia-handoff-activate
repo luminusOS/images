@@ -520,10 +520,11 @@ def read_handoff(directory: int) -> dict[str, str] | None:
         raise ValueError("handoff status is not loaded")
     if not all(isinstance(record[key], str) for key in keys):
         raise ValueError("invalid handoff schema")
+    revision = REVISION.fullmatch(record["revision"])
     if (
-        not REVISION.fullmatch(record["revision"])
+        not revision
         or not SAFE.fullmatch(record["kernel"])
-        or not SAFE.fullmatch(record["driver"])
+        or record["driver"] != revision[1]
         or not HASH.fullmatch(record["runtime_sha256"])
         or not HASH.fullmatch(record["early_sha256"])
     ):

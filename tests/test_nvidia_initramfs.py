@@ -107,7 +107,14 @@ class RealRootSelectionTests(unittest.TestCase):
         return sorted((self.host / "run/sysupdate.d").glob("*/50-luminusos-pin.conf"))
 
     def test_a_pin_is_protected_from_updatectl(self):
-        self.write("usr/lib/sysupdate.d/50-nvidia-driver-a.transfer", "[Transfer]\n")
+        self.write(
+            "usr/lib/sysupdate.d/50-nvidia-driver-a.transfer",
+            "[Transfer]\nFeatures=nvidia-driver\n",
+        )
+        self.write(
+            "usr/lib/sysupdate.d/50-nvidia-driver-tools.transfer",
+            "[Transfer]\nFeatures=nvidia-driver-tools\n",
+        )
         self.write("usr/lib/sysupdate.d/50-other.transfer", "[Transfer]\n")
         self.write("etc/luminusos/nvidia-driver.pin", "rev_620.70.06-1\n")
         self.run_select()
@@ -120,7 +127,10 @@ class RealRootSelectionTests(unittest.TestCase):
         )
 
     def test_an_invalid_pin_writes_nothing(self):
-        self.write("usr/lib/sysupdate.d/50-nvidia-driver-a.transfer", "[Transfer]\n")
+        self.write(
+            "usr/lib/sysupdate.d/50-nvidia-driver-a.transfer",
+            "[Transfer]\nFeatures=nvidia-driver\n",
+        )
         for content in ("", "620.70.06-1\n", "rev_620.70.06-1 *\n"):
             with self.subTest(content=content):
                 self.write("etc/luminusos/nvidia-driver.pin", content)

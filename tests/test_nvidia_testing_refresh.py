@@ -115,6 +115,18 @@ class RefreshTests(RefreshCase):
         self.r2.objects[f"{PUBLIC}sysupdate/stable/nvidia/k/x86-64/c/SHA256SUMS"] = b"x"
         self.assertEqual(self.list(), sorted([self.prefix, other]))
 
+    def test_refresh_normalizes_the_legacy_expiry_marker(self):
+        sums = self.public("SHA256SUMS").replace(
+            handoff.EMPTY_SHA256.encode(), handoff.ZERO_HASH.encode(), 1
+        )
+        self.r2.objects[self.index_path("SHA256SUMS")] = sums
+        self.r2.objects[self.index_path("SHA256SUMS.gpg")] = self.sign(sums)
+        self.sign_indexes()
+        self.apply()
+        self.assertIn(
+            handoff.best_before_line(today(30)).encode(), self.public("SHA256SUMS")
+        )
+
     def test_only_the_expiry_changes_and_writes_are_conditional(self):
         before = self.public("SHA256SUMS")
         etags = [FakeR2.etag(data) for data in self.index()]
@@ -155,7 +167,7 @@ class RefreshTests(RefreshCase):
         self.assertEqual(self.best_before(), today(30).isoformat())
 
     def test_an_expired_index_needs_an_explicit_override(self):
-        self.set_best_before(today(-1))
+        self.set_best_before(today(0))
         with self.assertRaisesRegex(ValueError, "expired"):
             self.sign_indexes()
         shutil.rmtree(self.staged)
@@ -165,6 +177,15 @@ class RefreshTests(RefreshCase):
         self.sign_indexes("--allow-expired", self.prefix)
         self.apply()
         self.assertEqual(self.best_before(), today(30).isoformat())
+
+    def test_a_staged_renewal_cannot_be_applied_after_expiry(self):
+        self.sign_indexes()
+        with (
+            mock.patch.object(refresh, "today", return_value=today(30)),
+            self.assertRaisesRegex(ValueError, "expired"),
+        ):
+            self.apply()
+        self.assertEqual(self.public_puts(), [])
 
     def test_an_index_moved_under_another_prefix_is_not_signed(self):
         for kernel, cert in (

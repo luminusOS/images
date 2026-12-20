@@ -269,7 +269,8 @@ def validate(
         or snapshot["feature"] != "nvidia"
         or snapshot["version"] != args.expected_version
         or snapshot["kernel_release"] != args.expected_kernel
-        or snapshot["driver_version"] != "620.70.06"
+        or not isinstance(snapshot["driver_version"], str)
+        or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", snapshot["driver_version"])
         or snapshot["artifacts"] != [records[name] for name in sorted(ARTIFACTS)]
         or snapshot["gpg_key_fingerprint"] not in signers[0]
         or not all(

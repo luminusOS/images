@@ -23,6 +23,8 @@ from test_nvidia_pair_manifest import KERNEL, VERSION, PairTestCase
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".github/scripts/workflow"))
+import nvidia_early as early
+import nvidia_pair_manifest as pair
 import nvidia_testing_handoff as handoff
 import nvidia_testing_publish as publish
 
@@ -40,6 +42,7 @@ class FakeR2:
     def __init__(self):
         self.objects = {}
         self.puts = []
+        self.gets = []
         self.failing = set()
         self.before_put = {}
         self.page_size = 1000
@@ -92,6 +95,7 @@ class FakeR2:
 
             def do_GET(self):
                 url = urlsplit(self.path)
+                store.gets.append(url.path)
                 if url.query:
                     self.list_objects(url.path.strip("/"), parse_qs(url.query))
                     return
@@ -364,22 +368,6 @@ class PipelineCase(PairTestCase):
     def index(self):
         return self.public("SHA256SUMS"), self.public("SHA256SUMS.gpg")
 
-    def published_revisions(self):
-        return set(handoff.parse_sysupdate_sums(self.public("SHA256SUMS"))[1])
-
-    def public_puts(self):
-        return [item for item in self.r2.puts if item[0].startswith(PUBLIC)]
-
-
-class HostCompatibilityTests(PipelineCase):
-    def legacy_objects(self):
-        prefix = f"{PUBLIC}sysext/testing/nvidia/{VERSION}/{KERNEL}/{'a' * 64}/"
-        return {
-            path.removeprefix(prefix): data
-            for path, data in self.r2.objects.items()
-            if path.startswith(prefix)
-        }
-
     def verify_pair(self, store, verified, *identity):
         subprocess.run(
             [
@@ -400,6 +388,22 @@ class HostCompatibilityTests(PipelineCase):
             check=True,
             capture_output=True,
         )
+
+    def published_revisions(self):
+        return set(handoff.parse_sysupdate_sums(self.public("SHA256SUMS"))[1])
+
+    def public_puts(self):
+        return [item for item in self.r2.puts if item[0].startswith(PUBLIC)]
+
+
+class HostCompatibilityTests(PipelineCase):
+    def legacy_objects(self):
+        prefix = f"{PUBLIC}sysext/testing/nvidia/{VERSION}/{KERNEL}/{'a' * 64}/"
+        return {
+            path.removeprefix(prefix): data
+            for path, data in self.r2.objects.items()
+            if path.startswith(prefix)
+        }
 
     def test_older_hosts_still_accept_the_legacy_publication(self):
         receipt = self.run_publish(self.candidate())
@@ -445,7 +449,7 @@ class HostCompatibilityTests(PipelineCase):
         manifest_digest = hashlib.sha256(
             (verified / "pair-manifest.json").read_bytes()
         ).hexdigest()
-        early, _early_sha, _runtime_sha = loader["snapshot"](
+        early, _early_sha, _runtime_sha, driver = loader["snapshot"](
             mock.Mock(
                 snapshot_dir=str(verified),
                 digest=manifest_digest,
@@ -453,7 +457,173 @@ class HostCompatibilityTests(PipelineCase):
                 kernel=KERNEL,
             )
         )
-        self.assertIn("nvidia.ko", loader["unpack"](early, KERNEL))
+        self.assertIn("nvidia.ko", loader["unpack"](early, KERNEL, driver))
+
+
+@unittest.skipUnless(SYSUPDATE_BIN.is_file(), "systemd-sysupdate not installed")
+class InstalledRevisionTests(PipelineCase):
+    def setUp(self):
+        super().setUp()
+        version = subprocess.check_output([str(SYSUPDATE_BIN), "--version"], text=True)
+        if int(version.split()[1].split(".")[0]) < 262:
+            self.skipTest("host driver features require systemd 262 or later")
+        self.run_publish(self.candidate(1))
+        self.host = self.root / "workstation"
+        definitions = self.host / "usr/lib/sysupdate.d"
+        definitions.mkdir(parents=True)
+        templates = (
+            ROOT
+            / "editions/workstation/files/system/usr/share/luminusos/nvidia-sysupdate"
+        )
+        snapd = (
+            ROOT / "editions/workstation/snapd/root/usr/lib/sysupdate.d/snapd.feature"
+        )
+        (definitions / snapd.name).write_bytes(snapd.read_bytes())
+        server = self.enterContext(self.r2.serve())
+        for source in (*templates.glob("*.feature"), *templates.glob("*.transfer")):
+            text = source.read_text().replace(
+                "https://download.luminusos.org/", server + PUBLIC
+            )
+            (definitions / source.name).write_text(text.replace("%v", KERNEL))
+        self.sysupdate("enable-feature", "nvidia-driver")
+
+    def sysupdate(self, *args, keyring=None, error_pattern=None):
+        result = subprocess.run(
+            [str(SYSUPDATE_BIN), f"--root={self.host}", "--json=short", *args],
+            env={
+                **os.environ,
+                "LC_ALL": "C",
+                "SYSTEMD_OPENPGP_KEYRING": str(keyring or self.keyring),
+                "SYSTEMD_SYSUPDATE_VERIFY_FRESHNESS": "1",
+            },
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        if error_pattern is not None:
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertRegex(result.stderr, error_pattern)
+        else:
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("has unexpected value", result.stderr)
+        return result.stdout
+
+    def publish_driver_update(self, driver):
+        inputs = self.root / "inputs"
+        with (
+            mock.patch.object(early, "DRIVER", driver),
+            mock.patch.object(pair, "DRIVER", driver),
+        ):
+            self.manifest_path.unlink()
+            archive = self.bundle / "early.cpio.gz"
+            archive.unlink()
+            early.build(inputs / "modules", inputs / "firmware", KERNEL, archive)
+            pair.write_pair_manifest(
+                self.build(driver_version=driver), self.manifest_path
+            )
+            signed = self.root / "updated-pair.tar"
+            handoff.pack_archive(self.bundle, signed, handoff.SIGNED_NAMES)
+            self.signed = signed.read_bytes()
+            return self.run_publish(self.candidate())
+
+    def test_reuse_and_rollback_on_one_kernel(self):
+        self.sysupdate("update")
+        self.r2.gets.clear()
+        self.sysupdate("update")
+        self.assertFalse([path for path in self.r2.gets if "/rev_" in path])
+        self.run_publish(self.candidate(2), revision=2)
+        self.sysupdate("update")
+        receipt = self.publish_driver_update("625.12.34")
+        self.assertTrue(receipt["legacy_kept"])
+        self.sysupdate("update")
+        local = json.loads(self.sysupdate("--offline", "list"))
+        self.assertEqual(local["all"], ["625.12.34-1", "620.70.06-2"])
+        self.assertEqual(len(self.published_revisions()), 3)
+        store = self.host / "var/lib/luminusos/nvidia/sysupdate"
+        candidates = runpy.run_path(str(LIBEXEC / "nvidia-handoff-activate"))[
+            "candidate_revisions"
+        ]
+        pin = self.root / "pin"
+        pin.write_text("rev_620.70.06-1\n")
+        self.assertEqual(
+            candidates(store, KERNEL, pin),
+            [f"rev_{version}" for version in local["all"]],
+        )
+        pin.write_text("rev_620.70.06-2\n")
+        self.assertEqual(candidates(store, KERNEL, pin), ["rev_620.70.06-2"])
+        for version in local["all"]:
+            self.verify_pair(
+                store,
+                self.root / f"verified-{version}",
+                "--revision",
+                f"rev_{version}",
+                "--channel",
+                "testing",
+                "--os-version-id",
+                VERSION.split(".")[0],
+                "--certificate",
+                str(publish.DEFAULT_CERT),
+            )
+
+    def test_snapd_selection_and_driver_pin_are_independent(self):
+        def enabled(feature):
+            return json.loads(self.sysupdate("features", feature))["enabled"]
+
+        self.assertFalse(enabled("snapd"))
+        self.sysupdate("enable-feature", "snapd")
+        self.assertTrue(enabled("nvidia-driver"))
+        self.sysupdate("update")
+        pin = self.host / "etc/luminusos/nvidia-driver.pin"
+        pin.parent.mkdir(parents=True)
+        pin.write_text("rev_620.70.06-1\n")
+        cmdline = self.root / "cmdline"
+        cmdline.write_text("quiet\n")
+        modprobe = self.host / "run/modprobe.d"
+        subprocess.run(
+            [str(LIBEXEC / "nvidia-select")],
+            env={
+                **os.environ,
+                "NVIDIA_ROOT": str(self.host),
+                "NVIDIA_CMDLINE_PATH": str(cmdline),
+                "NVIDIA_MODPROBE_DIR": str(modprobe),
+            },
+            check=True,
+        )
+        self.assertIn(
+            "blacklist nouveau", (modprobe / "luminusos-nvidia.conf").read_text()
+        )
+        for revision in (2, 3):
+            self.run_publish(self.candidate(revision), revision=revision)
+            self.sysupdate("update")
+        local = json.loads(self.sysupdate("--offline", "list"))
+        self.assertEqual(local["all"], ["620.70.06-3", "620.70.06-1"])
+        self.sysupdate("disable-feature", "nvidia-driver")
+        self.assertFalse(enabled("nvidia-driver"))
+        self.assertTrue(enabled("snapd"))
+
+    def test_foreign_signer_and_expired_index_are_unusable(self):
+        self.sysupdate("list")
+        channel_keyring = (
+            ROOT / "editions/workstation/sysext/testing-feature-staging.pgp"
+        )
+        self.assertGreater(channel_keyring.stat().st_size, 0)
+        self.sysupdate(
+            "update",
+            keyring=channel_keyring,
+            error_pattern="(?i)signature verification failed",
+        )
+        path = f"{PUBLIC}{self.prefix}/SHA256SUMS"
+        today = datetime.datetime.now(datetime.UTC).date()
+        sums = re.sub(
+            rb"BEST-BEFORE-[0-9-]+",
+            f"BEST-BEFORE-{today}".encode(),
+            self.r2.objects[path],
+        )
+        self.r2.objects[path] = sums
+        self.r2.objects[path + ".gpg"] = self.sign(sums)
+        self.sysupdate("update", error_pattern="(?i)best before.*out-of-date")
+        self.assertFalse(list(self.host.rglob("binding.json")))
 
 
 class SysupdateIndexSafetyTests(PipelineCase):
@@ -659,8 +829,15 @@ class SysupdateIndexSafetyTests(PipelineCase):
 
     def test_best_before_is_required_and_unexpired(self):
         data = self.candidate()
+        today = datetime.datetime.now(datetime.UTC).date().isoformat().encode()
         for change, pattern in (
             (lambda sums: sums.split(b"\n", 1)[1], "lacks BEST-BEFORE"),
+            (
+                lambda sums: re.sub(
+                    rb"BEST-BEFORE-[0-9-]+", b"BEST-BEFORE-" + today, sums
+                ),
+                "is expired",
+            ),
             (
                 lambda sums: re.sub(
                     rb"BEST-BEFORE-[0-9-]+", b"BEST-BEFORE-2020-01-01", sums

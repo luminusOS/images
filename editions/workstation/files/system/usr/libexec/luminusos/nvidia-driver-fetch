@@ -83,7 +83,7 @@ def download(
             Path(work, source.name).write_text(text)
         for source in definitions.glob("*.transfer"):
             text = source.read_text()
-            if "Features=nvidia-driver" not in text:
+            if "Features=nvidia-driver" not in text.splitlines():
                 continue
             if pinned:
                 text = text.replace(
