@@ -216,9 +216,7 @@ def verify(args, *, installer=False, discovery_dir=None):
     if not features:
         fail("descriptor lists no features")
     if discovery_dir is not None:
-        discovered = {p.stem for p in discovery_dir.glob("*.feature")} - {
-            "luminusos-discovery-probe"
-        }
+        discovered = {p.stem for p in discovery_dir.glob("*.feature")}
         if set(features) != discovered:
             fail(
                 f"installer feature matrix mismatch: missing={sorted(discovered - features.keys())}; "

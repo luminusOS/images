@@ -9,7 +9,7 @@
 set -euo pipefail
 
 readonly ID_RE='^[a-z][a-z0-9]{1,30}$'
-readonly RESERVED_IDS=" features sysext discovery probe core workstation "
+readonly RESERVED_IDS=" features sysext discovery probe core workstation snapd nvidia "
 readonly PACKAGE_RE='^[A-Za-z0-9][A-Za-z0-9._+-]*$'
 readonly RPM_RE='^https://[^[:space:]]+[[:space:]]+[0-9a-f]{64}$'
 readonly UDEV_SELECTOR_RE='^--(subsystem|sysname|attr|property|tag)-match=[A-Za-z0-9_.:*?=/+-]+$'
@@ -120,6 +120,9 @@ write_feature() {
     printf 'Description=%s\n' "$(jq -r .description <<<"${manifest}")"
     jq -r '.suggest_on_firmware[] | "SuggestOnFirmware=" + .' <<<"${manifest}"
   } >"${dest}/usr/lib/luminusos/sysupdate-discovery/${id}.feature"
+  ln -sfn "../luminusos/sysupdate-discovery/${id}.feature" "${dest}/usr/lib/sysupdate.d/${id}.feature"
+  # Preserve sysupdated's label on its own drop-in across an SELinux relabel.
+  printf '%s\n' '(filecon "/etc/sysupdate\.d/'"$id"'\.feature\.d/50-systemd-sysupdate-enabled\.conf" file (system_u object_r etc_runtime_t ((s0) (s0))))'
   # @BASE_URL@, @VERSION@ and @TXDIR@ are filled in by the runtime wrapper;
   # systemd-sysupdate never reads this template directly.
   cat >"${dest}/usr/lib/luminusos/sysupdate/${id}.transfer.in" <<EOF
@@ -143,11 +146,20 @@ EOF
 generate() {
   local root="${1:?missing features root}" dest="${2:?missing destination root}" dir manifest
   install -d -m 0755 "${dest}/usr/lib/luminusos/sysupdate-discovery" "${dest}/usr/lib/luminusos/sysupdate"
+  install -d -m 0755 "${dest}/usr/lib/sysupdate.d"
+  if [[ ! -f "${dest}/usr/lib/sysupdate.d/nvidia-driver.feature" ]]; then
+    # An implicit disabled feature lets sysupdated find the host without
+    # adding an empty transfer to an administrator's version set.
+    local probe=00-luminusos-discovery-probe.transfer
+    ln -sfn "../luminusos/sysupdate-discovery/$probe" "$dest/usr/lib/sysupdate.d/$probe"
+    install -d -m 0755 "$dest/usr/lib/sysupdate.d/$probe.d"
+    printf '[Transfer]\nFeatures=luminusos-discovery-probe\n' >"$dest/usr/lib/sysupdate.d/$probe.d/50-discovery.conf"
+  fi
   [ -d "${root}" ] || return 0
   while IFS= read -r -d '' dir; do
     manifest="$(manifest_json "${dir}")"
     write_feature "${manifest}" "${dest}"
-  done < <(find "${root}" -mindepth 1 -maxdepth 1 -type d -print0 | sort -z)
+  done >"$dest/usr/lib/luminusos/sysupdate/luminusos-sysext.cil" < <(find "${root}" -mindepth 1 -maxdepth 1 -type d -print0 | sort -z)
 }
 
 case "${1:-}" in

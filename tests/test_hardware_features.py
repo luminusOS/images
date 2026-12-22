@@ -41,3 +41,13 @@ class HardwareFeatureIntegrationTests(unittest.TestCase):
         self.assertNotIn('"systemd-sysupdate-update.timer"', config)
         runtime = WORKSTATION / "files/system/usr/libexec/luminusos/sysext"
         self.assertTrue(runtime.is_file())
+
+    def test_only_updatectl_is_installed_as_a_feature_command(self):
+        self.assertFalse(
+            (WORKSTATION / "files/system/usr/bin/luminus-features").is_symlink()
+        )
+        for name in ("Containerfile", "Containerfile.private-kernel"):
+            recipe = (WORKSTATION / name).read_text()
+            self.assertIn("test -x /usr/bin/updatectl", recipe)
+            self.assertIn("test -x /usr/libexec/luminusos/sysupdate-host", recipe)
+            self.assertNotIn("luminus-features", recipe)

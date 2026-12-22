@@ -47,6 +47,8 @@ class NonDriverDiscoveryTests(unittest.TestCase):
                 "--",
             ]
             env = {"PATH": "/usr/bin:/bin", "HOME": "/work", "LC_ALL": "C"}
+            probe = WORKSTATION / "files/system/usr/lib/luminusos/sysupdate-discovery"
+            shutil.copytree(probe, root / "usr/lib/luminusos/sysupdate-discovery")
             generation = subprocess.run(
                 [
                     *sandbox,
@@ -54,7 +56,7 @@ class NonDriverDiscoveryTests(unittest.TestCase):
                     "/source/editions/workstation/sysext/feature-manifest.sh",
                     "generate",
                     "/source/tests/fixtures/optional-feature-recipes",
-                    "/work/generated",
+                    "/work",
                 ],
                 check=False,
                 capture_output=True,
@@ -63,16 +65,12 @@ class NonDriverDiscoveryTests(unittest.TestCase):
                 env=env,
             )
             self.assertEqual(generation.returncode, 0, generation.stderr)
-            definitions = root / "usr/lib/sysupdate.d"
-            definitions.mkdir(parents=True)
-            shutil.copyfile(
-                root / "generated/usr/lib/luminusos/sysupdate-discovery/btop.feature",
-                definitions / "btop.feature",
+            policy = root / "usr/lib/luminusos/sysupdate/luminusos-sysext.cil"
+            self.assertEqual(
+                policy.read_text(),
+                r'(filecon "/etc/sysupdate\.d/btop\.feature\.d/50-systemd-sysupdate-enabled\.conf" '
+                "file (system_u object_r etc_runtime_t ((s0) (s0))))\n",
             )
-            probe = WORKSTATION / "files/system/usr/lib/luminusos/sysupdate-discovery"
-            for source in probe.iterdir():
-                if source.is_file():
-                    shutil.copyfile(source, definitions / source.name)
             base = [*sandbox, SYSUPDATE, "--root=/work", "--offline", "--json=short"]
             listed = subprocess.run(
                 [*base, "features"],

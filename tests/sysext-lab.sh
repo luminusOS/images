@@ -186,16 +186,14 @@ dmi_check() {
   shift
   dmi "$@" | jq -e "${filter}"
 }
-expect "offline discovery lists the dummy feature and the probe" dmi_check \
-  '.features | index("dummy") and index("luminusos-discovery-probe")' list 'Apple Inc.' 'MacBookPro11,4'
+expect "offline discovery lists only the generic feature" dmi_check \
+  '.features == ["dummy"]' list 'Apple Inc.' 'MacBookPro11,4'
 expect "discovery suggests the feature when both firmware lines match" dmi_check \
   '.suggested == true and .enabled == false' both 'Apple Inc.' 'MacBookPro11,5' dummy
 expect "discovery does not suggest it when only the vendor matches" dmi_check \
   '.suggested == false' vendor 'Apple Inc.' 'MacBookPro12,1' dummy
 expect "discovery does not suggest it when only the product matches" dmi_check \
   '.suggested == false' product 'ASUSTeK COMPUTER INC.' 'MacBookPro11,4' dummy
-expect "discovery keeps the probe disabled" dmi_check \
-  '.enabled == false' probe 'Apple Inc.' 'MacBookPro11,4' luminusos-discovery-probe
 
 mkdir -p "${LAB}/pubfeatures"
 cp -a "${ROOT}/editions/workstation/features/dummy" "${LAB}/features/second" "${LAB}/pubfeatures/"
@@ -217,13 +215,16 @@ printf "{\"base_url\": \"http://127.0.0.1:8080\"}\n" >/etc/luminusos/sysext.json
 (cd /tmp/srv && exec python3 -m http.server 8080 --bind 127.0.0.1 >/tmp/http.log 2>&1) &
 for _ in $(seq 50); do python3 -c "import socket; socket.create_connection((\"127.0.0.1\", 8080))" 2>/dev/null && break; sleep 0.1; done
 shift
-for id in "$@"; do luminus-features enable "$id" >/dev/null 2>&1 || { echo "enable $id failed"; exit 1; }; done
-echo "selection: $(tr "\n" " " </var/lib/luminusos/sysext/selection 2>/dev/null)"
+sysupdate=/usr/lib/systemd/systemd-sysupdate
+for id in "$@"; do "$sysupdate" enable-feature "$id"; done
 rc=0; /usr/libexec/luminusos/sysext update booted 2>/tmp/wrapper.log || rc=$?; echo "wrapper rc=$rc"
 echo "requests:"; grep -oE "\"[A-Z]+ [^ ]*" /tmp/http.log | tr -d "\"" | sort | uniq -c || true
 echo "committed:"; find /var/lib/luminusos/sysext/builds -type f -name "*.raw" -exec sha256sum {} + || true
 echo "status:"; cat /var/lib/luminusos/sysext/status.json 2>/dev/null || true
-echo "list:"; luminus-features list
+for id in "" dummy; do
+  report=$("$sysupdate" --offline --json=short features ${id:+"$id"})
+  echo "catalog=$report"
+done
 cat /tmp/wrapper.log >&2'
 run_wrapper() {
   local digest_for_bootc="$1"
@@ -233,7 +234,7 @@ run_wrapper() {
   "${engine}" run --rm --privileged --security-opt label=disable \
     --volume "${LAB}:/lab" \
     --volume "${ROOT}/editions/workstation/files/system/usr/libexec/luminusos/sysext:/usr/libexec/luminusos/sysext:ro" \
-    --volume "${ROOT}/editions/workstation/files/system/usr/libexec/luminusos/sysext:/usr/bin/luminus-features:ro" \
+    --volume "${LAB}/pubmeta/usr/lib/sysupdate.d:/usr/lib/sysupdate.d:ro" \
     --volume "${LAB}/pubmeta/usr/lib/luminusos/sysupdate:/usr/lib/luminusos/sysupdate:ro" \
     --volume "${LAB}/pubmeta/usr/lib/luminusos/sysupdate-discovery:/usr/lib/luminusos/sysupdate-discovery:ro" \
     --volume "${LAB}/keyring-a.pgp:/usr/share/luminusos/sysupdate/luminusos.pgp:ro" \
@@ -247,10 +248,10 @@ wrapper_none="$(run_wrapper "${digest}" 2>&1)"
 expect "the wrapper with nothing selected makes no request" sh -c '
   printf "%s\n" "$1" | grep -qx "wrapper rc=0" &&
   [ "$(printf "%s\n" "$1" | sed -n "/^requests:/,/^committed:/p" | grep -cE "^ *[0-9]+ [A-Z]+ ")" = 0 ]' _ "${wrapper_none}"
-expect "the CLI lists real features and hides the discovery probe" sh -c '
-  printf "%s\n" "$1" | sed -n "/^list:/,\$p" | grep -q "^dummy	disabled suggested	" &&
-  printf "%s\n" "$1" | sed -n "/^list:/,\$p" | grep -q "^second	" &&
-  ! printf "%s\n" "$1" | grep -q "^luminusos-discovery-probe"' _ "${wrapper_none}"
+expect "sysupdate lists only real features and keeps suggestions disabled" sh -c '
+  printf "%s\n" "$1" | sed -n "s/^catalog=//p" | jq -se "
+    any(.[]; (.features // [] | sort) == [\"dummy\", \"second\"]) and
+    any(.[]; .id == \"dummy\" and .enabled == false and .suggested == true)"' _ "${wrapper_none}"
 wrapper_one="$(run_wrapper "${digest}" dummy 2>&1)"
 expect "the wrapper with one selected feature commits only it, with the signed hash" sh -c '
   printf "%s\n" "$1" | grep -qx "wrapper rc=0" &&

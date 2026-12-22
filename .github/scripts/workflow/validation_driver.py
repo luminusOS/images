@@ -740,8 +740,17 @@ def check_feature_snapshot(
             raise CheckFailed(f"guest feature check failed: {name}")
         return result.stdout.strip()
 
-    listed = require_guest("feature-discovery", "luminus-features list")
-    discovered = [line.split("\t", 1)[0] for line in listed.splitlines()]
+    listed = require_guest(
+        "feature-discovery",
+        "/usr/lib/systemd/systemd-sysupdate --offline --json=short features",
+    )
+    try:
+        names = json.loads(listed)["features"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise CheckFailed("invalid sysupdate feature list") from exc
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise CheckFailed("invalid sysupdate feature list")
+    discovered = [name for name in names if name not in ("nvidia-driver", "snapd")]
     if sorted(discovered) != sorted(descriptor["features"]):
         raise CheckFailed("candidate discovery differs from the signed feature matrix")
     require_guest("feature-not-cached", f"test ! -e '{committed}'")
@@ -754,7 +763,7 @@ def check_feature_snapshot(
         )
         require_guest(
             "feature-fetch",
-            "luminus-features enable dummy && systemctl start luminusos-sysext-sync.service",
+            "updatectl enable dummy --now",
         )
         require_guest(
             "feature-hash",
@@ -789,7 +798,11 @@ def check_feature_snapshot(
             "feature-active",
             f'test "$(getenforce)" = Enforcing && '
             f"printf '%s  %s\\n' '{raw_hash}' '{committed}' | sha256sum -c && "
-            "luminus-features status | grep -Fx \"$(printf 'dummy\\tprovisioned')\" && "
+            "/usr/lib/systemd/systemd-sysupdate --offline --json=short features dummy | "
+            """jq -e '.id == "dummy" and .enabled == true' && """
+            f"grep -Fx '{raw}' /run/luminusos/activated && "
+            "systemd-sysext status --json=short | "
+            f"""jq -e 'any(.[]; .hierarchy == "/usr" and (.extensions | index("{raw[:-4]}")) != null)' && """
             "systemctl is-active luminusos-dummy-hello.service && "
             "test \"$(/usr/libexec/luminusos-dummy/hello)\" = 'LuminusOS test feature is active'",
         )

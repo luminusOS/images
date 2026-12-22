@@ -82,7 +82,7 @@ RUN --mount=type=cache,target=/var/cache/dnf \
       grub2-efi-x64 grub2-efi-x64-modules grub2-efi-x64-cdboot \
       shim-x64 dosfstools \
       bootc \
-      python3 systemd-container \
+      python3 systemd-container policycoreutils \
       toolbox \
       flatpak \
       glibc-all-langpacks \
@@ -271,7 +271,8 @@ RUN --mount=type=bind,from=ctx-workstation-script,source=/,target=/ctx \
     env PYTHONHOME=/opt/python LD_LIBRARY_PATH=/opt/python/lib64 /opt/python/bin/python3 /ctx/workstation/build.py
 
 RUN --mount=type=bind,from=ctx-sysext,source=/,target=/ctx \
-    bash /ctx/feature-manifest.sh generate /ctx/features /
+    bash /ctx/feature-manifest.sh generate /ctx/features / && \
+    semodule -n -i /usr/lib/luminusos/sysupdate/luminusos-sysext.cil
 
 # Dynamic branding stays late so version-only changes reuse package layers.
 RUN --mount=type=bind,from=ctx-scripts,source=/scripts,target=/scripts \
@@ -368,11 +369,18 @@ RUN set -eux; \
     ( . /usr/lib/os-release && test -n "${image_version}" && \
       test "${IMAGE_VERSION}" = "${image_version}" && \
       test "${SYSEXT_LEVEL}" = "${image_version}" ) && \
-    test ! -e /usr/lib/sysupdate.d && \
+    generic="$(find /usr/lib/luminusos/sysupdate-discovery -name '*.feature' | wc -l)" && \
+    test "$(ls /usr/lib/sysupdate.d | wc -l)" = "$((generic + 2))" && \
+    test -f /usr/lib/sysupdate.d/00-luminusos-discovery-probe.transfer && \
+    test ! -e /usr/lib/sysupdate.d/nvidia-driver.feature && \
+    test ! -e /usr/lib/sysupdate.d/snapd.feature && \
     test -x /usr/lib/systemd/systemd-pull && \
+    test -x /usr/bin/updatectl && \
     test -x /usr/bin/python3 && \
     test -x /usr/libexec/luminusos/sysext && \
-    test "$(readlink -f /usr/bin/luminus-features)" = /usr/libexec/luminusos/sysext && \
+    test -x /usr/libexec/luminusos/sysupdate-host && \
+    grep -qx 'Environment=SYSTEMD_SYSUPDATE_PATH=/usr/libexec/luminusos/sysupdate-host' \
+      /usr/lib/systemd/system/systemd-sysupdated.service.d/60-luminusos-features.conf && \
     test -f /usr/share/luminusos/sysupdate/luminusos.pgp && \
     test ! -e /etc/systemd/import-pubring.pgp && \
     systemctl is-enabled luminusos-sysext-sync.timer && \
@@ -389,15 +397,16 @@ RUN set -eux; \
       case "${state}" in enabled|enabled-runtime|static|alias|indirect|generated) \
         echo "${u} must stay disabled (${state})"; exit 1 ;; esac; \
     done && \
-    test -f /usr/lib/luminusos/sysupdate-discovery/luminusos-discovery-probe.feature && \
+    test -f /usr/lib/luminusos/sysupdate-discovery/00-luminusos-discovery-probe.transfer && \
+    semodule -l | grep -qx 'luminusos-sysext' && \
     for f in /usr/lib/luminusos/sysupdate-discovery/*.feature; do \
-      id="$(basename "${f}" .feature)"; \
-      [ "${id}" = luminusos-discovery-probe ] || \
-        test -f "/usr/lib/luminusos/sysupdate/${id}.transfer.in" || exit 1; \
+      id="$(basename "$f" .feature)" && \
+        test "/usr/lib/sysupdate.d/$id.feature" -ef "$f" && \
+        matchpathcon -n "/etc/sysupdate.d/$id.feature.d/50-systemd-sysupdate-enabled.conf" | grep -q ':etc_runtime_t:' && \
+        test -f "/usr/lib/luminusos/sysupdate/$id.transfer.in" && \
+        /usr/lib/systemd/systemd-sysupdate --offline --json=short features "$id" | \
+          jq -e --arg id "$id" '.id == $id and .enabled == false' || exit 1; \
     done && \
-    /usr/lib/systemd/systemd-sysupdate --definitions=/usr/lib/luminusos/sysupdate-discovery features --json=short | \
-      jq -e --argjson n "$(ls /usr/lib/luminusos/sysupdate-discovery/*.feature | wc -l)" \
-        '(.features | length) == $n and (.features | index("luminusos-discovery-probe"))' && \
     GSETTINGS_BACKEND=memory gsettings get org.gnome.login-screen logo | grep -q luminusos && \
     GSETTINGS_BACKEND=memory gsettings --schemadir \
       /usr/share/gnome-shell/extensions/${aurora_shell_uuid}/schemas \

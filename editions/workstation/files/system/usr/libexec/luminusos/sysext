@@ -1,9 +1,9 @@
 #!/usr/bin/python3
-"""LuminusOS hardware feature runtime: activation, download worker and CLI.
+"""LuminusOS hardware feature runtime: activation and download worker.
 
 Implements the store layout, commit protocol, locking and activation rules
 of docs/images/2026-11-15-hardware-features-sysext-plan.md (accepted by the
-Phase 0 QEMU gate). Invoked as luminus-features it is the user CLI.
+Phase 0 QEMU gate).
 
 /etc/luminusos/sysext-test-hooks.json, when present, enables the fault
 injection points used by the QEMU tests; it is root-only and never shipped.
@@ -23,6 +23,7 @@ import tempfile
 import time
 import urllib.request
 import uuid
+from pathlib import Path
 
 STORE = "/var/lib/luminusos/sysext"
 BUILDS = f"{STORE}/builds"
@@ -40,7 +41,6 @@ RUN_EXT = "/run/extensions"
 ADMIN_DIRS = ["/etc/extensions", "/run/extensions", "/var/lib/extensions"]
 TEMPLATES = "/usr/lib/luminusos/sysupdate"
 DISCOVERY = "/usr/lib/luminusos/sysupdate-discovery"
-PROBE = "luminusos-discovery-probe"
 KEYRING = "/usr/share/luminusos/sysupdate/luminusos.pgp"
 SYSUPDATE = "/usr/lib/systemd/systemd-sysupdate"
 DEFAULTS = {
@@ -182,17 +182,37 @@ def flock(path, timeout=None):
         os.close(fd)
 
 
-def read_selection():
+def generic_features():
+    return sorted(path.stem for path in Path(DISCOVERY).glob("*.feature"))
+
+
+def migrate_selection():
     try:
         with open(SELECTION) as f:
-            return [l.strip() for l in f if l.strip() and not l.startswith("#")]
+            legacy = {line.strip() for line in f}
     except FileNotFoundError:
-        return []
+        return
+
+    for fid in legacy.intersection(generic_features()):
+        name = f"{fid}.feature"
+        overrides = [Path(root, "sysupdate.d") for root in ("/etc", "/run", "/usr/local/lib")]
+        if any(os.path.lexists(d / name) or any((d / f"{name}.d").glob("*.conf"))
+               for d in overrides):
+            continue
+        subprocess.run([SYSUPDATE, "enable-feature", fid], check=True, timeout=5)
 
 
-def write_selection(ids):
-    ensure_store()
-    atomic_write(SELECTION, "".join(f"{i}\n" for i in sorted(set(ids))))
+def read_selection():
+    selected = []
+    for fid in generic_features():
+        info = json.loads(subprocess.check_output(
+            [SYSUPDATE, "--offline", "--json=short", "features", fid], timeout=5
+        ))
+        if not isinstance(info, dict) or info.get("id") != fid or type(info.get("enabled")) is not bool:
+            raise ValueError(f"invalid feature state for {fid}")
+        if info["enabled"]:
+            selected.append(fid)
+    return selected
 
 
 def write_status(**kv):
@@ -836,6 +856,7 @@ def activate():
         remove_managed_links()
         if h.get("activate_stall_s"):
             time.sleep(h["activate_stall_s"])
+        migrate_selection()
         if not read_selection():
             log("activation: no feature selected")
             atomic_write(MARKER, "")
@@ -993,131 +1014,7 @@ def post_merge():
     return rc
 
 
-def discovery():
-    out = subprocess.run([SYSUPDATE, f"--definitions={DISCOVERY}", "features", "--json=short"],
-                         check=True, capture_output=True, text=True).stdout
-    ids = sorted(i for i in json.loads(out).get("features", []) if i != PROBE)
-    feats = []
-    for fid in ids:
-        d = subprocess.run([SYSUPDATE, f"--definitions={DISCOVERY}", "features", fid, "--json=short"],
-                           check=True, capture_output=True, text=True).stdout
-        feats.append(json.loads(d))
-    return feats
-
-
-NVIDIA_FEATURE = "/usr/lib/sysupdate.d/nvidia-driver.feature"
-SNAPD_FEATURE = "/usr/lib/sysupdate.d/snapd.feature"
-SNAPD_IMAGE = "/run/luminusos-snapd/luminusos-snapd.raw"
-SNAPD_SOCKET = "/run/snapd.socket"
-
-
-def snapd_status():
-    try:
-        result = subprocess.run(
-            [SYSUPDATE, "--offline", "--json=short", "features", "snapd"],
-            check=True, capture_output=True, text=True, timeout=15,
-        )
-        info = json.loads(result.stdout)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return "unknown"
-    if (not isinstance(info, dict) or info.get("id") != "snapd"
-            or type(info.get("enabled")) is not bool):
-        return "unknown"
-    image = os.path.isfile(SNAPD_IMAGE)
-    socket = os.path.exists(SNAPD_SOCKET)
-    if info["enabled"]:
-        return "active" if image and socket else "pending"
-    return "pending removal" if image else "disabled"
-
-
-def features_cli(argv):
-    cmd = argv[0] if argv else "list"
-    if cmd == "list":
-        sel = set(read_selection())
-        merged = set()
-        with contextlib.suppress(FileNotFoundError):
-            with open(MARKER) as f:
-                merged = {NAME_RE.match(l.strip()).group(1) for l in f if l.strip()}
-        if os.path.exists(SNAPD_FEATURE):
-            print(f"snapd\t{snapd_status()}\tSnap applications (experimental)")
-        for feat in discovery():
-            fid = feat.get("id")
-            state = ("merged" if fid in merged else "pending") if fid in sel else "disabled"
-            sug = " suggested" if feat.get("suggested") else ""
-            print(f"{fid}\t{state}{sug}\t{feat.get('description', '')}")
-        return 0
-    if cmd in ("enable", "disable") and len(argv) == 2:
-        fid = argv[1]
-        if fid == "snapd":
-            if not os.path.exists(SNAPD_FEATURE):
-                print("snapd is only available on Fedora 45 x86_64 testing images", file=sys.stderr)
-                return 2
-            try:
-                subprocess.run(["updatectl", cmd, "snapd"], check=True)
-                subprocess.run(["systemctl", "start", "luminusos-snapd.service"], check=True)
-            except subprocess.CalledProcessError as error:
-                return error.returncode
-            return 0
-        if fid == "nvidia":
-            if os.path.exists(NVIDIA_FEATURE):
-                print(f"the NVIDIA driver is managed by updatectl: "
-                      f"sudo updatectl {cmd} nvidia-driver --now", file=sys.stderr)
-            else:
-                print("the NVIDIA driver is only available on testing images",
-                      file=sys.stderr)
-            return 2
-        known = {f.get("id") for f in discovery()}
-        if fid not in known:
-            print(f"unknown feature {fid}", file=sys.stderr)
-            return 2
-        with flock(STATE_LOCK, timeout=30):
-            sel = set(read_selection())
-            sel = sel | {fid} if cmd == "enable" else sel - {fid}
-            write_selection(sel)
-        if cmd == "enable":
-            subprocess.run(["systemctl", "start", "--no-block", "luminusos-sysext-sync.service"])
-            print(f"{fid} enabled; downloading in the background. Restart required to activate.")
-        else:
-            print(f"{fid} disabled. Restart required to deactivate.")
-        return 0
-    if cmd == "status":
-        if os.path.exists(SNAPD_FEATURE):
-            print(f"snapd\t{snapd_status()}")
-
-        def load(p, default):
-            with contextlib.suppress(FileNotFoundError, ValueError):
-                with open(p) as f:
-                    return json.load(f)
-            return default
-        projected = set()
-        with contextlib.suppress(FileNotFoundError):
-            with open(MARKER) as f:
-                projected = {l.strip() for l in f if l.strip()}
-        merged = set()
-        with contextlib.suppress(FileNotFoundError, subprocess.CalledProcessError):
-            merged = {NAME_RE.match(n).group(1) for n in projected & merged_managed()}
-        conflict = {c["id"] for c in load(CONFLICTS, [])}
-        bad = {c["id"] for c in load(INVALID, [])}
-        for fid in read_selection():
-            state = ("conflict" if fid in conflict else "provisioned" if fid in merged
-                     else "invalid" if fid in bad else "pending")
-            print(f"{fid}\t{state}")
-        with contextlib.suppress(FileNotFoundError):
-            with open(STATUS) as f:
-                sys.stdout.write(f.read())
-        with contextlib.suppress(FileNotFoundError):
-            with open(CONFLICTS) as f:
-                c = json.load(f)
-                if c:
-                    print("conflicts:", json.dumps(c))
-        return 0
-    print("usage: luminus-features list|status|enable <id>|disable <id>", file=sys.stderr)
-    return 2
-
-
 def main():
-    if os.path.basename(sys.argv[0]) == "luminus-features":
-        return features_cli(sys.argv[1:])
     if len(sys.argv) >= 2 and sys.argv[1] == "update" and len(sys.argv) == 3 \
             and sys.argv[2] in ("booted", "staged", "sync"):
         return update(sys.argv[2])

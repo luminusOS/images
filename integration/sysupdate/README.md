@@ -1,29 +1,21 @@
 # Offline sysupdate integration test
 
 This test is separate from `just test` and is not currently a CI gate.
-Run it in an explicitly provisioned Linux environment with Python 3, bash, jq,
-Bubblewrap with unprivileged namespaces enabled, and
-`/usr/lib/systemd/systemd-sysupdate` version 257 or later. The
-`Features=` transfer setting was introduced in systemd 257. Record the actual
-systemd version with each result; a result on one version does not validate
-other versions or the image's systemd build.
+Run it on Fedora 45 with systemd 262.2, Python 3, bash, jq, Bubblewrap with
+unprivileged user namespaces, dbus-run-session, busctl, updatectl,
+systemd-sysupdated and systemd-sysupdate. Record the tested version with
+each result.
 
-From the repository root:
+From the repository root run
 
 ```sh
-bwrap --unshare-all --die-with-parent \
-  --ro-bind /usr /usr --symlink usr/bin /bin \
-  --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
-  --ro-bind "$PWD" /source --tmpfs /tmp --dev /dev --proc /proc \
-  --dir /run --chdir /source --setenv PYTHONDONTWRITEBYTECODE 1 \
-  --setenv HOME /tmp /usr/bin/python3 -m unittest discover \
-  -s integration/sysupdate -p 'test_*.py' -v
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s integration/sysupdate -v
 ```
 
-The test prints its sysupdate version. It requires Bubblewrap and sysupdate; missing prerequisites or sandbox
-failure cause an error, not a skip. Its Bubblewrap sandbox uses a separate
-network namespace and disposable writable directories. It runs offline
-`features` and `list` only; it never runs update, acquire, or installation.
-The association checks use a separate NVIDIA control directory. The snapd
-check places the shipped feature next to the NVIDIA transfers and confirms
-that changing the snapd selection leaves the driver selection unchanged.
+The association tests use temporary definitions and offline metadata.
+The updatectl tests run the real client and daemon inside Bubblewrap on a
+private D-Bus with a disposable root, no network and local driver fixtures.
+They record calls to systemctl in place of starting services. They check
+selection, service failure propagation, migration and the behavior of
+`--now` with and without the driver. The VM and hardware checks still need
+to exercise the actual services, SELinux policy and extension mounts.

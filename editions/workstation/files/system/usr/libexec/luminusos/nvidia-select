@@ -69,7 +69,7 @@ feature_enabled() {
 # Set to the older opt-in when it could not be saved, so this boot honors it.
 unsaved_opt_in=''
 
-# Moves an opt-in made with luminus-features (or the older kernel argument) into
+# Moves the former component opt-in (or the older kernel argument) into
 # the drop-in updatectl writes, unless updatectl already recorded a choice.
 migrate_opt_in() {
     local karg=$1 root=${NVIDIA_ROOT:-}

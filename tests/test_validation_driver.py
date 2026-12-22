@@ -115,6 +115,8 @@ class DriverTests(unittest.TestCase):
         reboot_id = "00000000-0000-0000-0000-000000000002"
         cases = {
             "valid": None,
+            "wrong-feature": "discovery differs",
+            "invalid-list": "invalid sysupdate feature list",
             "missing-fetch": "did not fetch",
             "no-reboot": "did not reboot",
             "different-image": "changed the booted candidate digest",
@@ -157,7 +159,14 @@ class DriverTests(unittest.TestCase):
 
                 guest = Guest(
                     {
-                        "feature-discovery": done("dummy\tDummy"),
+                        "feature-discovery": done(
+                            {
+                                "wrong-feature": '{"features":["dummy","extra"]}',
+                                "invalid-list": '{"features":{"dummy":{}}}',
+                            }.get(
+                                case, '{"features":["nvidia-driver","dummy","snapd"]}'
+                            )
+                        ),
                         "feature-not-cached": done(),
                         "feature-mirror": done(),
                         "feature-fetch": done(),
@@ -214,6 +223,14 @@ class DriverTests(unittest.TestCase):
                                 for name in ("release.json.gpg", payload)
                             ),
                         )
+                        self.assertEqual(
+                            guest.commands["feature-fetch"],
+                            "updatectl enable dummy --now",
+                        )
+                        self.assertIn(
+                            "systemd-sysext status", guest.commands["feature-active"]
+                        )
+                        self.assertIn(".enabled", guest.commands["feature-active"])
                         self.assertIn("getenforce", guest.commands["feature-active"])
                         self.assertIn(
                             "systemctl is-active", guest.commands["feature-active"]
