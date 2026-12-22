@@ -1,6 +1,3 @@
-[Transfer]
-Features=luminusos-discovery-probe
-
 [Source]
 Type=regular-file
 Path=/usr/lib/luminusos/sysupdate-discovery/probe-source/

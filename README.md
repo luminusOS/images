@@ -57,23 +57,26 @@ To undo the change after disabling snapd, log that account out again and run `su
 
 ### Enable and disable
 
+Enable snapd and wait for its service to finish. No reboot is needed.
+
 ```sh
-sudo luminus-features enable snapd
-luminus-features status
+sudo updatectl enable snapd --now
+updatectl features snapd
 snap version
+snap list
 ```
 
-The first activation needs network access to download three signed Fedora RPMs. Workstation caches the RPMs and builds the extension for the running deployment. Sign out and back in to refresh desktop launchers and the terminal search path.
+The first activation downloads three signed Fedora RPMs. Workstation caches them and builds an extension for the running deployment. Sign out and back in to refresh desktop launchers and the terminal search path.
 
-Close running snap applications before disabling the feature.
+Close snap applications before disabling the feature.
 
 ```sh
-sudo luminus-features disable snapd
+sudo updatectl disable snapd --now
 ```
 
-Disabling stops the system and session services, withdraws the extension and removes its SELinux module. Installed snaps and application data stay on disk. To check a failed operation, run `journalctl -b -u luminusos-snapd.service` and retry the command after resolving the problem.
+Disabling stops the system and session services, withdraws the extension and removes its SELinux module. Installed snaps and application data stay on disk.
 
-You can also use `updatectl enable snapd` and `updatectl disable snapd` as root. The service applies the selection asynchronously. Omit `--now` here because it also requests a host transfer update, which can fail when no driver transfer is enabled. The `luminus-features` commands wait for the service to finish.
+`updatectl features snapd` reports the selection even if activation failed. Use `snap version` to check the daemon and `journalctl -b -u luminusos-snapd -u systemd-sysupdated` to diagnose errors. Retry the same command after resolving the problem. The `--now` operation also processes enabled host transfers, including the NVIDIA driver on systems that use it.
 
 ## NVIDIA driver
 
@@ -91,7 +94,7 @@ sudo updatectl enable nvidia-driver --now
 
 Testing images use the LuminusOS OpenPGP keyring for both the system services and direct `systemd-sysupdate` downloads. For a separate component you manage yourself, set `SYSTEMD_OPENPGP_KEYRING` to its trusted keyring when invoking `systemd-sysupdate` for that component. Driver downloads take effect on the next boot.
 
-Earlier opt-ins made with `luminus-features enable nvidia`, or with the `luminusos.nvidia=1` kernel argument, move to the `updatectl` setting on the first boot. That first boot uses `nouveau` until the driver is downloaded; reboot once more afterwards.
+On first boot, Workstation migrates an earlier NVIDIA component selection or the `luminusos.nvidia=1` kernel argument to the `updatectl` setting. That first boot uses `nouveau` until the driver is downloaded; reboot once more afterwards.
 
 The initramfs omits `nouveau`, so nothing claims the GPU until the installed system starts. `luminusos-nvidia-select.service` runs before device coldplug and blacklists `nouveau` only when the feature is enabled. `luminusos.safe-mode=1` always skips NVIDIA. Before `display-manager.service`, `luminusos-nvidia-handoff.service` verifies the signed revision against the running kernel, OS release, channel and module certificate, loads the signed modules, creates `/dev/nvidia*` and activates the runtime `sysext`. If that fails before a module is loaded, it removes the blacklist and falls back to `nouveau`.
 

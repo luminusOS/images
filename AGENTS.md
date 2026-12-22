@@ -40,6 +40,10 @@ Use `QEMU_RESET_DISK=1 just qemu iso` when the installer test needs a fresh disk
   `editions/workstation/features/` and `editions/workstation/sysext/`.
   Run the isolated container lab with `bash tests/sysext-lab.sh`.
 
+## Workstation features
+
+Use `updatectl features` and `updatectl enable ID --now` or `updatectl disable ID --now` for host features. Keep the NVIDIA transfer set independent of snapd and generic extensions. Test the interface in the disposable environment described in `integration/sysupdate/README.md`. The installed `sysext` program is an internal service worker.
+
 ## Installer Notes
 
 The workstation ISO uses Sirius (the LuminusOS installer, consumed as a prebuilt RPM from its GitHub release) and installs the embedded workstation image from container storage. ISO packaging uses `luminusos-workstation:<tag>-iso` as the live root and `luminusos-workstation:<tag>` as the installed payload. The live ISO itself is not booted as a bootc deployment.

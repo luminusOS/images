@@ -698,7 +698,13 @@ The fetch service checks the running and staged kernels, and keeps the rollback 
 
 ### Hardware feature commands
 
-Keep `luminus-features` for generic extensions and synchronous snapd operations as discussed in [#219](https://github.com/luminusOS/images/issues/219). The validation driver uses `list`, `enable dummy` and `status` to test the exact-build contract. The snapd commands wait for activation or withdrawal and report service failures. Removing the command would leave the shared `sysext` implementation in place because the boot units also use it. Revisit removal when the replacement can report those outcomes and the validation driver and both image recipes have migrated.
+[Workstation uses updatectl for optional features](https://github.com/luminusOS/images/issues/219). The public commands are `updatectl features`, `updatectl enable ID --now` and `updatectl disable ID --now`. The Fedora binary and D-Bus service manage the selection. The internal `sysext` worker still verifies the signed release and exact deployment before exposing generic extensions at boot. On upgrade it imports known IDs from the previous selection file only when no administrator override exists.
+
+The [GNOME OS model](https://os.gnome.org/docs/using.html#enable-development-tooling-and-utilities) associates extensions with the OS release. Workstation uses bootc for that release and gives NVIDIA its own version history. Adding an independent snapd or generic transfer to the same host set would prevent sysupdate from finding complete driver revisions.
+
+On systemd 262, `enable --now` requests the current host version and an acquisition, while `disable --now` requests a vacuum. The [sysupdated worker hook](https://github.com/systemd/systemd/blob/v262.2/src/sysupdate/sysupdated.c#L364-L366) waits for the selected services and delegates transfers to systemd-sysupdate. When the driver is absent or disabled and no other host transfers are configured, the worker queries a separate directory with an empty local transfer. On images without the driver, an [implicit disabled feature](https://www.freedesktop.org/software/systemd/man/262/sysupdate.d.html#Features=) keeps the host visible to sysupdated without constraining any transfers added by the administrator. Component jobs retain their own definitions.
+
+The validation VM selects `dummy` through updatectl, verifies the downloaded image against the signed manifest and checks the actual merge, unit and executable after reboot.
 
 ### Snapd on testing images
 

@@ -93,7 +93,7 @@ class SysupdateAssociationTest(unittest.TestCase):
             loader.exec_module(runtime)
             runtime.TEMPLATES = str(Path(tmp, "usr/lib/luminusos/sysupdate"))
             definitions = Path(tmp, "usr/lib/sysupdate.d")
-            definitions.mkdir(parents=True)
+            (definitions / "00-luminusos-discovery-probe.transfer").unlink()
             nvidia = (
                 ROOT
                 / "editions/workstation/files/system/usr/share/luminusos/nvidia-sysupdate"
@@ -108,7 +108,7 @@ class SysupdateAssociationTest(unittest.TestCase):
             feature = Path(
                 tmp, "usr/lib/luminusos/sysupdate-discovery/testservice.feature"
             )
-            (definitions / feature.name).write_bytes(feature.read_bytes())
+            self.assertTrue((definitions / feature.name).samefile(feature))
             transfer = definitions / "50-testservice.transfer"
             rendered = runtime.render_transfer(
                 "testservice", "1", "/var/lib/fixture", "https://example.invalid"

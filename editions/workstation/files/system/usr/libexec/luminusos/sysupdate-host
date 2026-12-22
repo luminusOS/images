@@ -1,0 +1,84 @@
+#!/usr/bin/python3 -I
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+SYSUPDATE = "/usr/lib/systemd/systemd-sysupdate"
+HOST = Path("/usr/lib/sysupdate.d")
+DISCOVERY = Path("/usr/lib/luminusos/sysupdate-discovery")
+
+
+def enabled(name):
+    data = subprocess.check_output(
+        [SYSUPDATE, "--offline", "--json=short", "features", name], timeout=15
+    )
+    feature = json.loads(data)
+    if (
+        not isinstance(feature, dict)
+        or feature.get("id") != name
+        or type(feature.get("enabled")) is not bool
+    ):
+        raise ValueError(f"Invalid feature state for {name}")
+    return feature["enabled"]
+
+
+def needs_discovery():
+    if (HOST / "nvidia-driver.feature").is_file() and enabled("nvidia-driver"):
+        return False
+    for directory in (
+        Path("/etc/sysupdate.d"),
+        Path("/run/sysupdate.d"),
+        Path("/usr/local/lib/sysupdate.d"),
+    ):
+        if any(directory.glob("*.transfer")):
+            return False
+        for dropin in directory.glob("*.transfer.d/*.conf"):
+            if (
+                directory != Path("/run/sysupdate.d")
+                or dropin.name != "50-luminusos-pin.conf"
+            ):
+                return False
+    vendor = Path("/usr/share/luminusos/nvidia-sysupdate")
+    return all(
+        (vendor / p.name).is_file() or (DISCOVERY / p.name).is_file()
+        for p in HOST.glob("*.transfer")
+    )
+
+
+def apply_selection(action):
+    if (HOST / "snapd.feature").is_file() and enabled("snapd") == (action == "acquire"):
+        subprocess.run(
+            ["systemctl", "start", "luminusos-snapd.service"],
+            check=True,
+            stdout=sys.stderr,
+        )
+    if action == "acquire" and any(
+        enabled(p.stem) for p in DISCOVERY.glob("*.feature")
+    ):
+        subprocess.run(
+            ["systemctl", "start", "luminusos-sysext-sync.service"],
+            check=True,
+            stdout=sys.stderr,
+        )
+
+
+def main(args):
+    if args[:1] == ["--json=short"]:
+        command = [arg for arg in args[1:] if arg != "--offline"]
+        if command and command[0] in ("acquire", "vacuum"):
+            apply_selection(command[0])
+        # systemd 262 requires an enabled transfer even to query the current
+        # version. Adding the discovery transfer to the driver set instead
+        # would require it to publish every NVIDIA revision.
+        if command in (["list"], ["acquire"], ["check-new"]) and needs_discovery():
+            args = [f"--definitions={DISCOVERY}", *args]
+    os.execv(SYSUPDATE, [SYSUPDATE, *args])
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        sys.exit(f"sysupdate-host: {exc}")
