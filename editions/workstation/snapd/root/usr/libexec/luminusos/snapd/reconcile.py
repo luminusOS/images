@@ -146,6 +146,47 @@ def remove_policy():
     marker.unlink()
 
 
+def measure(request, labels):
+    collector = (
+        sys.executable,
+        "-I",
+        "-B",
+        TOOLS / "cli.py",
+        "measure",
+        "--request",
+        request,
+        "--output",
+        labels,
+    )
+    if not Path("/usr/.systemd-sysext/extensions").is_file():
+        run(*collector)
+        return
+
+    metadata = Path("/usr/lib/extension-release.d")
+    if not stat.S_ISDIR(metadata.lstat().st_mode) or os.path.lexists(
+        metadata / "extension-release.luminusos-snapd"
+    ):
+        raise ValueError("conflicting snapd extension metadata")
+
+    # A non-recursive bind exposes the base /usr without unmerging live extensions.
+    base = request.parent / "base"
+    base.mkdir()
+    run(
+        "unshare",
+        "--mount",
+        "--propagation",
+        "private",
+        "sh",
+        "-ec",
+        'mount --bind --read-only / "$1"; test -f "$1/usr/lib/os-release"; shift; exec "$@"',
+        "snapd-measure",
+        base,
+        *collector,
+        "--root",
+        base,
+    )
+
+
 def build(work):
     rpms = [package(name, checksum) for name, checksum in PACKAGES.items()]
     producer = (sys.executable, "-I", "-B", TOOLS / "producer.py")
@@ -170,17 +211,7 @@ def build(work):
     if not enabled():
         raise RuntimeError("snapd disabled during download")
     install_policy(policy)
-    run(
-        sys.executable,
-        "-I",
-        "-B",
-        TOOLS / "cli.py",
-        "measure",
-        "--request",
-        request,
-        "--output",
-        labels,
-    )
+    measure(request, labels)
     result = json.loads(
         run(
             *producer,
@@ -302,6 +333,7 @@ def stop():
     run("systemctl", "stop", *SYSTEM_UNITS)
     accounts = users()
     for uid in accounts:
+        user(uid, "daemon-reload")
         user(uid, "stop", *USER_UNITS)
     require_idle(Path("/proc"))
     mounts = mounted_snaps()

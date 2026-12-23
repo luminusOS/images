@@ -1,3 +1,4 @@
+import configparser
 import hashlib
 import importlib.util
 import json
@@ -60,6 +61,14 @@ class WorkstationSnapdTests(unittest.TestCase):
                 USR / "lib/systemd/user/snapd.session-agent.socket.d/50-luminusos.conf"
             ).read_text(),
         )
+
+    def test_snapd_waits_for_nvidia_handoff_without_requiring_it(self):
+        unit = configparser.ConfigParser()
+        unit.read(UNITS / "luminusos-snapd.service")
+        handoff = "luminusos-nvidia-handoff.service"
+        self.assertIn(handoff, unit["Unit"]["After"].split())
+        for dependency in ("Wants", "Requires"):
+            self.assertNotIn(handoff, unit["Unit"].get(dependency, "").split())
 
     def test_image_setup_leaves_user_defaults_and_existing_accounts_intact(self):
         install = load(SNAPD / "install.py")
@@ -213,6 +222,28 @@ class RuntimeTests(unittest.TestCase):
         remove.assert_not_called()
         self.assertFalse((self.snap.RUN / "allowed").exists())
         self.assertTrue((self.snap.PUBLIC / anchor.name).samefile(anchor))
+
+    def test_rollback_discovers_units_before_stopping_each_session(self):
+        reloaded = set()
+
+        def session(uid, action, *args):
+            if action == "daemon-reload":
+                reloaded.add(uid)
+            elif action == "stop" and uid not in reloaded:
+                raise subprocess.CalledProcessError(5, ("systemctl", action, *args))
+            return "inactive"
+
+        with (
+            patch.object(self.snap, "run", return_value="inactive"),
+            patch.object(self.snap, "users", return_value=[0, 1000]),
+            patch.object(self.snap, "user", side_effect=session) as user,
+            patch.object(self.snap, "require_idle"),
+            patch.object(self.snap, "mounted_snaps", return_value=[]),
+            patch.object(self.snap.os.path, "lexists", return_value=False),
+        ):
+            self.snap.stop()
+        for uid in (0, 1000):
+            user.assert_any_call(uid, "stop", *self.snap.USER_UNITS)
 
     def test_stop_failure_does_not_claim_success(self):
         with (
