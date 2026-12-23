@@ -1,6 +1,6 @@
 [Unit]
 Description=Apply the snapd system extension selection
-After=systemd-sysext.service local-fs.target network.target
+After=systemd-sysext.service luminusos-nvidia-handoff.service local-fs.target network.target
 ConditionPathExists=/usr/lib/sysupdate.d/snapd.feature
 
 [Service]
