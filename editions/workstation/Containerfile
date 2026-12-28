@@ -25,6 +25,16 @@ FROM ${fedora_bootc_base} AS python-tools
 ARG fedora_version
 RUN dnf -y --releasever="${fedora_version}" install python3 && dnf clean all
 
+FROM python-tools AS snap-client
+ARG image_channel=testing
+ARG fedora_version
+RUN --mount=type=bind,from=ctx-sysext,source=/snapd,target=/ctx/snapd,ro \
+    mkdir /client && \
+    if [ "${image_channel}:${fedora_version}:$(uname -m)" = testing:45:x86_64 ]; then \
+        dnf -y --releasever="${fedora_version}" install golang gcc git-core && \
+        python3 -I -B /ctx/snapd/build-client.py; \
+    fi
+
 FROM ${core_image}
 
 ARG fedora_version
@@ -220,6 +230,7 @@ RUN --mount=type=cache,target=/var/cache/dnf \
 COPY editions/workstation/files/system/ /
 ARG isolated_feature_keyring=0
 RUN --mount=type=bind,from=ctx-sysext,source=/,target=/ctx,ro \
+    --mount=type=bind,from=snap-client,source=/client,target=/client,ro \
     case "${image_channel}:${isolated_feature_keyring}" in \
       stable:0) ;; \
       testing:0|testing:1) test -s /ctx/testing-feature-staging.pgp && \
@@ -236,6 +247,7 @@ RUN --mount=type=bind,from=ctx-sysext,source=/,target=/ctx,ro \
            dnf clean all && \
            cp -r /ctx/snapd/root/. / && \
            python3 -I -B /ctx/snapd/install.py && \
+           install -m 0644 -t /usr/libexec/luminusos/snapd /client/snap-client /client/snap-client.sha256 && \
            set -- "$@" -i /ctx/snapd/luminusos-snapd.cil && \
            systemctl enable luminusos-snapd.path luminusos-snapd.service || exit 1; \
          fi && \
@@ -388,6 +400,8 @@ RUN set -eux; \
         test ! -e /usr/bin/snap && \
         test ! -e /usr/libexec/snapd/snapd && \
         test -s /usr/libexec/luminusos/snapd/producer.py && \
+        test -s /usr/libexec/luminusos/snapd/snap-client && \
+        test ! -x /usr/libexec/luminusos/snapd/snap-client && \
         test -s /usr/libexec/luminusos/snapd/reconcile.py && \
         systemctl is-enabled luminusos-snapd.path luminusos-snapd.service && \
         /usr/lib/systemd/systemd-sysupdate features snapd --json=short | jq -e '.id == "snapd" and .enabled == false' || exit 1; \

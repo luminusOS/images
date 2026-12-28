@@ -3,10 +3,14 @@ import hashlib
 import importlib.util
 import json
 import os
+import stat
 import subprocess
+import sys
 import tempfile
 import unittest
+from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +35,10 @@ class WorkstationSnapdTests(unittest.TestCase):
         block = recipe[start : recipe.index("*) exit 1", start)]
         self.assertIn('"${fedora_version}"', block)
         self.assertIn("python3 -I -B /ctx/snapd/install.py", block)
+        self.assertIn("python3 -I -B /ctx/snapd/build-client.py", recipe)
+        self.assertIn("from=snap-client", recipe)
+        self.assertIn("/client/snap-client", block)
+        self.assertIn("/client/snap-client.sha256", block)
         self.assertIn("systemctl enable luminusos-snapd", block)
         self.assertIn("features snapd --json=short", recipe)
         self.assertIn("test ! -e /usr/bin/snap", recipe)
@@ -106,6 +114,105 @@ class WorkstationSnapdTests(unittest.TestCase):
             ):
                 install.fetch("producer.py", "a" * 64, out)
             self.assertFalse(out.exists())
+
+    def test_client_build_rejects_an_unexpected_archive_before_extraction(self):
+        builder = load(SNAPD / "build-client.py")
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "source.tar.xz"
+            archive.write_bytes(b"wrong source")
+            with self.assertRaisesRegex(ValueError, "digest"):
+                builder.extract(archive, Path(directory))
+
+
+@dataclass(frozen=True)
+class Entry:
+    path: str
+    content: bytes
+    kind: str = "file"
+    mode: int = stat.S_IFREG | 0o755
+    user: str = "root"
+    group: str = "root"
+    target: str = ""
+
+
+class ClientTests(unittest.TestCase):
+    def setUp(self):
+        self.client = load(RUNTIME.with_name("client.py"))
+        self.client.LAUNCHER_SHA256 = hashlib.sha256(b"fedora").hexdigest()
+        self.launcher = Entry("/usr/bin/snap", b"fedora")
+
+    def test_only_client_contents_change(self):
+        confine = Entry("/usr/libexec/snapd/snap-confine", b"helper")
+        daemon = Entry("/usr/libexec/snapd/snapd", b"daemon")
+        entries = [daemon, self.launcher, confine]
+        self.assertEqual(
+            self.client.replace_launcher(entries, b"patched"),
+            [daemon, Entry("/usr/bin/snap", b"patched"), confine],
+        )
+
+    def test_drop_only_the_fedora_launchers_build_id(self):
+        alias = Entry(
+            "/usr/lib/.build-id/e2/0806b53a19e6d33969798f2ef135afbf1443b6",
+            b"",
+            kind="symlink",
+            target="../../../../usr/bin/snap",
+        )
+        other = Entry(
+            "/usr/lib/.build-id/61/other",
+            b"",
+            kind="symlink",
+            target="../../../../usr/libexec/snapd/snapd",
+        )
+        self.assertEqual(
+            self.client.replace_launcher([alias, self.launcher, other], b"patched"),
+            [Entry("/usr/bin/snap", b"patched"), other],
+        )
+
+    def test_refuse_missing_ambiguous_or_changed_launcher(self):
+        for entries in (
+            [],
+            [self.launcher, self.launcher],
+            [Entry("/usr/bin/snap", b"other")],
+            [Entry("/usr/bin/snap", b"fedora", kind="symlink")],
+            [Entry("/usr/bin/snap", b"fedora", mode=stat.S_IFREG | 0o4755)],
+        ):
+            with self.subTest(entries=entries), self.assertRaises(ValueError):
+                self.client.replace_launcher(entries, b"patched")
+
+    def test_bad_client_digest_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "digest"):
+            self.client.check_client(b"changed", b"0" * 64)
+
+    def test_producer_receives_the_workstation_backend(self):
+        daemon = Entry("/usr/libexec/snapd/snapd", b"daemon")
+        confine = Entry("/usr/libexec/snapd/snap-confine", b"helper")
+        packages = {b"snapd": [self.launcher, daemon], b"snap-confine": [confine]}
+        inputs = {
+            "snap-client": b"patched",
+            "snap-client.sha256": hashlib.sha256(b"patched").hexdigest().encode(),
+        }
+
+        class FedoraRPM:
+            def payload(self, rpm):
+                return packages[rpm]
+
+        producer = SimpleNamespace(
+            SystemRpmBackend=FedoraRPM,
+            DAEMON="usr/libexec/snapd/snapd",
+            image=SimpleNamespace(MAX_FILE_SIZE=100),
+            read_regular=lambda path, limit: inputs[path.name][:limit],
+            Services=SimpleNamespace,
+            main=lambda *, services: services.rpm,
+        )
+        with patch.dict(sys.modules, producer=producer), patch("sys.path", sys.path[:]):
+            backend = self.client.main()
+            self.assertEqual(backend.payload(b"snap-confine"), [confine])
+            self.assertEqual(
+                backend.payload(b"snapd"), [Entry("/usr/bin/snap", b"patched"), daemon]
+            )
+            inputs["snap-client"] = b"tampered"
+            with self.assertRaisesRegex(ValueError, "digest"):
+                backend.payload(b"snapd")
 
 
 class RuntimeTests(unittest.TestCase):
@@ -286,6 +393,7 @@ class RuntimeTests(unittest.TestCase):
 
     def test_selection_revoked_during_download_stops_before_policy_install(self):
         def probe(*command):
+            self.assertEqual(command[3], RUNTIME.with_name("client.py"))
             if "measurement-request" in command:
                 return "{}"
             if "export-policy" in command:

@@ -1,0 +1,101 @@
+diff --git a/snap/snapenv/snapenv.go b/snap/snapenv/snapenv.go
+--- a/snap/snapenv/snapenv.go
++++ b/snap/snapenv/snapenv.go
+@@ -220,11 +220,34 @@
+ 	return snapLibPath
+ }
+ 
++// On systems with /home -> var/home the base snap may only have a mount point at /home.
++func confinedHome(home string) string {
++	if filepath.Dir(home) != "/var/home" || filepath.Clean(home) != home {
++		return home
++	}
++	alias := filepath.Join(dirs.GlobalRootDir, "home")
++	if link, err := os.Readlink(alias); err != nil || (link != "var/home" && link != "/var/home") {
++		return home
++	}
++	src, err := os.Lstat(filepath.Join(dirs.GlobalRootDir, home))
++	if err != nil || !src.IsDir() {
++		return home
++	}
++	dst, err := os.Stat(filepath.Join(alias, filepath.Base(home)))
++	if err != nil || !os.SameFile(src, dst) {
++		return home
++	}
++	return filepath.Join("/home", filepath.Base(home))
++}
++
+ // userEnv returns the user-level environment variables for a snap.
+ // Despite this being a bit snap-specific, this is in helpers.go because it's
+ // used by so many other modules, we run into circular dependencies if it's
+ // somewhere more reasonable like the snappy module.
+ func userEnv(info *snap.Info, home string, opts *dirs.SnapDirOptions) osutil.Environment {
++	if !info.NeedsClassic() {
++		home = confinedHome(home)
++	}
+ 	if opts == nil {
+ 		opts = &dirs.SnapDirOptions{}
+ 	}
+diff --git a/snap/snapenv/luminus_test.go b/snap/snapenv/luminus_test.go
+new file mode 100644
+--- /dev/null
++++ b/snap/snapenv/luminus_test.go
+@@ -0,0 +1,58 @@
++package snapenv
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++
++	"github.com/snapcore/snapd/dirs"
++)
++
++func TestHomeAlias(t *testing.T) {
++	root := t.TempDir()
++	prior := dirs.GlobalRootDir
++	dirs.SetRootDir(root)
++	t.Cleanup(func() { dirs.SetRootDir(prior) })
++	if err := os.MkdirAll(filepath.Join(root, "var/home/demo"), 0755); err != nil {
++		t.Fatal(err)
++	}
++	link := filepath.Join(root, "home")
++	if err := os.Symlink("var/home", link); err != nil {
++		t.Fatal(err)
++	}
++	const home = "/var/home/demo"
++	env := userEnv(mockSnapInfo, home, nil)
++	for key, want := range map[string]string{
++		"HOME":             "/home/demo/snap/foo/17",
++		"SNAP_USER_DATA":   "/home/demo/snap/foo/17",
++		"SNAP_USER_COMMON": "/home/demo/snap/foo/common",
++		"SNAP_REAL_HOME":   "/home/demo",
++	} {
++		if env[key] != want {
++			t.Errorf("%s=%s, want %s", key, env[key], want)
++		}
++	}
++	if got := userEnv(mockClassicSnapInfo, home, nil)["SNAP_REAL_HOME"]; got != home {
++		t.Errorf("classic: %q", got)
++	}
++	if err := os.Symlink("demo", filepath.Join(root, "var/home/alias")); err != nil {
++		t.Fatal(err)
++	}
++	for _, unchanged := range []string{
++		"/home/demo", "/root", "/var/home/alias", "/var/home/missing",
++		"/var/home/demo/folder", "/other/demo", "/var/home/./demo",
++	} {
++		if got := userEnv(mockSnapInfo, unchanged, nil)["SNAP_REAL_HOME"]; got != unchanged {
++			t.Errorf("%q unexpectedly became %q", unchanged, got)
++		}
++	}
++	if err := os.Remove(link); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.MkdirAll(filepath.Join(root, "home/demo"), 0755); err != nil {
++		t.Fatal(err)
++	}
++	if got := userEnv(mockSnapInfo, home, nil)["SNAP_REAL_HOME"]; got != home {
++		t.Errorf("different home: %q", got)
++	}
++}

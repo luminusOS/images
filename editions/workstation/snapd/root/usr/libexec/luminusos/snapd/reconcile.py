@@ -189,7 +189,7 @@ def measure(request, labels):
 
 def build(work):
     rpms = [package(name, checksum) for name, checksum in PACKAGES.items()]
-    producer = (sys.executable, "-I", "-B", TOOLS / "producer.py")
+    producer = (sys.executable, "-I", "-B", TOOLS / "client.py")
     inputs = ("--fedora-key", KEY, *(arg for rpm in rpms for arg in ("--rpm", rpm)))
     policy = work / "snappy.pp.bz2"
     request = work / "request.json"
