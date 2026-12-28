@@ -39,21 +39,11 @@ For workflow changes, run the [workflow lint checks](CONTRIBUTING.md#workflow-li
 
 Fedora 45 x86-64 testing images offer snapd as an experimental, opt-in system extension. SELinux must be enforcing. Fedora's snapd policy includes permissive domains, so this setup does not provide strict snap confinement.
 
-### Choose an account
+### Home directories
 
-Workstation keeps its default home directory under `/var/home`. The snap client needs the account's home path to start with `/home/` for the tested `core24` base. Check the path with `getent passwd "$USER" | cut -d: -f6`. If it already starts with `/home/`, skip this step.
+Workstation keeps accounts and files under `/var/home`. For confined snaps, the Workstation client uses `/home/<user>` inside the snap when `/home` links to `/var/home` and both paths identify the same directory. The individual directory `/var/home/<user>` must be a real directory. If it is a symbolic link, the client leaves the path unchanged. The data stays in `/var/home/<user>/snap`. Accounts already using `/home` and classic snaps keep their existing paths.
 
-For an account that uses `/var/home`, the following optional change registers the same directory through Workstation's `/home` symlink. Log the account out first and run the commands from a separate administrator account. Replace `alice` with the local account name. The checks require both paths to point to the same directory. Do not use `--move-home`.
-
-```sh
-account=alice
-test "$(getent passwd "$account" | cut -d: -f6)" = "/var/home/$account" &&
-    test -d "/home/$account" &&
-    test "/home/$account" -ef "/var/home/$account" &&
-    sudo usermod --home "/home/$account" "$account"
-```
-
-To undo the change after disabling snapd, log that account out again and run `sudo usermod --home /var/home/alice alice` from the other administrator account. The image and activation service leave account records and user creation defaults untouched.
+Leave `system homedirs` at its default for this layout. Setting it to `/var/home` can make `snap-confine` try to create a mount point on the read-only base snap. No account changes are needed.
 
 ### Enable and disable
 

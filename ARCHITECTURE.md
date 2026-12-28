@@ -708,11 +708,15 @@ The validation VM selects `dummy` through updatectl, verifies the downloaded ima
 
 ### Snapd on testing images
 
-The Fedora 45 x86-64 Workstation build installs a disabled `snapd.feature`, a systemd path unit and the [pinned upstream recipe](https://github.com/luminusOS/system-extensions/tree/b1c7f2de67693085e8dc4a5249a43271a8338d0d/extensions/snapd). The installer verifies each source digest. No snapd RPM, executable or active snapd policy is installed by the image build. The small CIL rule preserves the SELinux type of the sysupdate selection file across relabels.
+The Fedora 45 x86-64 Workstation build installs a disabled `snapd.feature`, a systemd path unit and the [pinned upstream recipe](https://github.com/luminusOS/system-extensions/tree/b1c7f2de67693085e8dc4a5249a43271a8338d0d/extensions/snapd). The installer verifies each source digest. The small CIL rule preserves the SELinux type of the sysupdate selection file across relabels.
 
-The feature has no host transfer. A snapd version would otherwise constrain the version chosen for the NVIDIA transfers. The selection is read from systemd-sysupdate at boot and when the feature override changes. The [account setup](README.md#choose-an-account) is optional and separate from activation.
+An isolated build stage checks the [vendored snapd 2.77.1 archive](https://github.com/canonical/snapd/releases/tag/2.77.1) by SHA-256, applies [the home directory patch](editions/workstation/snapd/var-home.patch) and tests `snapenv` before compiling the CLI. The base image carries the client as a non-executable input and its digest. `/usr/bin/snap` appears only when the extension is active. The client maps [Workstation home directories](README.md#home-directories) at launch, leaving the account database and snapd configuration untouched.
+
+The feature has no host transfer. A snapd version would otherwise constrain the version chosen for the NVIDIA transfers. The selection is read from systemd-sysupdate at boot and when the feature override changes.
 
 The service checks the cached Fedora RPMs by SHA-256. The recipe verifies their RPM signatures with the Fedora 45 key in a temporary RPM database. It derives the extension release from the running OS, measures file contexts under the loaded Fedora policy and builds a labelled SquashFS image in `/run`. Only that image is linked into `/run/extensions`. The cache holds signed inputs across reboots. Each boot builds an image for its own `SYSEXT_LEVEL`.
+
+After the producer verifies the RPM payload against the signed file list, the Workstation adapter checks the original launcher, substitutes the verified local client and drops the old launcher's build ID link. Measurement and assembly use the same adapter. The client path, mode, ownership and measured SELinux label stay the same. Fedora supplies the daemon, `snap-confine` and the policy unchanged. The RPM inventory describes the inputs; the resulting extension has its own digest.
 
 On disable, system and user socket activation are blocked before services stop. The worker checks sessions, processes and snap mounts before removing its own link. It retains the policy on failed withdrawal. This path does not admit remote candidate archives or grant signing or publication rights.
 
