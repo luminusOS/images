@@ -396,6 +396,92 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse((self.snap.RUN / "allowed").exists())
         self.assertTrue((self.snap.PUBLIC / anchor.name).samefile(anchor))
 
+    def test_departed_session_does_not_block_the_next_desktop_agent(self):
+        def lookup(uid):
+            if uid == 60578:
+                raise KeyError(uid)
+            self.assertEqual(uid, 60579)
+            return SimpleNamespace(pw_name="desktop")
+
+        sessions = [
+            {"uid": 60578, "state": "closing"},
+            {"uid": 60579, "state": "active"},
+        ]
+        for state in ("inactive", "active", "deactivating"):
+            with (
+                self.subTest(state=state),
+                patch.object(self.snap, "users", return_value=[60578, 60579]),
+                patch.object(self.snap.pwd, "getpwuid", side_effect=lookup),
+                patch.object(self.snap, "USER_WANT", self.root / "session.socket"),
+                patch.object(self.snap, "enabled", return_value=True),
+                patch.object(self.snap, "prepare_data"),
+                patch.object(self.snap, "run") as run,
+            ):
+                run.side_effect = lambda *args, current=state: (
+                    json.dumps(sessions) if args[0] == "loginctl" else current
+                )
+                self.snap.start()
+            if state != "inactive":
+                run.assert_any_call("loginctl", "list-users", "--json=short")
+            manager = ("systemctl", "--user", "--machine=desktop@.host")
+            run.assert_any_call(*manager, "daemon-reload")
+            run.assert_any_call(*manager, "start", self.snap.USER_UNITS[0])
+            self.assertTrue((self.snap.RUN / "allowed").exists())
+
+    def test_agent_errors_are_ignored_only_after_the_manager_stops(self):
+        sessions = json.dumps(
+            [{"uid": 1000, "state": "active"}, {"uid": 60578, "state": "closing"}]
+        )
+        for state in ("active", "failed", "unknown", "inactive"):
+            with (
+                self.subTest(state=state),
+                patch.object(self.snap, "users", return_value=[1000]),
+                patch.object(self.snap, "USER_WANT", self.root / "session.socket"),
+                patch.object(self.snap, "enabled", return_value=True),
+                patch.object(self.snap, "prepare_data"),
+                patch.object(self.snap, "run", side_effect=[None, state, sessions]),
+                patch.object(
+                    self.snap,
+                    "user",
+                    side_effect=[None, subprocess.CalledProcessError(1, "systemctl")],
+                ),
+            ):
+                if state == "inactive":
+                    self.snap.start()
+                else:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        self.snap.start()
+
+    def test_missing_user_requires_confirmation_that_the_manager_stopped(self):
+        failure = subprocess.CalledProcessError(1, "systemctl show")
+        for state, error in (
+            ("active", KeyError),
+            (failure, subprocess.CalledProcessError),
+        ):
+            with (
+                self.subTest(state=state),
+                patch.object(self.snap, "users", return_value=[60578]),
+                patch.object(self.snap.pwd, "getpwuid", side_effect=KeyError(60578)),
+                patch.object(self.snap, "USER_WANT", self.root / "session.socket"),
+                patch.object(self.snap, "enabled", return_value=True),
+                patch.object(self.snap, "prepare_data"),
+                patch.object(self.snap, "run", side_effect=[None, state, "[]", state]),
+                self.assertRaises(error),
+            ):
+                self.snap.start()
+
+    def test_manager_can_stop_while_logind_lists_users(self):
+        for final_state in ("inactive", "active", "failed"):
+            with (
+                self.subTest(final_state=final_state),
+                patch.object(
+                    self.snap, "run", side_effect=["deactivating", "[]", final_state]
+                ),
+            ):
+                self.assertEqual(
+                    self.snap.session_ending(60578), final_state == "inactive"
+                )
+
     def test_rollback_discovers_units_before_stopping_each_session(self):
         reloaded = set()
 
