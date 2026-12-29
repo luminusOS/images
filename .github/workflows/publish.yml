@@ -1,4 +1,8 @@
 name: Image Publication
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' && inputs.channel == 'testing' &&
+  inputs.candidate_run_id != '' && inputs.validation_run_id != '' &&
+  !inputs.inert_r2_probe && 'Testing candidate publication' || github.workflow }}
 
 "on":
   workflow_dispatch:

@@ -710,7 +710,11 @@ The validation VM selects `dummy` through updatectl, verifies the downloaded ima
 
 The Fedora 45 x86-64 Workstation build installs a disabled `snapd.feature`, a systemd path unit and the [pinned upstream recipe](https://github.com/luminusOS/system-extensions/tree/b1c7f2de67693085e8dc4a5249a43271a8338d0d/extensions/snapd). The installer verifies each source digest. The small CIL rule preserves the SELinux type of the sysupdate selection file across relabels.
 
-An isolated build stage checks the [vendored snapd 2.77.1 archive](https://github.com/canonical/snapd/releases/tag/2.77.1) by SHA-256, applies [the home directory patch](editions/workstation/snapd/var-home.patch) and tests `snapenv` before compiling the CLI. The base image carries the client as a non-executable input and its digest. `/usr/bin/snap` appears only when the extension is active. The client maps [Workstation home directories](README.md#home-directories) at launch, leaving the account database and snapd configuration untouched.
+An isolated build stage verifies the SHA-256 digest of the [snapd 2.77.1 source archive without vendored dependencies](https://github.com/canonical/snapd/releases/tag/2.77.1). It applies the [home directory patch](editions/workstation/snapd/var-home.patch) and [module updates](editions/workstation/snapd/client-dependencies.patch). The client uses Proton Mail's maintained OpenPGP implementation because Go retired `golang.org/x/crypto/openpgp`. The build fetches the pinned modules through the Go proxy and fails if `go.mod` or `go.sum` changes.
+
+An unprivileged user runs the `snapenv`, `asserts` and `asserts/assertstest` tests before compiling the client. This lets the assertion storage tests check filesystem permissions. The tests and compiler use the resulting vendor directory with module downloads disabled.
+
+The base image carries the client as a non-executable input and its digest. `/usr/bin/snap` appears only when the extension is active. The client maps [Workstation home directories](README.md#home-directories) at launch, leaving the account database and snapd configuration untouched.
 
 The feature has no host transfer. A snapd version would otherwise constrain the version chosen for the NVIDIA transfers. The selection is read from systemd-sysupdate at boot and when the feature override changes.
 

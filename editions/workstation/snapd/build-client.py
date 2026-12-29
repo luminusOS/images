@@ -7,8 +7,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 VERSION = "2.77.1"
-URL = f"https://github.com/canonical/snapd/releases/download/{VERSION}/snapd_{VERSION}.vendor.tar.xz"
-SOURCE_SHA256 = "10c824694cd9c9954ba7a826d245458d8fa1006d49937fe480dc9f36b57b1efc"
+URL = f"https://github.com/canonical/snapd/releases/download/{VERSION}/snapd_{VERSION}.no-vendor.tar.xz"
+SOURCE_SHA256 = "edff50a59f69702639fe142301bbb711797610b4083cd944d9cc4e282d996cf5"
 
 
 def extract(archive, work):
@@ -25,19 +25,47 @@ def build(archive, output):
     with tempfile.TemporaryDirectory() as directory:
         source = extract(archive, Path(directory))
         subprocess.run(
-            ["git", "apply", "--whitespace=error", HERE / "var-home.patch"],
+            [
+                "git",
+                "apply",
+                "--whitespace=error",
+                HERE / "var-home.patch",
+                HERE / "client-dependencies.patch",
+            ],
             cwd=source,
             check=True,
         )
         env = {
             **os.environ,
+            "GOENV": "off",
+            "GOWORK": "off",
             "GOCACHE": f"{directory}/cache",
-            "GOPROXY": "off",
+            "GOMODCACHE": f"{directory}/modules",
             "GOTOOLCHAIN": "local",
-            "GOFLAGS": "-mod=vendor -trimpath -buildvcs=false",
+            "GOPROXY": "https://proxy.golang.org",
+            "GOSUMDB": "sum.golang.org",
+            "GOPRIVATE": "",
+            "GONOPROXY": "",
+            "GONOSUMDB": "",
+            "GOFLAGS": "-modcacherw",
         }
+        locked = {
+            path: path.read_bytes() for path in (source / "go.mod", source / "go.sum")
+        }
+        subprocess.run(["go", "mod", "vendor"], cwd=source, env=env, check=True)
+        if any(path.read_bytes() != data for path, data in locked.items()):
+            raise ValueError("snapd module versions or checksums changed")
+        env["GOPROXY"] = "off"
+        env["GOFLAGS"] = "-mod=vendor -trimpath -buildvcs=false"
         subprocess.run(
-            ["go", "test", "-count=1", "./snap/snapenv"],
+            [
+                "go",
+                "test",
+                "-count=1",
+                "./snap/snapenv",
+                "./asserts",
+                "./asserts/assertstest",
+            ],
             cwd=source,
             env=env,
             check=True,

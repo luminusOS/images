@@ -36,6 +36,10 @@ class WorkstationSnapdTests(unittest.TestCase):
         self.assertIn('"${fedora_version}"', block)
         self.assertIn("python3 -I -B /ctx/snapd/install.py", block)
         self.assertIn("python3 -I -B /ctx/snapd/build-client.py", recipe)
+        stage = recipe.split("FROM python-tools AS snap-client")[1].split("\nFROM ")[0]
+        self.assertIn("--home-dir /tmp/snap-builder", stage)
+        self.assertIn("--reuid=snap-builder --regid=snap-builder", stage)
+        self.assertIn("--clear-groups --no-new-privs", stage)
         self.assertIn("from=snap-client", recipe)
         self.assertIn("/client/snap-client", block)
         self.assertIn("/client/snap-client.sha256", block)
@@ -122,6 +126,68 @@ class WorkstationSnapdTests(unittest.TestCase):
             archive.write_bytes(b"wrong source")
             with self.assertRaisesRegex(ValueError, "digest"):
                 builder.extract(archive, Path(directory))
+
+    def test_client_rejects_module_changes_before_compiling(self):
+        builder = load(SNAPD / "build-client.py")
+        for name in ("go.mod", "go.sum"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                source = Path(directory)
+                for filename in ("go.mod", "go.sum"):
+                    (source / filename).write_text("reviewed\n")
+
+                def run(command, *, target=source / name, **kwargs):
+                    if command[:3] == ["go", "mod", "vendor"]:
+                        target.write_text("changed\n")
+                    self.assertNotIn(command[:2], (["go", "test"], ["go", "build"]))
+
+                with (
+                    patch.object(builder, "extract", return_value=source),
+                    patch.object(subprocess, "run", side_effect=run),
+                    self.assertRaisesRegex(ValueError, "module"),
+                ):
+                    builder.build(source / "source.tar.xz", source)
+
+    def test_client_refreshes_vendor_before_offline_tests_and_build(self):
+        builder = load(SNAPD / "build-client.py")
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)
+            for filename in ("go.mod", "go.sum"):
+                (source / filename).write_text("reviewed\n")
+            commands = []
+
+            def run(command, *, cwd, check, env=None):
+                self.assertTrue(check)
+                self.assertEqual(cwd, source)
+                if command[0] == "git":
+                    self.assertEqual(command[1], "apply")
+                    commands.append(command[1])
+                    self.assertIn(SNAPD / "var-home.patch", command)
+                    self.assertIn(SNAPD / "client-dependencies.patch", command)
+                    return
+                commands.append(command[1])
+                if command[1:3] == ["mod", "vendor"]:
+                    self.assertEqual(env["GOPROXY"], "https://proxy.golang.org")
+                    self.assertEqual(env["GOSUMDB"], "sum.golang.org")
+                    return
+                self.assertEqual(env["GOPROXY"], "off")
+                self.assertIn("-mod=vendor", env["GOFLAGS"])
+                if command[1] == "test":
+                    for package in (
+                        "./snap/snapenv",
+                        "./asserts",
+                        "./asserts/assertstest",
+                    ):
+                        self.assertIn(package, command)
+                if command[1] == "build":
+                    (source / "snap-client").write_bytes(b"client")
+
+            with (
+                patch.object(builder, "extract", return_value=source),
+                patch.object(subprocess, "run", side_effect=run),
+            ):
+                builder.build(source / "source.tar.xz", source)
+            self.assertEqual(commands, ["apply", "mod", "test", "build"])
+            self.assertEqual((source / "snap-client").stat().st_mode & 0o777, 0o644)
 
 
 @dataclass(frozen=True)
@@ -329,6 +395,92 @@ class RuntimeTests(unittest.TestCase):
         remove.assert_not_called()
         self.assertFalse((self.snap.RUN / "allowed").exists())
         self.assertTrue((self.snap.PUBLIC / anchor.name).samefile(anchor))
+
+    def test_departed_session_does_not_block_the_next_desktop_agent(self):
+        def lookup(uid):
+            if uid == 60578:
+                raise KeyError(uid)
+            self.assertEqual(uid, 60579)
+            return SimpleNamespace(pw_name="desktop")
+
+        sessions = [
+            {"uid": 60578, "state": "closing"},
+            {"uid": 60579, "state": "active"},
+        ]
+        for state in ("inactive", "active", "deactivating"):
+            with (
+                self.subTest(state=state),
+                patch.object(self.snap, "users", return_value=[60578, 60579]),
+                patch.object(self.snap.pwd, "getpwuid", side_effect=lookup),
+                patch.object(self.snap, "USER_WANT", self.root / "session.socket"),
+                patch.object(self.snap, "enabled", return_value=True),
+                patch.object(self.snap, "prepare_data"),
+                patch.object(self.snap, "run") as run,
+            ):
+                run.side_effect = lambda *args, current=state: (
+                    json.dumps(sessions) if args[0] == "loginctl" else current
+                )
+                self.snap.start()
+            if state != "inactive":
+                run.assert_any_call("loginctl", "list-users", "--json=short")
+            manager = ("systemctl", "--user", "--machine=desktop@.host")
+            run.assert_any_call(*manager, "daemon-reload")
+            run.assert_any_call(*manager, "start", self.snap.USER_UNITS[0])
+            self.assertTrue((self.snap.RUN / "allowed").exists())
+
+    def test_agent_errors_are_ignored_only_after_the_manager_stops(self):
+        sessions = json.dumps(
+            [{"uid": 1000, "state": "active"}, {"uid": 60578, "state": "closing"}]
+        )
+        for state in ("active", "failed", "unknown", "inactive"):
+            with (
+                self.subTest(state=state),
+                patch.object(self.snap, "users", return_value=[1000]),
+                patch.object(self.snap, "USER_WANT", self.root / "session.socket"),
+                patch.object(self.snap, "enabled", return_value=True),
+                patch.object(self.snap, "prepare_data"),
+                patch.object(self.snap, "run", side_effect=[None, state, sessions]),
+                patch.object(
+                    self.snap,
+                    "user",
+                    side_effect=[None, subprocess.CalledProcessError(1, "systemctl")],
+                ),
+            ):
+                if state == "inactive":
+                    self.snap.start()
+                else:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        self.snap.start()
+
+    def test_missing_user_requires_confirmation_that_the_manager_stopped(self):
+        failure = subprocess.CalledProcessError(1, "systemctl show")
+        for state, error in (
+            ("active", KeyError),
+            (failure, subprocess.CalledProcessError),
+        ):
+            with (
+                self.subTest(state=state),
+                patch.object(self.snap, "users", return_value=[60578]),
+                patch.object(self.snap.pwd, "getpwuid", side_effect=KeyError(60578)),
+                patch.object(self.snap, "USER_WANT", self.root / "session.socket"),
+                patch.object(self.snap, "enabled", return_value=True),
+                patch.object(self.snap, "prepare_data"),
+                patch.object(self.snap, "run", side_effect=[None, state, "[]", state]),
+                self.assertRaises(error),
+            ):
+                self.snap.start()
+
+    def test_manager_can_stop_while_logind_lists_users(self):
+        for final_state in ("inactive", "active", "failed"):
+            with (
+                self.subTest(final_state=final_state),
+                patch.object(
+                    self.snap, "run", side_effect=["deactivating", "[]", final_state]
+                ),
+            ):
+                self.assertEqual(
+                    self.snap.session_ending(60578), final_state == "inactive"
+                )
 
     def test_rollback_discovers_units_before_stopping_each_session(self):
         reloaded = set()

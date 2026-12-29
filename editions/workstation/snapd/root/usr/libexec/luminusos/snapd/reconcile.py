@@ -255,6 +255,20 @@ def user(uid, *args):
     return run("systemctl", "--user", f"--machine={name}@.host", *args)
 
 
+def session_ending(uid):
+    unit = f"user@{uid}.service"
+    query = ("systemctl", "show", "-p", "ActiveState", "--value", unit)
+    state = run(*query)
+    if state not in ("active", "deactivating"):
+        return state == "inactive"
+    # GDM can remove a greeter's account before logind stops its manager.
+    # Unlike show-user, list-users still reports the UID during this interval.
+    for account in json.loads(run("loginctl", "list-users", "--json=short")):
+        if account["uid"] == uid:
+            return account["state"] == "closing"
+    return run(*query) == "inactive"
+
+
 def mounted_snaps():
     mounts = []
     for line in Path("/proc/self/mountinfo").read_text().splitlines():
@@ -303,8 +317,12 @@ def start():
         (RUN / "session-link").touch()
     run("systemctl", "start", "snapd.socket", "snapd.service")
     for uid in users():
-        user(uid, "daemon-reload")
-        user(uid, "start", USER_UNITS[0])
+        try:
+            user(uid, "daemon-reload")
+            user(uid, "start", USER_UNITS[0])
+        except (KeyError, subprocess.CalledProcessError):
+            if not session_ending(uid):
+                raise
 
 
 def require_idle(proc):

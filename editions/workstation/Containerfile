@@ -32,7 +32,12 @@ RUN --mount=type=bind,from=ctx-sysext,source=/snapd,target=/ctx/snapd,ro \
     mkdir /client && \
     if [ "${image_channel}:${fedora_version}:$(uname -m)" = testing:45:x86_64 ]; then \
         dnf -y --releasever="${fedora_version}" install golang gcc git-core && \
-        python3 -I -B /ctx/snapd/build-client.py; \
+        useradd --system --user-group --create-home --home-dir /tmp/snap-builder \
+            --shell /usr/sbin/nologin snap-builder && \
+        chown snap-builder:snap-builder /client && \
+        HOME=/tmp/snap-builder setpriv --reuid=snap-builder --regid=snap-builder \
+            --clear-groups --no-new-privs \
+            python3 -I -B /ctx/snapd/build-client.py; \
     fi
 
 FROM ${core_image}

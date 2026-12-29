@@ -1,8 +1,11 @@
 import importlib.util
+import io
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -63,10 +66,8 @@ class FakeGitHub:
         return 200 + len(self.dispatched) - 1
 
 
-def finished(conclusion, publication="success"):
-    return lambda _github, run_id, *, deadline: (
-        conclusion if run_id == 200 else publication
-    )
+def finished(conclusion):
+    return lambda _github, run_id, *, deadline: conclusion
 
 
 class ChainTests(unittest.TestCase):
@@ -140,17 +141,30 @@ class ChainTests(unittest.TestCase):
         github.scheduled_candidate_version.assert_not_called()
         self.assertNotIn("artifacts", github.dispatched[1][1])
 
-    def test_candidate_is_validated_then_published_with_both_run_ids(self):
+    def test_chain_waits_only_for_validation_and_links_the_publication(self):
         github = FakeGitHub()
-        waited = []
+        github.run = mock.Mock(
+            return_value={"status": "completed", "conclusion": "success"}
+        )
 
-        def wait_for(_github, run_id, *, deadline):
-            waited.append(run_id)
-            return "success"
-
-        publication = chain.advance(run(), REPO, github, wait_for=wait_for)
-        self.assertEqual(waited, [200, 201])
-        self.assertEqual(publication, 201)
+        with tempfile.TemporaryDirectory() as directory:
+            event = Path(directory) / "event.json"
+            event.write_text(json.dumps({"workflow_run": run()}))
+            summary = Path(directory) / "summary"
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    GITHUB_REPOSITORY=REPO,
+                    GITHUB_EVENT_PATH=str(event),
+                    GITHUB_STEP_SUMMARY=str(summary),
+                ),
+                mock.patch.object(chain, "GitHub", return_value=github),
+            ):
+                self.assertEqual(chain.main(), 0)
+            github.run.assert_called_once_with(200)
+            self.assertIn(
+                f"https://github.com/{REPO}/actions/runs/201", summary.read_text()
+            )
         self.assertEqual(
             github.dispatched,
             [
@@ -165,6 +179,26 @@ class ChainTests(unittest.TestCase):
                 ),
             ],
         )
+
+    def test_summary_write_failure_keeps_the_publication_link_in_the_log(self):
+        with tempfile.TemporaryDirectory() as directory:
+            event = Path(directory) / "event.json"
+            event.write_text(json.dumps({"workflow_run": run()}))
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    GITHUB_REPOSITORY=REPO,
+                    GITHUB_EVENT_PATH=str(event),
+                    GITHUB_STEP_SUMMARY=directory,
+                ),
+                mock.patch.object(chain, "advance", return_value=201) as advance,
+                mock.patch("sys.stdout", new_callable=io.StringIO) as log,
+                mock.patch("sys.stderr", new_callable=io.StringIO) as errors,
+            ):
+                self.assertEqual(chain.main(), 0)
+            advance.assert_called_once()
+            self.assertIn(f"https://github.com/{REPO}/actions/runs/201", log.getvalue())
+            self.assertIn("could not write the publication link", errors.getvalue())
 
     def test_runs_without_a_candidate_dispatch_nothing(self):
         for artifacts in ((), ("boot-test", "workstation-iso")):
@@ -207,16 +241,23 @@ class ChainTests(unittest.TestCase):
             [w for w, _ in github.dispatched], ["installation-validation.yml"]
         )
 
-    def test_failed_publication_fails_the_chain(self):
-        for conclusion in ("failure", "cancelled"):
-            github = FakeGitHub()
-            with (
-                self.subTest(conclusion=conclusion),
-                self.assertRaisesRegex(ValueError, "publication"),
-            ):
-                chain.advance(
-                    run(), REPO, github, wait_for=finished("success", conclusion)
-                )
+    def test_unconfirmed_publication_dispatch_requires_checking_before_resuming(self):
+        for error in (
+            ValueError("no publication run"),
+            subprocess.CalledProcessError(1, "gh"),
+            OSError("connection lost"),
+        ):
+            with self.subTest(error=error):
+                github = FakeGitHub()
+                github.dispatch = mock.Mock(side_effect=[200, error])
+                with self.assertRaises(ValueError) as failure:
+                    chain.advance(run(), REPO, github, wait_for=finished("success"))
+                self.assertEqual(github.dispatch.call_count, 2)
+                message = str(failure.exception)
+                self.assertIn(str(error), message)
+                self.assertIn("check for an existing publication", message)
+                self.assertIn("only if no run was created", message)
+                self.assertIn("candidate_run_id=100 -f validation_run_id=200", message)
 
     def test_validation_timeout_points_to_the_manual_resume(self):
         def late(_github, run_id, *, deadline):
@@ -474,6 +515,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("workflow_run.id", workflow["concurrency"]["group"])
         job = workflow["jobs"]["advance"]
         self.assertEqual(job["permissions"], {"actions": "write", "contents": "read"})
+        self.assertIn("github.event_name == 'workflow_run'", job["if"])
         self.assertIn("workflow_run.conclusion == 'success'", job["if"])
         self.assertIn("head_branch == 'main'", job["if"])
         self.assertNotIn("environment", job)

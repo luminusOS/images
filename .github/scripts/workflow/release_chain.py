@@ -183,7 +183,7 @@ def wait(
 
 def resume_hint(candidate: int, validation: int) -> str:
     return (
-        "resume by hand with: gh workflow run publish.yml -f channel=testing"
+        "resume by hand with: gh workflow run publish.yml --ref main -f channel=testing"
         f" -f candidate_run_id={candidate} -f validation_run_id={validation}"
     )
 
@@ -236,30 +236,28 @@ def advance(
         return None
     if version_taken(version, github):
         return None
-    publication = github.dispatch(
-        "publish.yml",
-        {
-            "channel": "testing",
-            "candidate_run_id": str(candidate),
-            "validation_run_id": str(validation),
-        },
-    )
-    print(f"publishing candidate {candidate} in run {publication}", flush=True)
     try:
-        conclusion = wait_for(github, publication, deadline=deadline)
-    except ValueError as error:
-        raise ValueError(f"{error}; check run {publication}") from None
-    if conclusion != "success":
-        raise ValueError(f"publication run {publication} ended with {conclusion}")
-    print(f"published candidate {candidate}")
-    return publication
+        return github.dispatch(
+            "publish.yml",
+            {
+                "channel": "testing",
+                "candidate_run_id": str(candidate),
+                "validation_run_id": str(validation),
+            },
+        )
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        raise ValueError(
+            f"publication dispatch could not be confirmed: {error}; "
+            "check for an existing publication in Actions first; "
+            f"only if no run was created, {resume_hint(candidate, validation)}"
+        ) from None
 
 
 def main() -> int:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     repository = os.environ["GITHUB_REPOSITORY"]
     try:
-        advance(event["workflow_run"], repository, GitHub(repository))
+        publication = advance(event["workflow_run"], repository, GitHub(repository))
     except (
         KeyError,
         ValueError,
@@ -269,6 +267,19 @@ def main() -> int:
     ) as error:
         print(f"testing release chain failed: {error}", file=sys.stderr)
         return 1
+    if publication is not None:
+        url = f"https://github.com/{repository}/actions/runs/{publication}"
+        message = (
+            f"Requested [publication run {publication}]({url}) for "
+            f"candidate {event['workflow_run']['id']}. Follow that run for the result."
+        )
+        print(message, flush=True)
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            try:
+                with open(summary, "a", encoding="utf-8") as stream:
+                    print(message, file=stream)
+            except OSError as error:
+                print(f"could not write the publication link: {error}", file=sys.stderr)
     return 0
 
 
