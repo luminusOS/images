@@ -4,6 +4,8 @@ on:
   workflow_run:
     workflows: [Auto Testing]
     types: [completed]
+  schedule:
+    - cron: "37 * * * *"
 
 permissions:
   contents: read
@@ -12,13 +14,13 @@ permissions:
 # newer candidate exists, and publish.yml serializes the public writes. A shared
 # group would let a later run without a candidate replace a pending one.
 concurrency:
-  group: testing-release-chain-${{ github.event.workflow_run.id }}
+  group: testing-release-chain-${{ github.event.workflow_run.id || 'monitor' }}
   cancel-in-progress: false
 
 jobs:
   advance:
-    name: Validate and publish the testing candidate
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'
+    name: Validate the testing candidate and request publication
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-26.04
     timeout-minutes: 360
     permissions:
@@ -35,3 +37,21 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 .github/scripts/workflow/release_chain.py
+
+  monitor:
+    name: Check testing publication results
+    if: github.event_name == 'schedule' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Report unsuccessful or overdue publications
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/workflow/testing_publication_watch.py
