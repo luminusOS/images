@@ -36,6 +36,10 @@ class WorkstationSnapdTests(unittest.TestCase):
         self.assertIn('"${fedora_version}"', block)
         self.assertIn("python3 -I -B /ctx/snapd/install.py", block)
         self.assertIn("python3 -I -B /ctx/snapd/build-client.py", recipe)
+        stage = recipe.split("FROM python-tools AS snap-client")[1].split("\nFROM ")[0]
+        self.assertIn("--home-dir /tmp/snap-builder", stage)
+        self.assertIn("--reuid=snap-builder --regid=snap-builder", stage)
+        self.assertIn("--clear-groups --no-new-privs", stage)
         self.assertIn("from=snap-client", recipe)
         self.assertIn("/client/snap-client", block)
         self.assertIn("/client/snap-client.sha256", block)
@@ -122,6 +126,68 @@ class WorkstationSnapdTests(unittest.TestCase):
             archive.write_bytes(b"wrong source")
             with self.assertRaisesRegex(ValueError, "digest"):
                 builder.extract(archive, Path(directory))
+
+    def test_client_rejects_module_changes_before_compiling(self):
+        builder = load(SNAPD / "build-client.py")
+        for name in ("go.mod", "go.sum"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                source = Path(directory)
+                for filename in ("go.mod", "go.sum"):
+                    (source / filename).write_text("reviewed\n")
+
+                def run(command, *, target=source / name, **kwargs):
+                    if command[:3] == ["go", "mod", "vendor"]:
+                        target.write_text("changed\n")
+                    self.assertNotIn(command[:2], (["go", "test"], ["go", "build"]))
+
+                with (
+                    patch.object(builder, "extract", return_value=source),
+                    patch.object(subprocess, "run", side_effect=run),
+                    self.assertRaisesRegex(ValueError, "module"),
+                ):
+                    builder.build(source / "source.tar.xz", source)
+
+    def test_client_refreshes_vendor_before_offline_tests_and_build(self):
+        builder = load(SNAPD / "build-client.py")
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)
+            for filename in ("go.mod", "go.sum"):
+                (source / filename).write_text("reviewed\n")
+            commands = []
+
+            def run(command, *, cwd, check, env=None):
+                self.assertTrue(check)
+                self.assertEqual(cwd, source)
+                if command[0] == "git":
+                    self.assertEqual(command[1], "apply")
+                    commands.append(command[1])
+                    self.assertIn(SNAPD / "var-home.patch", command)
+                    self.assertIn(SNAPD / "client-dependencies.patch", command)
+                    return
+                commands.append(command[1])
+                if command[1:3] == ["mod", "vendor"]:
+                    self.assertEqual(env["GOPROXY"], "https://proxy.golang.org")
+                    self.assertEqual(env["GOSUMDB"], "sum.golang.org")
+                    return
+                self.assertEqual(env["GOPROXY"], "off")
+                self.assertIn("-mod=vendor", env["GOFLAGS"])
+                if command[1] == "test":
+                    for package in (
+                        "./snap/snapenv",
+                        "./asserts",
+                        "./asserts/assertstest",
+                    ):
+                        self.assertIn(package, command)
+                if command[1] == "build":
+                    (source / "snap-client").write_bytes(b"client")
+
+            with (
+                patch.object(builder, "extract", return_value=source),
+                patch.object(subprocess, "run", side_effect=run),
+            ):
+                builder.build(source / "source.tar.xz", source)
+            self.assertEqual(commands, ["apply", "mod", "test", "build"])
+            self.assertEqual((source / "snap-client").stat().st_mode & 0o777, 0o644)
 
 
 @dataclass(frozen=True)
