@@ -69,15 +69,7 @@ def _padding(reader, size):
         _require(reader.read_exact(padding) == b"\0" * padding)
 
 
-def validate_archive(stream, target, record, *, feature_id="nvidia-driver"):
-    """Validate packer bytes against claims, without extracting any member."""
-    _require(type(record) is contract.ValidatedRecordShape)
-    _require(
-        record == contract.validate_untrusted_record(record.canonical_json, target)
-    )
-    record_value = contract._parse(record.canonical_json)
-    reader = _Reader(stream, record_value["archive_size"])
-
+def _read_manifest(reader):
     header = reader.read_exact(BLOCK)
     size_field = header[124:136]
     _require(re.fullmatch(rb"[0-7]{11}\x00", size_field) is not None)
@@ -86,6 +78,23 @@ def validate_archive(stream, target, record, *, feature_id="nvidia-driver"):
     _require(header == _header("candidate.json", manifest_size))
     manifest = reader.read_exact(manifest_size)
     _padding(reader, manifest_size)
+    return manifest
+
+
+def manifest_hash(stream):
+    reader = _Reader(stream, contract.MAX_ARCHIVE_BYTES)
+    return hashlib.sha256(_read_manifest(reader)).hexdigest()
+
+
+def validate_archive(stream, target, record, *, feature_id="nvidia-driver"):
+    """Validate packer bytes against claims, without extracting any member."""
+    _require(type(record) is contract.ValidatedRecordShape)
+    _require(
+        record == contract.validate_untrusted_record(record.canonical_json, target)
+    )
+    record_value = contract._parse(record.canonical_json)
+    reader = _Reader(stream, record_value["archive_size"])
+    manifest = _read_manifest(reader)
     document = contract.validate_untrusted_manifest(
         manifest, target, record, feature_id=feature_id
     )

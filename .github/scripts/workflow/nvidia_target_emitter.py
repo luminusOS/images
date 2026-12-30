@@ -35,6 +35,19 @@ def validate_core(core):
         raise ValueError("invalid kernel-core NEVRA")
 
 
+def target_core(target):
+    version, release = target["kernel"].removesuffix(".x86_64").rsplit("-", 1)
+    core = {
+        "name": "kernel-core",
+        "epoch": "0",
+        "version": version,
+        "release": release,
+        "arch": target["architecture"],
+    }
+    validate_identity(target["version"], target["manifest"], core, target["kernel"])
+    return core
+
+
 def koji_url(core):
     validate_core(core)
     version, release = core["version"], core["release"]

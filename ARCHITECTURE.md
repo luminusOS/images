@@ -691,6 +691,8 @@ The workstation image records `SYSEXT_LEVEL` alongside `IMAGE_VERSION` and gener
 
 ### Optional driver updates
 
+The [NVIDIA target workflow](.github/workflows/nvidia-testing-target.yml) verifies the signed Workstation index and freezes the platform manifest, kernel, and matching kernel-devel digest. For driver requests, `images` selects the protected `system-extensions` commit before dispatch. The producer owns the recipe, tests, and unsigned candidate. `images` checks provenance and payloads before its protected jobs sign modules, stage a revision, and request publication. The snapd handoff retains its private relay and separate manifest approval.
+
 The [driver roadmap](https://github.com/luminusOS/images/issues/217) keeps OS updates in `bootc`. Workstation uses the optional host feature `nvidia-driver` in place of the separate `component:nvidia` proposed in [#216](https://github.com/luminusOS/images/issues/216). On systemd 262, [updatectl enable](https://www.freedesktop.org/software/systemd/man/262/updatectl.html) selects host features. This lets users run `sudo updatectl enable nvidia-driver --now` and select snapd independently. The host has no OS transfers. Each NVIDIA transfer writes only to the driver store.
 
 Testing images stage signed driver revisions under `/var/lib/luminusos/nvidia/sysupdate/<kernel>/`. A Workstation rebuild can reuse a revision when the kernel release, architecture, Fedora major version, channel and module signing certificate still match. A new driver or packaging fix can use the same Workstation build. The [publication workflow](docs/nvidia-testing-publication.md) retains the older image-specific layout for existing clients.

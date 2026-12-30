@@ -129,7 +129,9 @@ class WorkflowHardeningTests(unittest.TestCase):
         )
         self.assertIn("push-to-registry: false", attestation)
         self.assertIn("create-storage-record: false", attestation)
-        for forbidden in ("upload-artifact", "cache", "stable", "nvidia-open-signing"):
+        for job in self.jobs.values():
+            self.assertNotIn("upload-artifact", job)
+        for forbidden in ("cache", "stable", "nvidia-open-signing"):
             self.assertNotIn(forbidden, self.text.lower())
 
     def test_producer_and_digest_contract(self):
@@ -147,17 +149,15 @@ class WorkflowHardeningTests(unittest.TestCase):
             self.text.index("secrets.NVIDIA_MODULE_SIGNING_PRIVATE_KEY"),
         )
         self.assertIn(
-            "EXPECTED_ARCHIVE_SHA256: ${{ inputs.expected_archive_sha256 }}", self.text
+            "EXPECTED_ARCHIVE_SHA256: ${{ needs.verify.outputs.archive_sha256 }}",
+            self.text,
         )
-        for name in (
-            "image_receipt_json",
-            "expected_receipt_json",
-            "manifest_sha256",
-            "expected_archive_sha256",
-        ):
-            self.assertRegex(
-                self.text, rf"(?m)^      {name}:\n(?:.*\n)*?        required: false$"
-            )
+        self.assertIn('--verified-archive "$SCRATCH/candidate.tar"', self.text)
+        self.assertIn('--expected-archive-sha256 "$EXPECTED_ARCHIVE_SHA256"', self.text)
+        self.assertLess(
+            self.text.index("sha256sum --check"),
+            self.text.index("secrets.NVIDIA_MODULE_SIGNING_PRIVATE_KEY"),
+        )
 
     def test_signer_uses_only_the_approved_nvidia_producer(self):
         script = (
@@ -244,8 +244,6 @@ class WorkflowHardeningTests(unittest.TestCase):
             script = root / "verify.py"
             script.write_text(source)
             (root / "target.json").write_bytes(fixtures.encoded(target))
-            (root / "image-receipt.json").write_bytes(b"")
-            (root / "expected-receipt.json").write_bytes(b"")
             env = {
                 "SCRATCH": temp,
                 "EXPECTED_VERSION": target["version"],
@@ -267,20 +265,15 @@ class WorkflowHardeningTests(unittest.TestCase):
             self.assertEqual(receipt["kernel_devel"], metadata)
             self.assertEqual(receipt["kernel"]["release"], target["kernel"])
             self.assertEqual(
-                (root / "image-receipt.json").read_bytes(),
-                (root / "expected-receipt.json").read_bytes(),
-            )
-            self.assertEqual(
                 contract.validate_untrusted_target(fixtures.encoded(target)).sha256,
                 hashlib.sha256(fixtures.encoded(target)).hexdigest(),
             )
-            (root / "expected-receipt.json").write_bytes(b"")
             with (
                 patch.dict(os.environ, env),
-                self.assertRaisesRegex(ValueError, "both image receipts"),
+                patch.object(rpm, "verified_kernel_devel_rpm", verified),
+                self.assertRaises(FileExistsError),
             ):
                 runpy.run_path(str(script))
-            (root / "image-receipt.json").write_bytes(b"")
             with (
                 patch.dict(os.environ, {**env, "EXPECTED_VERSION": "45.ffffffffffff"}),
                 self.assertRaisesRegex(ValueError, "target version mismatch"),
@@ -921,6 +914,12 @@ class ArchiveTests(unittest.TestCase):
 
 class SignStageTests(unittest.TestCase):
     def test_sign_and_stage_real_pipeline(self):
+        self.sign_and_stage_real_pipeline(verified=False)
+
+    def test_sign_verified_archive_without_relay_credentials(self):
+        self.sign_and_stage_real_pipeline(verified=True)
+
+    def sign_and_stage_real_pipeline(self, *, verified):
         import nvidia_testing_pipeline as pipeline
         import test_nvidia_testing_pipeline as pipeline_tests
 
@@ -1064,6 +1063,19 @@ class SignStageTests(unittest.TestCase):
                 "NVIDIA_STAGING_R2_ACCESS_KEY_ID": "id",
                 "NVIDIA_STAGING_R2_SECRET_ACCESS_KEY": "secret",
             }
+            if verified:
+                env = {
+                    k: v for k, v in env.items() if not k.startswith("NVIDIA_RELAY_")
+                }
+                env["NVIDIA_STAGING_R2_ENDPOINT"] = endpoint
+                handler.objects = {}
+                at = args.index("--expected-manifest-sha256")
+                args[at : at + 2] = [
+                    "--verified-archive",
+                    str(fixture.archive),
+                    "--expected-archive-sha256",
+                    archive_tests.digest(archive),
+                ]
             with (
                 patch.dict(os.environ, env),
                 patch.object(
@@ -1072,6 +1084,14 @@ class SignStageTests(unittest.TestCase):
                     archive_tests.digest(cert.read_bytes()),
                 ),
             ):
+                if verified:
+                    with self.assertRaises(ValueError):
+                        handoff.main(args[: at + 2] + args[at + 4 :])
+                    incorrect = args.copy()
+                    incorrect[at + 3] = "0" * 64
+                    with self.assertRaises(ValueError):
+                        handoff.main(incorrect)
+                    self.assertFalse(output.read_text())
                 handoff.main(args)
             self.assertEqual(
                 handler.received_path,

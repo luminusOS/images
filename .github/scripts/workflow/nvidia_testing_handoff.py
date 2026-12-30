@@ -516,6 +516,26 @@ def extract_archive(archive: Path, output: Path, hashes: dict[str, str]) -> None
         raise
 
 
+def _relay_candidate(archive, expected, expected_hash):
+    import hardware_relay_contract as contract
+    import nvidia_relay_consume as consume
+
+    client = consume.R2(
+        {
+            "NVIDIA_RELAY_R2_ENDPOINT": os.environ["NVIDIA_RELAY_R2_ENDPOINT"],
+            "NVIDIA_RELAY_R2_BUCKET": os.environ["NVIDIA_RELAY_R2_BUCKET"],
+            "AWS_ACCESS_KEY_ID": os.environ["NVIDIA_RELAY_R2_ACCESS_KEY_ID"],
+            "AWS_SECRET_ACCESS_KEY": os.environ["NVIDIA_RELAY_R2_SECRET_ACCESS_KEY"],
+        }
+    )
+    prefix = f"candidates/{expected['repository_id']}/{expected['run_id']}/{expected['run_attempt']}"
+    key = prefix + "/candidate.tar"
+    receipt = consume.fetch_receipt(client, prefix + "/receipt.json")
+    consume.validate_receipt(receipt, expected, key, contract.MAX_ARCHIVE_BYTES)
+    digest = consume.fetch_archive(client, key, archive, receipt, expected_hash)
+    return digest, receipt["archive_size"]
+
+
 def cmd_sign_and_stage(args: argparse.Namespace) -> None:
     import hardware_relay_archive as relay_archive
     import hardware_relay_contract as contract
@@ -566,37 +586,35 @@ def cmd_sign_and_stage(args: argparse.Namespace) -> None:
         consume.read_bounded(args.expected_image_receipt_json, 1024 * 1024)
     )
     identity = image_receipt.require_receipt(receipt_raw, expected=expected_receipt)
-    relay_env = {
-        "NVIDIA_RELAY_R2_ENDPOINT": os.environ["NVIDIA_RELAY_R2_ENDPOINT"],
-        "NVIDIA_RELAY_R2_BUCKET": os.environ["NVIDIA_RELAY_R2_BUCKET"],
-        "AWS_ACCESS_KEY_ID": os.environ["NVIDIA_RELAY_R2_ACCESS_KEY_ID"],
-        "AWS_SECRET_ACCESS_KEY": os.environ["NVIDIA_RELAY_R2_SECRET_ACCESS_KEY"],
-    }
-    client = consume.R2(relay_env)
-    relay_prefix = (
-        f"candidates/{ids['repository_id']}/{ids['run_id']}/{ids['run_attempt']}"
-    )
-    archive_key = relay_prefix + "/candidate.tar"
-    relay_receipt = consume.fetch_receipt(client, relay_prefix + "/receipt.json")
-    consume.validate_receipt(
-        relay_receipt, expected, archive_key, contract.MAX_ARCHIVE_BYTES
-    )
     key = f"nvidia-signed-staging/{args.run_id}/{args.run_attempt}/signed-pair.tar"
     with tempfile.TemporaryDirectory(prefix="nvidia-sign-stage-") as temporary:
         directory = Path(temporary)
-        archive = directory / "candidate.tar"
-        archive_hash = consume.fetch_archive(
-            client, archive_key, archive, relay_receipt, args.expected_archive_sha256
-        )
-        manifest_hash = consume.authenticated_manifest_hash(
-            archive, args.expected_manifest_sha256, args.expected_archive_sha256
-        )
+        if args.verified_archive is not None:
+            archive = Path(args.verified_archive)
+            archive_hash = consume.digest(args.expected_archive_sha256)
+            with _open_regular(archive) as stream:
+                archive_size = os.fstat(stream.fileno()).st_size
+                manifest_hash = relay_archive.manifest_hash(stream)
+            if args.expected_manifest_sha256:
+                consume.require(manifest_hash == args.expected_manifest_sha256)
+            staging_endpoint = os.environ["NVIDIA_STAGING_R2_ENDPOINT"]
+        else:
+            archive = directory / "candidate.tar"
+            archive_hash, archive_size = _relay_candidate(
+                archive, expected, args.expected_archive_sha256
+            )
+            manifest_hash = consume.authenticated_manifest_hash(
+                archive, args.expected_manifest_sha256, args.expected_archive_sha256
+            )
+            staging_endpoint = os.environ.get(
+                "NVIDIA_STAGING_R2_ENDPOINT", os.environ["NVIDIA_RELAY_R2_ENDPOINT"]
+            )
         record_data = {
             "schema": 1,
             "target_sha256": target.sha256,
             "repository_id": int(ids["repository_id"]),
             "producer": producer,
-            "archive_size": relay_receipt["archive_size"],
+            "archive_size": archive_size,
             "archive_sha256": archive_hash,
             "manifest_sha256": manifest_hash,
         }
@@ -672,9 +690,7 @@ def cmd_sign_and_stage(args: argparse.Namespace) -> None:
         }
         lines = "".join(output_line(name, value) for name, value in values.items())
         upload_r2_immutable(
-            os.environ.get(
-                "NVIDIA_STAGING_R2_ENDPOINT", relay_env["NVIDIA_RELAY_R2_ENDPOINT"]
-            ),
+            staging_endpoint,
             os.environ["NVIDIA_STAGING_R2_BUCKET"],
             key,
             packed,
@@ -1477,6 +1493,7 @@ def main(argv: list[str] | None = None) -> None:
         "github-output",
     ):
         sign.add_argument("--" + name, required=True)
+    sign.add_argument("--verified-archive")
     sign.add_argument("--expected-archive-sha256")
     sign.add_argument("--expected-manifest-sha256")
     sign.add_argument("--run-id", type=int, required=True)

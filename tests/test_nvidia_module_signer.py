@@ -143,6 +143,9 @@ with tempfile.TemporaryDirectory() as d:
         self.modinfo.write_text("""#!/usr/bin/env python3
 import pathlib, sys
 signed = pathlib.Path(sys.argv[-1]).read_bytes().endswith(b'~Module signature appended~\\n')
+if sys.argv[2] == 'vermagic':
+    print('6.12.1-200.fc41.x86_64 SMP preempt mod_unload')
+    sys.exit()
 print(('good' if sys.argv[2] == 'signer' else 'sha512') if signed else '')
 """)
         self.modinfo.chmod(0o755)
@@ -158,6 +161,7 @@ print(('good' if sys.argv[2] == 'signer' else 'sha512') if signed else '')
             "key": self.key,
             "cert": self.cert,
             "modinfo": self.modinfo,
+            "kernel": "6.12.1-200.fc41.x86_64",
         }
         args.update(changes)
         return self.s.sign_modules(**args)
@@ -218,6 +222,9 @@ print(('good' if sys.argv[2] == 'signer' else 'sha512') if signed else '')
         self.modinfo.write_text("""#!/usr/bin/env python3
 import pathlib, sys
 signed = pathlib.Path(sys.argv[-1]).read_bytes().endswith(b'~Module signature appended~\\n')
+if sys.argv[2] == 'vermagic':
+    print('6.12.1-200.fc41.x86_64 SMP')
+    sys.exit()
 print('sha512' if signed and sys.argv[2] == 'sig_hashalgo' else '')
 """)
         with self.assertRaisesRegex(ValueError, "modinfo signature metadata mismatch"):
@@ -231,6 +238,9 @@ print('sha512' if signed and sys.argv[2] == 'sig_hashalgo' else '')
         self.modinfo.write_text("""#!/usr/bin/env python3
 import pathlib, sys
 signed = pathlib.Path(sys.argv[-1]).read_bytes().endswith(b'~Module signature appended~\\n')
+if sys.argv[2] == 'vermagic':
+    print('6.12.1-200.fc41.x86_64 SMP')
+    sys.exit()
 print(('good' if sys.argv[2] == 'signer' else 'sha256') if signed else '')
 """)
         with self.assertRaisesRegex(ValueError, "modinfo signature metadata mismatch"):
@@ -290,7 +300,8 @@ print(('good' if sys.argv[2] == 'signer' else 'sha256') if signed else '')
             "import sys; sys.path.insert(0, sys.argv[1]); "
             "import nvidia_module_signer as s; "
             "s.sign_modules(source=sys.argv[2], output=sys.argv[3], "
-            "sign_file=sys.argv[4], key=sys.argv[5], cert=sys.argv[6], modinfo=sys.argv[7])"
+            "sign_file=sys.argv[4], key=sys.argv[5], cert=sys.argv[6], modinfo=sys.argv[7], "
+            "kernel='6.12.1-200.fc41.x86_64')"
         )
         process = subprocess.Popen(
             [

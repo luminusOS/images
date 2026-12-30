@@ -3,55 +3,23 @@ name: NVIDIA Testing Candidate
 on:
   workflow_dispatch:
     inputs:
-      feature_id:
-        description: Feature allowed to use the module signer
-        required: false
-        default: nvidia-driver
-        type: string
-      target_json:
-        description: Trusted target JSON
+      target_run_id:
+        description: Successful NVIDIA testing target run on this commit
         required: true
         type: string
-      image_receipt_json:
-        description: Candidate image receipt JSON
-        required: false
-        type: string
-      expected_receipt_json:
-        description: Independently verified image receipt JSON
-        required: false
-        type: string
-      producer_workflow_ref:
-        description: Producer workflow ref
+      target_run_attempt:
+        description: Target run attempt
         required: true
         type: string
-      producer_sha:
-        description: Producer commit SHA
+      image_digest:
+        description: Authenticated linux/amd64 Workstation platform manifest digest
         required: true
         type: string
-      producer_run_id:
-        description: Producer run ID
-        required: true
-        type: string
-      producer_run_attempt:
-        description: Producer run attempt
-        required: true
-        type: string
-      manifest_sha256:
-        description: Independently verified candidate manifest SHA-256
-        required: false
-        type: string
-      expected_archive_sha256:
-        description: Independently verified candidate archive SHA-256
-        required: false
-        type: string
-      version:
-        description: Expected candidate version
-        required: true
-        type: string
-      kernel_devel_url:
-        description: HTTPS URL of the matching kernel-devel RPM
-        required: true
-        type: string
+      mode:
+        description: Verify a public candidate or request gated signing and publication
+        type: choice
+        options: [verify, publish]
+        default: verify
       revision:
         description: Driver revision number; empty takes the next unpublished one
         required: false
@@ -61,8 +29,98 @@ on:
 permissions: {}
 
 jobs:
+  request:
+    if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    outputs:
+      target_json: ${{ steps.target.outputs.target_json }}
+      kernel_devel_url: ${{ steps.target.outputs.kernel_devel_url }}
+      version: ${{ steps.target.outputs.version }}
+      producer_run_id: ${{ steps.request.outputs.run_id }}
+      producer_sha: ${{ steps.request.outputs.sha }}
+      producer_workflow_ref: ${{ steps.request.outputs.workflow_ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Authenticate the frozen Workstation target
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_RUN_ID: ${{ inputs.target_run_id }}
+          TARGET_RUN_ATTEMPT: ${{ inputs.target_run_attempt }}
+          IMAGE_DIGEST: ${{ inputs.image_digest }}
+        run: python3 .github/scripts/workflow/nvidia_candidate_delivery.py target
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        id: app
+        with:
+          client-id: ${{ vars.EXTENSIONS_APP_CLIENT_ID }}
+          owner: luminusOS
+          repositories: system-extensions
+          permission-actions: write
+          permission-contents: read
+      - name: Request NVIDIA build on protected producer main
+        id: request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TARGET_JSON: ${{ steps.target.outputs.target_json }}
+        run: python3 .github/scripts/workflow/nvidia_candidate_delivery.py request
+
+  verify:
+    needs: request
+    if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 57
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      archive_sha256: ${{ steps.verify.outputs.archive_sha256 }}
+      artifact_id: ${{ steps.transfer.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        id: app
+        with:
+          client-id: ${{ vars.EXTENSIONS_APP_CLIENT_ID }}
+          owner: luminusOS
+          repositories: system-extensions
+          permission-actions: read
+      - name: Verify producer run, attestation and every candidate member
+        id: verify
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PRODUCER_RUN_ID: ${{ needs.request.outputs.producer_run_id }}
+          PRODUCER_SHA: ${{ needs.request.outputs.producer_sha }}
+          TARGET_JSON: ${{ needs.request.outputs.target_json }}
+          SCRATCH: ${{ runner.temp }}/verified-nvidia
+        run: |
+          mkdir -m 700 "$SCRATCH"
+          python3 .github/scripts/workflow/nvidia_candidate_delivery.py verify
+      - name: Transfer only the verified public archive to the isolated signer
+        if: inputs.mode == 'publish'
+        id: transfer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-nvidia-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verified-nvidia/candidate.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - name: Remove verification scratch
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/verified-nvidia"
+
   sign-modules:
-    if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    needs: [request, verify]
+    if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch' && inputs.mode == 'publish'
     runs-on: ubuntu-26.04
     environment: testing-nvidia-module-signing
     timeout-minutes: 90
@@ -86,8 +144,8 @@ jobs:
       - name: Resolve module producer
         id: producer
         env:
-          FEATURE_ID: ${{ inputs.feature_id }}
-          PRODUCER_WORKFLOW_REF: ${{ inputs.producer_workflow_ref }}
+          FEATURE_ID: nvidia-driver
+          PRODUCER_WORKFLOW_REF: ${{ needs.request.outputs.producer_workflow_ref }}
         run: |
           set -euo pipefail
           test "$FEATURE_ID" = nvidia-driver
@@ -104,31 +162,37 @@ jobs:
           scratch="$(mktemp -d "$RUNNER_TEMP/nvidia-sign.XXXXXXXX")"
           chmod 0700 "$scratch"
           printf 'path=%s\n' "$scratch" >> "$GITHUB_OUTPUT"
+      - name: Retrieve the verified candidate by artifact ID
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact_id }}
+          merge-multiple: true
+          path: ${{ steps.scratch.outputs.path }}
+          digest-mismatch: error
+      - name: Check the exact candidate before opening the signing key
+        env:
+          SCRATCH: ${{ steps.scratch.outputs.path }}
+          EXPECTED_ARCHIVE_SHA256: ${{ needs.verify.outputs.archive_sha256 }}
+        run: |
+          [[ "$EXPECTED_ARCHIVE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$EXPECTED_ARCHIVE_SHA256" "$SCRATCH/candidate.tar" | sha256sum --check
       - name: Pull Fedora signing environment
         run: docker pull --quiet --platform=linux/amd64 registry.fedoraproject.org/fedora@sha256:9a25fbd290b867469a9da1ba235b81a41fdde57e007532efb25c34ccde0442ed
       - name: Verify kernel tools and sign
         id: sign
         env:
           SCRATCH: ${{ steps.scratch.outputs.path }}
-          TARGET_JSON: ${{ inputs.target_json }}
-          IMAGE_RECEIPT_JSON: ${{ inputs.image_receipt_json }}
-          EXPECTED_RECEIPT_JSON: ${{ inputs.expected_receipt_json }}
-          PRODUCER_WORKFLOW_REF: ${{ inputs.producer_workflow_ref }}
+          TARGET_JSON: ${{ needs.request.outputs.target_json }}
+          PRODUCER_WORKFLOW_REF: ${{ needs.request.outputs.producer_workflow_ref }}
           PRODUCER_REPOSITORY_ID: ${{ steps.producer.outputs.repository_id }}
           PRODUCER_REPOSITORY: ${{ steps.producer.outputs.repository }}
-          PRODUCER_SHA: ${{ inputs.producer_sha }}
-          PRODUCER_RUN_ID: ${{ inputs.producer_run_id }}
-          PRODUCER_RUN_ATTEMPT: ${{ inputs.producer_run_attempt }}
-          MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
-          EXPECTED_ARCHIVE_SHA256: ${{ inputs.expected_archive_sha256 }}
-          EXPECTED_VERSION: ${{ inputs.version }}
-          KERNEL_DEVEL_URL: ${{ inputs.kernel_devel_url }}
+          PRODUCER_SHA: ${{ needs.request.outputs.producer_sha }}
+          PRODUCER_RUN_ID: ${{ needs.request.outputs.producer_run_id }}
+          EXPECTED_ARCHIVE_SHA256: ${{ needs.verify.outputs.archive_sha256 }}
+          EXPECTED_VERSION: ${{ needs.request.outputs.version }}
+          KERNEL_DEVEL_URL: ${{ needs.request.outputs.kernel_devel_url }}
           KERNEL_RPM_PUBLIC_KEY: ${{ vars.NVIDIA_KERNEL_RPM_PUBLIC_KEY }}
           NVIDIA_MODULE_SIGNING_PRIVATE_KEY: ${{ secrets.NVIDIA_MODULE_SIGNING_PRIVATE_KEY }}
-          NVIDIA_RELAY_R2_ENDPOINT: ${{ vars.NVIDIA_RELAY_R2_ENDPOINT }}
-          NVIDIA_RELAY_R2_BUCKET: luminusos-hardware-candidates
-          NVIDIA_RELAY_R2_ACCESS_KEY_ID: ${{ secrets.NVIDIA_RELAY_R2_ACCESS_KEY_ID }}
-          NVIDIA_RELAY_R2_SECRET_ACCESS_KEY: ${{ secrets.NVIDIA_RELAY_R2_SECRET_ACCESS_KEY }}
           NVIDIA_STAGING_R2_ACCOUNT_ID: ${{ vars.TESTING_FEATURE_R2_ACCOUNT_ID }}
           NVIDIA_STAGING_R2_BUCKET: luminusos-testing-features
           NVIDIA_STAGING_R2_ACCESS_KEY_ID: ${{ secrets.NVIDIA_STAGING_R2_ACCESS_KEY_ID }}
@@ -142,8 +206,6 @@ jobs:
           printf '%s' "$NVIDIA_MODULE_SIGNING_PRIVATE_KEY" > "$SCRATCH/signing.key"
           unset NVIDIA_MODULE_SIGNING_PRIVATE_KEY
           printf '%s' "$TARGET_JSON" > "$SCRATCH/target.json"
-          printf '%s' "$IMAGE_RECEIPT_JSON" > "$SCRATCH/image-receipt.json"
-          printf '%s' "$EXPECTED_RECEIPT_JSON" > "$SCRATCH/expected-receipt.json"
           printf '%s' "$KERNEL_RPM_PUBLIC_KEY" > "$SCRATCH/rpm-key.asc"
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-filesize 134217728 --output "$SCRATCH/kernel-devel.rpm" "$KERNEL_DEVEL_URL"
           python3 - <<'PY'
@@ -164,56 +226,35 @@ jobs:
           target = json.loads(target_shape.canonical_json)
           if target["version"] != os.environ["EXPECTED_VERSION"]:
               raise ValueError("target version mismatch")
-          raw_receipt = (root / "image-receipt.json").read_bytes()
-          raw_expected = (root / "expected-receipt.json").read_bytes()
-          if bool(raw_receipt) != bool(raw_expected):
-              raise ValueError("both image receipts must be supplied together")
-          if raw_receipt:
-              expected = json.loads(raw_expected)
-              receipt = m20_candidate_receipt.require_receipt(raw_receipt, expected=expected)
-              core = receipt["kernel"]["core"]
-              fingerprint = receipt["kernel_devel"]["gpg_fingerprint"]
-              expected_hash = receipt["kernel_devel"]["sha256"]
-              release = receipt["kernel"]["release"]
-          else:
-              release = target["kernel"]
-              suffix = "." + target["architecture"]
-              if not release.endswith(suffix) or "-" not in release:
-                  raise ValueError("invalid target kernel")
-              version, rpm_release = release[:-len(suffix)].rsplit("-", 1)
-              core = {"name": "kernel-core", "epoch": "0", "version": version,
-                      "release": rpm_release, "arch": target["architecture"]}
-              nvidia_target_emitter.validate_core(core)
-              fingerprint = nvidia_target_emitter.FEDORA_FINGERPRINT
-              expected_hash = target["kernel_devel_sha256"]
+          release = target["kernel"]
+          core = nvidia_target_emitter.target_core(target)
           with m20_kernel_devel_rpm.verified_kernel_devel_rpm(
               root / "kernel-devel.rpm",
               key_path=root / "rpm-key.asc",
-              expected_fingerprint=fingerprint,
-              expected_sha256=expected_hash,
+              expected_fingerprint=nvidia_target_emitter.FEDORA_FINGERPRINT,
+              expected_sha256=target["kernel_devel_sha256"],
               expected_core=core,
               expected_release=release,
           ) as (metadata, package):
-              if not raw_receipt:
-                  receipt = {
-                      "schema": 1,
-                      "execution": {
-                          "repository_id": os.environ["GITHUB_REPOSITORY_ID"],
-                          "repository": os.environ["GITHUB_REPOSITORY"],
-                          "workflow": ".github/workflows/nvidia-testing-candidate.yml",
-                          "revision": os.environ["GITHUB_SHA"],
-                          "run": os.environ["GITHUB_RUN_ID"],
-                          "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
-                      },
-                      "platform": "linux/amd64",
-                      "manifest_digest": target["manifest"],
-                      "kernel": {"release": release, "core": core},
-                      "kernel_devel": metadata,
-                  }
-                  raw_receipt = json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode()
-                  m20_candidate_receipt.require_receipt(raw_receipt, expected=receipt)
-                  (root / "image-receipt.json").write_bytes(raw_receipt)
-                  (root / "expected-receipt.json").write_bytes(raw_receipt)
+              receipt = {
+                  "schema": 1,
+                  "execution": {
+                      "repository_id": os.environ["GITHUB_REPOSITORY_ID"],
+                      "repository": os.environ["GITHUB_REPOSITORY"],
+                      "workflow": ".github/workflows/nvidia-testing-candidate.yml",
+                      "revision": os.environ["GITHUB_SHA"],
+                      "run": os.environ["GITHUB_RUN_ID"],
+                      "attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+                  },
+                  "platform": "linux/amd64",
+                  "manifest_digest": target["manifest"],
+                  "kernel": {"release": release, "core": core},
+                  "kernel_devel": metadata,
+              }
+              raw_receipt = json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode()
+              m20_candidate_receipt.require_receipt(raw_receipt, expected=receipt)
+              with (root / "image-receipt.json").open("xb") as output:
+                  output.write(raw_receipt)
               member = "./usr/src/kernels/" + release + "/scripts/sign-file"
               with (root / "sign-file").open("xb") as output:
                   rpm = subprocess.Popen(["rpm2cpio", str(package)], stdout=subprocess.PIPE)
@@ -237,22 +278,19 @@ jobs:
           exec docker run --rm --platform=linux/amd64 --network=none --cap-drop=ALL --security-opt=no-new-privileges --read-only --user "$(id -u):$(id -g)" --mount "type=bind,src=${SCRATCH},dst=${SCRATCH}" registry.fedoraproject.org/fedora@sha256:9a25fbd290b867469a9da1ba235b81a41fdde57e007532efb25c34ccde0442ed "${SCRATCH}/sign-file" "$@"
           SH
           chmod 0700 "$SCRATCH/sign-file-wrapper"
-          digest_args=()
-          if [ -n "$MANIFEST_SHA256" ]; then digest_args+=(--expected-manifest-sha256 "$MANIFEST_SHA256"); fi
-          if [ -n "$EXPECTED_ARCHIVE_SHA256" ]; then digest_args+=(--expected-archive-sha256 "$EXPECTED_ARCHIVE_SHA256"); fi
-          test "${#digest_args[@]}" -gt 0
           python3 .github/scripts/workflow/nvidia_testing_handoff.py sign-and-stage \
             --target-json "$SCRATCH/target.json" \
             --image-receipt-json "$SCRATCH/image-receipt.json" \
-            --expected-image-receipt-json "$SCRATCH/expected-receipt.json" \
+            --expected-image-receipt-json "$SCRATCH/image-receipt.json" \
             --expected-repository-id "$PRODUCER_REPOSITORY_ID" \
             --expected-repository "$PRODUCER_REPOSITORY" \
             --expected-workflow-ref "$PRODUCER_WORKFLOW_REF" \
             --expected-ref refs/heads/main \
             --expected-sha "$PRODUCER_SHA" \
             --expected-run-id "$PRODUCER_RUN_ID" \
-            --expected-run-attempt "$PRODUCER_RUN_ATTEMPT" \
-            "${digest_args[@]}" \
+            --expected-run-attempt 1 \
+            --verified-archive "$SCRATCH/candidate.tar" \
+            --expected-archive-sha256 "$EXPECTED_ARCHIVE_SHA256" \
             --expected-version "$EXPECTED_VERSION" \
             --sign-file "$SCRATCH/sign-file-wrapper" \
             --key-file "$SCRATCH/signing.key" \
@@ -274,7 +312,7 @@ jobs:
         run: docker image rm registry.fedoraproject.org/fedora@sha256:9a25fbd290b867469a9da1ba235b81a41fdde57e007532efb25c34ccde0442ed || true
 
   stage-snapshot:
-    if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch' && inputs.mode == 'publish'
     needs: sign-modules
     runs-on: ubuntu-26.04
     environment: testing-feature-staging
@@ -406,3 +444,26 @@ jobs:
             rm -rf -- "$SCRATCH"
             test ! -e "$SCRATCH"
           fi
+
+  publish:
+    needs: [sign-modules, stage-snapshot]
+    if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch' && inputs.mode == 'publish'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Request gated publication of this staged bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE_KEY: ${{ needs.stage-snapshot.outputs.bundle_key }}
+          BUNDLE_SHA256: ${{ needs.stage-snapshot.outputs.bundle_sha256 }}
+          VERSION: ${{ needs.sign-modules.outputs.version }}
+          KERNEL: ${{ needs.sign-modules.outputs.kernel }}
+          IMAGE_DIGEST: ${{ needs.sign-modules.outputs.image_digest }}
+          REVISION: ${{ inputs.revision }}
+        run: python3 .github/scripts/workflow/nvidia_candidate_delivery.py publish
