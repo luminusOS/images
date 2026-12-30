@@ -12,6 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import yaml
+
 SCRIPT = Path(__file__).parents[1] / ".github/scripts/workflow/supply_chain.py"
 SPEC = importlib.util.spec_from_file_location("supply_chain", SCRIPT)
 supply_chain = importlib.util.module_from_spec(SPEC)
@@ -31,6 +33,73 @@ def grype_status(now=None):
 
 def grype_scan(matches, now=None):
     return {"matches": matches, "descriptor": {"db": {"status": grype_status(now)}}}
+
+
+class PolicyExpiryTests(unittest.TestCase):
+    def test_expiry_only_reports_the_requested_line_and_never_renews_it(self):
+        now = datetime(2027, 1, 6, tzinfo=UTC)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "exceptions").mkdir()
+            base = root / "base-trust-risk.json"
+            base.write_text(
+                '{"fedora_version":"45","expires_at":"2027-01-06T00:00:00Z"}'
+            )
+            (root / "flatpak-scan-risk.json").write_text(
+                '{"expires_at":"2027-01-13T00:00:01Z"}'
+            )
+            (root / "base-trust-risk-stable.json").write_text("not testing")
+            for name in (
+                "core-core_payload",
+                "workstation-workstation_payload",
+                "workstation-installer_live",
+            ):
+                policy = root / "exceptions" / f"{name}-testing-45.json"
+                entry = {
+                    "channel": "testing",
+                    "fedora": "45",
+                    "expires_at": "2027-01-13T00:00:00Z",
+                }
+                policy.write_text(json.dumps({"exceptions": [entry, entry]}))
+            before = {p: p.read_bytes() for p in root.rglob("*.json")}
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                supply_chain.report_expiry(root, "testing", "45", now=now)
+            text = out.getvalue()
+            self.assertEqual(text.count("::warning file="), 4)
+            self.assertIn("1 expired", text)
+            self.assertIn("2 expire", text)
+            self.assertNotIn(
+                "::warning file=shared/release/flatpak-scan-risk.json", text
+            )
+            self.assertNotIn("stable", text)
+            self.assertEqual(before, {p: p.read_bytes() for p in root.rglob("*.json")})
+            for invalid in (
+                {"channel": "stable"},
+                {"fedora": "46"},
+                {"expires_at": "tomorrow"},
+            ):
+                policy.write_text(json.dumps({"exceptions": [entry | invalid]}))
+                with (
+                    self.subTest(invalid=invalid),
+                    self.assertRaises(supply_chain.SupplyChainError),
+                ):
+                    supply_chain.report_expiry(root, "testing", "45", now=now)
+            with self.assertRaises(supply_chain.SupplyChainError):
+                supply_chain.report_expiry(root, "testing", "../45", now=now)
+
+    def test_scheduled_jobs_check_policy_even_if_no_build_is_needed(self):
+        for channel in ("testing", "stable"):
+            text = (SCRIPT.parents[2] / "workflows" / f"auto-{channel}.yml").read_text()
+            steps = yaml.safe_load(text)["jobs"]["check"]["steps"]
+            optional = [step for step in steps if step.get("continue-on-error")]
+            self.assertEqual(len(optional), 1)
+            self.assertIs(optional[0]["continue-on-error"], True)
+            self.assertIn(
+                f"supply_chain.py expiry --channel {channel} --fedora ",
+                optional[0]["run"],
+            )
+            detector = next(step for step in steps if step.get("id") == "check")
+            self.assertLess(steps.index(optional[0]), steps.index(detector))
 
 
 class GrypeDatabaseTests(unittest.TestCase):
@@ -422,8 +491,14 @@ class SupplyChainTests(unittest.TestCase):
                 self.assertRaises(supply_chain.SupplyChainError),
             ):
                 supply_chain.inspect_image(
-                    "repo@sha256:" + "a" * 64, output, "b" * 40, policy, **args
+                    "repo@sha256:" + "a" * 64,
+                    output,
+                    "b" * 40,
+                    policy,
+                    summary=Path(temp) / "summary",
+                    **args,
                 )
+            self.assertFalse((Path(temp) / "summary").exists())
             self.assertFalse((output / "scan-evidence.json").exists())
             self.assertFalse((output / "vulnerabilities.json").exists())
 
@@ -541,6 +616,10 @@ class SupplyChainTests(unittest.TestCase):
                     audit,
                 )
                 self.assertIn("NOT eligible for promotion", summary.read_text())
+                self.assertEqual(
+                    summary.read_text().count("CVE-2026-1234"),
+                    int(severity is not None),
+                )
 
     def test_bypass_rejects_stale_database(self):
         now = datetime(2026, 11, 20, tzinfo=UTC)
@@ -809,6 +888,35 @@ class SupplyChainTests(unittest.TestCase):
                 )
                 if argv[0] == "grype":
                     payload["descriptor"] = grype_scan([])["descriptor"]
+                    payload["matches"].extend(
+                        [
+                            payload["matches"][0],
+                            {
+                                "vulnerability": {
+                                    "id": "CVE-2026-1000",
+                                    "severity": "Unknown",
+                                },
+                                "artifact": {"name": "pkg", "version": "1.0"},
+                            },
+                            {
+                                "vulnerability": {
+                                    "id": "CVE-2026-2000",
+                                    "severity": "Medium",
+                                },
+                                "artifact": {"name": "other", "version": "3.0"},
+                            },
+                            {
+                                "vulnerability": {
+                                    "id": "CVE-2026-3000",
+                                    "severity": "High",
+                                },
+                                "artifact": {
+                                    "name": "unsafe\n::error::injected",
+                                    "version": "1.0",
+                                },
+                            },
+                        ]
+                    )
                 path.write_text(json.dumps(payload), encoding="utf-8")
                 return subprocess.CompletedProcess(argv, 0, "", "")
 
@@ -820,9 +928,18 @@ class SupplyChainTests(unittest.TestCase):
                     "repo@sha256:" + "a" * 64,
                     output,
                     "b" * 40,
+                    summary=output / "summary",
                     expected_syft_version="1.2.3",
                     expected_grype_version="1.2.3",
                 )
+            summary = (output / "summary").read_text()
+            self.assertEqual(summary.count("pkg 1.0"), 1)
+            self.assertEqual(summary.count("CVE-2025-1234"), 1)
+            self.assertIn("2.0", summary)
+            self.assertIn("Unknown CVE-2026-1000", summary)
+            self.assertNotIn("CVE-2026-2000", summary)
+            self.assertNotIn("\n::error::", summary)
+            self.assertNotIn("\n::error::", str(raised.exception))
             self.assertIn(
                 "Critical CVE-2025-1234: pkg 1.0 (fixed versions: 2.0)",
                 str(raised.exception),

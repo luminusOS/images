@@ -196,8 +196,9 @@ There is no automated withdrawal or channel rollback. The maintainer should iden
 
 ### Risk exceptions
 
-- **Testing:** renew still-needed exceptions before **2026-12-16 00:00 UTC**. See `shared/release/exceptions/*-testing-45.json`, `shared/release/base-trust-risk.json` and `shared/release/flatpak-scan-risk.json`.
-- **Stable:** the current records expire **2026-12-18 00:00 UTC**. See `shared/release/exceptions/*-stable-45.json`, `shared/release/base-trust-risk-stable.json` and `shared/release/flatpak-scan-risk-stable.json`.
+Auto Testing and the stable line's Fedora check report the expiry dates from `shared/release` even when no new image is needed. Actions warns about records that have expired or will expire within seven days. To check the current checkout, run `python3 .github/scripts/workflow/supply_chain.py expiry --channel testing --fedora 45`. Use `--channel stable` on the corresponding release branch.
+
+The scan summary groups outstanding High, Critical and Unknown advisories by package and installed version. Review the suggested fixes against `vulnerabilities.json`. An expiry warning never approves an exception. Expired records still fail the release checks.
 
 Review renewals on the appropriate branch; do not carry testing exceptions into stable or extend records automatically. Update workflow policy hash pins when policy bytes change. If refreshed records change the signed scan evidence or approval summary, do not reuse the old approval; prepare and validate against the new policy.
 
