@@ -21,6 +21,7 @@ This document separates the current release contract from the longer-term branch
 
 - Validation builds have read-only permissions, require no publishing secrets, and transfer images between jobs as artifacts rather than assuming runner-local storage is shared.
 - Privileged publication is restricted to authorized repository runs. Candidate identities must distinguish retries; subsequent operations use the captured image digest, not a mutable tag lookup.
+- Both channels publish from protected branches in `luminusOS/images`. The registry copy checks the signed source ref against the destination tags: `main` for testing and `release/<Fedora>` for stable. A moving line tag must match the Fedora version of the versioned tag. GHCR grants write access per package, so keep environment approvals in place while the channels share packages.
 - Verify the staged candidate against `shared/release/candidate.pub`. Public images and download checksums use the separate official key, `shared/trust/etc/pki/containers/luminusos.pub`. Cosign 2 is retained for compatibility with containers/image.
 - Bind SBOM, vulnerability results, provenance, boot logs, and installer evidence to the source commit, image digests, and artifact hashes. Exceptions to the vulnerability policy require a specific package/finding, justification, and expiry.
 - Generate and sign a checksum manifest for downloadable artifacts. Publish the detached signature alongside the manifest; an unsigned checksum table in release notes is insufficient.

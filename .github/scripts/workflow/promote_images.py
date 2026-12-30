@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from release_pipeline import release_ref
 from release_policy import required_gates, validate_candidate
 
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -38,17 +39,13 @@ def public_repository(role: str, repository: str) -> str:
     return f"ghcr.io/{owner}/{PUBLIC_REPOSITORIES[role]}"
 
 
-CHANNEL_TAGS = {
-    # channel: (version, branch, floating tag)
-    "testing": (r"testing-[0-9]+\.[0-9]{8}(?:\.[0-9]+)?", r"testing-[0-9]+", "testing"),
-    "stable": (r"[0-9]+\.[0-9]{8}(?:\.[0-9]+)?", r"[0-9]+", "latest"),
-}
+VERSION_TAG = r"(?:testing-)?[1-9][0-9]*\.[0-9]{8}(?:\.[0-9]+)?"
 
 
 def destination_tags(
     destination_repository: str, destinations: list[str], role: str
 ) -> list[str]:
-    """Return the tags, version first, when they all belong to one channel."""
+    """Return the tags, version first, for one channel and Fedora line."""
     suffix = "-iso" if role == "installer" else ""
     tags = []
     for destination in destinations:
@@ -56,18 +53,17 @@ def destination_tags(
         if not destination.startswith(prefix):
             raise ValueError("destination repository does not match role")
         tags.append(destination[len(prefix) :])
-    for version, branch, floating in CHANNEL_TAGS.values():
-        found = [tag for tag in tags if re.fullmatch(version + suffix, tag)]
-        if all(
-            re.fullmatch(version + suffix, tag)
-            or re.fullmatch(branch + suffix, tag)
-            or (role != "installer" and tag == floating)
-            for tag in tags
-        ):
-            if len(found) != 1 or len(tags) != len(set(tags)):
-                raise ValueError("exactly one version tag is required")
-            return found + [tag for tag in tags if tag != found[0]]
-    raise ValueError("invalid destination tag")
+    versions = [tag for tag in tags if re.fullmatch(VERSION_TAG + suffix, tag)]
+    if len(versions) != 1 or len(tags) != len(set(tags)):
+        raise ValueError("exactly one version tag is required")
+    version = versions[0]
+    line = version.partition(".")[0]
+    allowed = {version, line + suffix}
+    if role != "installer":
+        allowed.add("testing" if line.startswith("testing-") else "latest")
+    if not set(tags) <= allowed:
+        raise ValueError("invalid destination tag for this release line")
+    return [version] + [tag for tag in tags if tag != version]
 
 
 def inspect_version(reference: str) -> str | None:
@@ -160,8 +156,9 @@ def promote(
         )
     if public_key.resolve() != CANDIDATE_KEY.resolve():
         raise ValueError("candidate key required")
-    tags = destination_tags(destination_repository, destinations, role)
-    versions = tags[:1]
+    version = destination_tags(destination_repository, destinations, role)[0]
+    line = version.partition(".")[0]
+    channel = "testing" if line.startswith("testing-") else "stable"
     candidate_digest = expected_digest
     if role is not None:
         images = evidence.get("images")
@@ -185,6 +182,7 @@ def promote(
         candidate_digest,
         expected_repository,
         expected_commit,
+        expected_ref=release_ref(channel, line.removeprefix("testing-")),
         release_kind=release_kind,
     )
     if errors:
@@ -225,7 +223,7 @@ def promote(
         capture_output=True,
         text=True,
     )
-    version_destination = f"{destination_repository}:{versions[0]}"
+    version_destination = f"{destination_repository}:{version}"
     current = inspect_version(version_destination)
     if current is not None and current != expected_digest:
         raise ValueError("version tag already references a different digest")

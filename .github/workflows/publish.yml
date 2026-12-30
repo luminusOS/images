@@ -657,7 +657,12 @@ jobs:
   release:
     name: Promote validated candidate
     needs: [quality, inputs, release-evidence]
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.inert_r2_probe == true) && (!inputs.security_findings_bypass && inputs.channel == 'testing' && github.ref == 'refs/heads/main' && inputs.candidate_run_id != '' && inputs.validation_run_id != '') }}
+    if: >-
+      ${{ github.repository == 'luminusOS/images' && github.repository_id == '1118572971' &&
+          github.ref_protected && github.ref == 'refs/heads/main' && inputs.channel == 'testing' &&
+          !inputs.security_findings_bypass &&
+          !(github.event_name == 'workflow_dispatch' && inputs.inert_r2_probe == true) &&
+          inputs.candidate_run_id != '' && inputs.validation_run_id != '' }}
     runs-on: ubuntu-26.04
     # The official publishing credentials live only in this environment
     # (main only) and in stable, never at repository level.
@@ -727,7 +732,12 @@ jobs:
   release-stable:
     name: Promote approved stable candidate
     needs: [quality, inputs, release-evidence]
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.inert_r2_probe == true) && (!inputs.security_findings_bypass && inputs.channel == 'stable' && startsWith(github.ref, 'refs/heads/release/') && inputs.candidate_run_id != '' && inputs.validation_run_id != '') }}
+    if: >-
+      ${{ github.repository == 'luminusOS/images' && github.repository_id == '1118572971' &&
+          github.ref_protected && startsWith(github.ref, 'refs/heads/release/') && inputs.channel == 'stable' &&
+          !inputs.security_findings_bypass &&
+          !(github.event_name == 'workflow_dispatch' && inputs.inert_r2_probe == true) &&
+          inputs.candidate_run_id != '' && inputs.validation_run_id != '' }}
     runs-on: ubuntu-26.04
     # Required reviewers approve here; the job starts only after approval.
     environment: stable
