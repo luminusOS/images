@@ -1,0 +1,11 @@
+FROM registry.fedoraproject.org/fedora@sha256:d97a4937f77b45fd5cc6f14eebce570e7add2c4dcdb339da93fd925f565571f5
+
+LABEL org.opencontainers.image.source=https://github.com/luminusOS/images \
+      org.opencontainers.image.description="LuminusOS Workstation ISO and qcow2 packaging tools"
+
+RUN dnf -y --setopt=install_weak_deps=False install \
+        image-builder-93.0.0-1.fc45 osbuild-198-1.fc45 \
+        python3 podman skopeo bubblewrap util-linux && \
+    dnf clean all && \
+    image-builder build --help | grep -q -- --bootc-target-ref && \
+    rpm -q image-builder osbuild podman skopeo bubblewrap

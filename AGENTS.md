@@ -23,6 +23,8 @@ Do not add other edition scaffolding unless the package set, target devices, ins
 - Build only the workstation ISO root image for debugging: `just build workstation-iso`
 - Verify the hardware feature build and runtime contracts: `bash tests/sysext-lab.sh` (rootless Podman)
 
+Use `image-builder` 92 or later for packaging. `just qemu install` uses `shared/bootc-image-builder.toml` as a private blueprint. Keep the build reference separate from the update channel on release disks. Disposable validation disks must still track the authenticated base digest.
+
 Use `QEMU_RESET_DISK=1 just qemu iso` when the installer test needs a fresh disk.
 
 `QEMU_TPM=1` and `QEMU_SECURE_BOOT=1` independently enable optional local VM features; neither is required by Sirius. They require swtpm or enrolled Secure Boot firmware respectively. Keep the same disk path to preserve per-VM TPM/NVRAM state, and do not reset NVRAM with these options. Requested features must fail explicitly when prerequisites are unavailable. Verify security state inside the guest rather than inferring it from flags.
@@ -46,7 +48,7 @@ Use `updatectl features` and `updatectl enable ID --now` or `updatectl disable I
 
 ## Installer Notes
 
-The workstation ISO uses Sirius (the LuminusOS installer, consumed as a prebuilt RPM from its GitHub release) and installs the embedded workstation image from container storage. ISO packaging uses `luminusos-workstation:<tag>-iso` as the live root and `luminusos-workstation:<tag>` as the installed payload. The live ISO itself is not booted as a bootc deployment.
+The workstation ISO uses Sirius (the LuminusOS installer, consumed as a prebuilt RPM) and installs the embedded workstation image from the offline OCI layout. ISO packaging uses `luminusos-workstation:<tag>-iso` as the live root and `luminusos-workstation:<tag>` as the installed payload. The live ISO itself is not booted as a bootc deployment.
 
 The Sirius ISO install path should use Btrfs for Linux filesystems. Keep `/usr/lib/image-builder/bootc/disk.yaml` (which controls the image-builder filesystem layout and overrides `--bootc-default-fs`) aligned with the Sirius repart templates in `files/installer/usr/share/sirius/repart.d/`. Root, home, and var stay on Btrfs. The qcow2 layout has one `root` subvolume, and neither it nor the Sirius templates use separate `var` or `home` subvolumes. `/boot` must remain ext4 because image-builder cannot generate a qcow2 with a Btrfs `/boot`. The ISO boot menu is configured through `/usr/lib/image-builder/bootc/iso.yaml`.
 

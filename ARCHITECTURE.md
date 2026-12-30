@@ -33,7 +33,7 @@ flowchart TD
     Gnome["GNOME workstation module"]
     Workstation["workstation image<br/>luminusos-workstation:<tag>"]
     Installer["installer image<br/>luminusos-workstation:<tag>-iso"]
-    ISO["ISO artifact<br/>bootc-generic-iso"]
+    ISO["ISO artifact<br/>generic-iso"]
     QCOW2["qcow2 artifact"]
     Live["Live ISO runtime"]
     Installed["Installed runtime"]
@@ -100,7 +100,7 @@ flowchart TD
 | Fedora version | Controlled by `LOS_FEDORA_VERSION`; the default lives only in `config/versions.env`. |
 | Local tag | `testing-<fedora>.<YYYYMMDD>` unless `LOS_TAG` is set. |
 | OS version | `LOS_TAG` without the `testing-` prefix (`<fedora>.<YYYYMMDD>` by default) unless `LOS_VERSION` is set; channel-neutral so promoted stable builds are not labelled testing. |
-| Shared data/config | Stored in `shared/`; current shared inputs are Flatpak refs and bootc-image-builder config. |
+| Shared data/config | Stored in `shared/`; inputs include Flatpak refs and the local image-builder blueprint. |
 | Workstation overlays | Installed files live under `files/system/`; live-only files live under `files/installer/`. Both mirror `/`. |
 | Desktop build script | `editions/workstation/build.py`, called with `python3` from the workstation Containerfile. |
 | Artifact packaging | Handled by `image-builder` through `just package workstation`. |
@@ -155,7 +155,7 @@ flowchart TD
     ImageExists -->|no| PackageError["error: build workstation first"]
     ImageExists -->|yes| PackageSquash["squash local image<br/>before image-builder"]
     PackageSquash --> Format{"format"}
-    Format -->|iso| ISO["image-builder<br/>bootc-generic-iso"]
+    Format -->|iso| ISO["image-builder<br/>generic-iso"]
     Format -->|qcow2| QCOW2["image-builder<br/>qcow2"]
     Format -->|all| ISO
     Format -->|all| QCOW2
@@ -493,7 +493,7 @@ flowchart TD
 
 ## Install Memory Staging
 
-`bootc-generic-iso` can embed the installer payload as a `containers-storage` blob. `bootc install` can't stream that directly: containers/storage keeps layers already unpacked on disk, so install has to re-diff and re-tar each layer into a large `/var/tmp` staging area (~2.5 GiB compressed) before it can deploy them. On a live ISO, `/var/tmp` has nowhere to go but RAM, which is why installs used to need a dedicated tmpfs and a ~5 GiB RAM gate.
+`generic-iso` can embed the installer payload as a `containers-storage` blob. `bootc install` can't stream that directly: containers/storage keeps layers already unpacked on disk, so install has to re-diff and re-tar each layer into a large `/var/tmp` staging area (~2.5 GiB compressed) before it can deploy them. On a live ISO, `/var/tmp` has nowhere to go but RAM, which is why installs used to need a dedicated tmpfs and a ~5 GiB RAM gate.
 
 Instead, the payload is embedded in the `-iso` container image itself as an **OCI layout** at `/usr/lib/luminusos/payload.oci`. The build prepares `.test/payload.oci` beforehand: testing CI acquires the verified same-run workstation OCI artifact and changes only its index reference to `latest`, preserving the manifest and blobs; local and stable paths export the payload with Skopeo. `Containerfile.installer` copies the layout into the live root. OCI layout blobs are already ready-made layer tarballs, so `bootc install --source-imgref oci:/usr/lib/luminusos/payload.oci:latest` (set in `distro.toml`) streams them straight to the target disk, with no re-tar, no large staging area, and no image-builder payload-embedding support required at all.
 
@@ -503,7 +503,7 @@ The Sirius diagnostics gate (`min_ram_gib = 2`) only needs to cover the live GNO
 
 ## Workstation Artifact Packaging
 
-`just package workstation` calls `image-builder`.
+`just package workstation` and `just qemu install` use `tools/package-artifact.py` to call `image-builder`. Hosted builds run the same script in a digest-pinned Fedora 45 image. Before starting a privileged container, the launcher checks the registry path, channel, manifest digest and `linux/amd64` platform. Only private candidate builds mount the temporary registry file in the container. The mount probe runs before Podman pulls the payload.
 
 ### ISO
 
@@ -514,7 +514,7 @@ sudo image-builder build \
   --output-dir . \
   --output-name luminusos-workstation-<tag>.iso \
   --bootc-ref <workstation-iso-image> \
-  bootc-generic-iso
+  generic-iso
 ```
 
 `--bootc-ref` defines the live root and points at `luminusos-workstation:<tag>-iso`. The installer payload is already embedded in that image as an OCI layout (see [Install Memory Staging](#install-memory-staging)), so no payload flag is passed to image-builder.
@@ -528,8 +528,11 @@ sudo image-builder build \
   --output-dir . \
   --output-name luminusos-workstation-<tag>.qcow2 \
   --bootc-ref <workstation-image> \
+  --bootc-target-ref ghcr.io/luminusos/luminusos-workstation:<channel-line> \
   qcow2
 ```
+
+For a release, `--bootc-ref` pins the candidate and `--bootc-target-ref` records the published update channel (`testing-45` or `45` for Fedora 45). The disk smoke test checks the booted and configured references in `bootc status --json`. A disposable upgrade test starts from the exact published base and keeps that digest as its origin until the validation driver switches images.
 
 The direct qcow2 artifact uses `/usr/lib/image-builder/bootc/disk.yaml`. It keeps root, `/var` and home on the single Btrfs `root` subvolume, but `/boot` is ext4 because image-builder qcow2 generation does not support Btrfs for `/boot`.
 
@@ -537,7 +540,7 @@ The direct qcow2 artifact uses `/usr/lib/image-builder/bootc/disk.yaml`. It keep
 flowchart TD
     Workstation["workstation image"]
     PayloadOCI["payload OCI layout<br/>.test/payload.oci"]
-    ISOBuilder["image-builder<br/>bootc-generic-iso"]
+    ISOBuilder["image-builder<br/>generic-iso"]
     QCOW2Builder["image-builder<br/>qcow2"]
     BootcRef["--bootc-ref"]
     WorkstationISO["workstation ISO root<br/>luminusos-workstation:&lt;tag&gt;-iso"]
@@ -570,7 +573,7 @@ New editions based on core or workstation should declare their actual parent thr
 The repository supports two local VM paths:
 
 - Boot an ISO and install manually through Sirius.
-- Install a bootc image directly into a qcow2 disk with bootc-image-builder, then boot that disk.
+- Install a bootc image directly into a qcow2 disk with `image-builder`, then boot that disk.
 
 ```mermaid
 flowchart TD
@@ -582,11 +585,11 @@ flowchart TD
 
     DirectInstall["just qemu install"]
     InstallScript["tools/install-qemu.py"]
-    BIB["bootc-image-builder container"]
+    Packager["tools/package-artifact.py"]
     Disk[".test/install-disk.qcow2"]
 
     Build --> PackageISO --> QemuISO --> ManualInstall --> QemuRun
-    Build --> DirectInstall --> InstallScript --> BIB --> Disk --> QemuRun
+    Build --> DirectInstall --> InstallScript --> Packager --> Disk --> QemuRun
 ```
 
 `python3 tools/qemu.py iso`:
@@ -606,16 +609,16 @@ flowchart TD
 
 `python3 tools/install-qemu.py`:
 
-- Runs `quay.io/centos-bootc/bootc-image-builder:latest`.
-- Mounts local container storage.
-- Produces `.test/install-disk.qcow2`.
+- Acquires the same disk lock as the VM launcher.
+- Passes the private `shared/bootc-image-builder.toml` file as the user blueprint.
+- Checks the staged disk before replacing `.test/install-disk.qcow2` and its ownership marker.
 
 ## Runtime States
 
 ```mermaid
 stateDiagram-v2
     [*] --> ImageBuild
-    ImageBuild --> LiveISO: bootc-generic-iso
+    ImageBuild --> LiveISO: generic-iso
     ImageBuild --> QCOW2: qcow2
     LiveISO --> Installing: Sirius
     Installing --> InstalledPrepared: bootc install to-filesystem

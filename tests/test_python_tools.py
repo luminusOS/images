@@ -1,5 +1,6 @@
 import importlib.util
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -33,7 +34,7 @@ class ToolTests(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         env = {**os.environ, "IMAGE_BUILDER_DRY_RUN": "1"}
-        for fmt, expected in (("iso", "bootc-generic-iso"), ("qcow2", "qcow2")):
+        for fmt, expected in (("iso", "generic-iso"), ("qcow2", "qcow2")):
             result = subprocess.run(
                 [
                     sys.executable,
@@ -47,7 +48,7 @@ class ToolTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            self.assertIn(expected, result.stdout)
+            self.assertEqual(shlex.split(result.stdout)[-1], expected)
         result = subprocess.run(
             [
                 sys.executable,
@@ -61,6 +62,40 @@ class ToolTests(unittest.TestCase):
             capture_output=True,
         )
         self.assertNotEqual(result.returncode, 0)
+
+    def test_disk_build_keeps_the_input_digest_and_sets_a_separate_update_channel(self):
+        source = "ghcr.io/luminusos/luminusos-candidates@sha256:" + "a" * 64
+        env = {**os.environ, "IMAGE_BUILDER_DRY_RUN": "1"}
+        for tag in ("45", "testing-45"):
+            target = f"ghcr.io/luminusos/luminusos-workstation:{tag}"
+            cmd = [
+                sys.executable,
+                str(ROOT / "tools/package-artifact.py"),
+                "qcow2",
+                source,
+                "disk.qcow2",
+                "--bootc-target-ref",
+                target,
+                "--output-dir",
+                "/tmp/test output",
+                "--blueprint",
+                "/private/user profile.toml",
+            ]
+            result = subprocess.run(
+                cmd, env=env, check=True, capture_output=True, text=True
+            )
+            args = shlex.split(result.stdout)
+            for flag, value in (
+                ("--bootc-ref", source),
+                ("--bootc-target-ref", target),
+                ("--blueprint", "/private/user profile.toml"),
+                ("--output-dir", "/tmp/test output"),
+            ):
+                self.assertEqual(args[args.index(flag) + 1], value)
+            self.assertEqual(args[-1], "qcow2")
+            cmd[2] = "iso"
+            invalid = subprocess.run(cmd, env=env, check=False, capture_output=True)
+            self.assertNotEqual(invalid.returncode, 0)
 
     def test_artifact_resolution_and_disk_formats(self):
         self.assertEqual(disk_format("disk.qcow2"), "qcow2")
@@ -200,7 +235,7 @@ class ToolTests(unittest.TestCase):
             check=True,
         )
         self.assertIn("--cache '/cache location'", result.stdout)
-        self.assertIn("--bootc-ref localhost/test:v1 bootc-generic-iso", result.stdout)
+        self.assertIn("--bootc-ref localhost/test:v1 generic-iso", result.stdout)
 
     def test_qemu_dry_run_does_not_reset_disk(self):
         with tempfile.TemporaryDirectory() as tmp:

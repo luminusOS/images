@@ -77,15 +77,14 @@ jobs:
       - name: Build a disposable disk from the published base
         env:
           WORKSTATION_IMAGE: ${{ steps.base.outputs.image }}
+          FEDORA_VERSION: '45'
+          OUTPUT_NAME: spike-base.qcow2
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           start=$(date +%s)
-          sudo podman run --rm --privileged \
-            --security-opt label=type:unconfined_t \
-            -v "$PWD:/work" -w /work \
-            -e WORKSTATION_IMAGE="${WORKSTATION_IMAGE}" -e OUTPUT_NAME=spike-base.qcow2 \
-            registry.fedoraproject.org/fedora:45 \
-            sh -c 'dnf -y install python3 && exec python3 .github/scripts/ci-package.py qcow2'
+          python3 .github/scripts/run-packager.py qcow2
           sudo chown "$(id -u):$(id -g)" spike-base.qcow2
           sudo rm -rf .osbuild-cache
           echo "disk build seconds: $(( $(date +%s) - start ))"

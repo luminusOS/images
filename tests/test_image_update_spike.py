@@ -1,6 +1,5 @@
 import importlib.util
 import os
-import re
 import sys
 import unittest
 from pathlib import Path
@@ -108,26 +107,24 @@ class ImageUpdateSpikeTests(unittest.TestCase):
         builds = [
             job
             for job in spike_jobs.values()
-            if any("ci-package.py qcow2" in s.get("run", "") for s in job["steps"])
+            if any("run-packager.py qcow2" in s.get("run", "") for s in job["steps"])
         ]
         self.assertEqual(len(builds), 1)
         self.assertEqual(builds[0]["runs-on"], publish_jobs["qcow2"]["runs-on"])
         self.assertEqual(spike_jobs["spike"]["needs"], "disk")
         self.assertIn("needs.disk.outputs.manifest", str(spike_jobs["spike"]))
 
-    def test_sudo_podman_passes_environment_values_explicitly(self):
+    def test_disposable_disk_uses_the_common_packager_without_an_update_target(self):
         workflow = yaml.safe_load(
             (ROOT / ".github/workflows/image-update-spike.yml").read_text()
         )
         steps = [s for job in workflow["jobs"].values() for s in job["steps"]]
-        self.assertTrue(any("sudo podman run" in s.get("run", "") for s in steps))
-        for step in steps:
-            script = step.get("run", "")
-            if "sudo podman run" not in script:
-                continue
-            for name in re.findall(r"-e\s+([A-Za-z_][A-Za-z0-9_]*)(?=[\s\\])", script):
-                with self.subTest(step=step.get("name"), variable=name):
-                    self.fail(f"sudo drops the environment; pass {name}=value")
+        step = next(s for s in steps if "run-packager.py" in s.get("run", ""))
+        self.assertNotIn("sudo podman run", step["run"])
+        self.assertNotIn("WORKSTATION_TARGET_IMAGE", step["env"])
+        self.assertEqual(
+            step["env"]["WORKSTATION_IMAGE"], "${{ steps.base.outputs.image }}"
+        )
 
 
 if __name__ == "__main__":
