@@ -159,6 +159,7 @@ jobs:
     environment: testing-publish
     concurrency: &publication-lock
       group: image-publication-${{ github.repository }}-testing
+      queue: max
       cancel-in-progress: false
     steps:
       - *checkout

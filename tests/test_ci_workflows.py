@@ -911,13 +911,13 @@ class CandidateSigningTests(unittest.TestCase):
         # must not hold back, or let GitHub cancel, testing publications.
         for job, channel in (("release", "testing"), ("release-stable", "stable")):
             with self.subTest(job=job):
-                self.assertEqual(
-                    workflow["jobs"][job]["concurrency"],
-                    {
-                        "group": f"image-publication-${{{{ github.repository }}}}-{channel}",
-                        "cancel-in-progress": False,
-                    },
-                )
+                expected = {
+                    "group": f"image-publication-${{{{ github.repository }}}}-{channel}",
+                    "cancel-in-progress": False,
+                }
+                if channel == "testing":
+                    expected["queue"] = "max"
+                self.assertEqual(workflow["jobs"][job]["concurrency"], expected)
         group = workflow["concurrency"]["group"]
         self.assertIn(
             "format('luminus-release-{0}-{1}-{2}', github.repository,"
@@ -925,6 +925,23 @@ class CandidateSigningTests(unittest.TestCase):
             group,
         )
         self.assertIn("luminus-inert-r2-", group)
+        self.assertIn(
+            "inputs.channel == 'testing' && inputs.candidate_run_id == '' && "
+            "format('luminus-testing-preparation-{0}-{1}', github.repository, github.ref_name)",
+            group,
+        )
+        self.assertLess(
+            group.index("luminus-feature-preparation-"),
+            group.index("luminus-testing-preparation-"),
+        )
+        self.assertLess(
+            group.index("luminus-inert-r2-"),
+            group.index("luminus-testing-preparation-"),
+        )
+        self.assertLess(
+            group.index("luminus-testing-preparation-"), group.index("luminus-release-")
+        )
+        self.assertEqual(workflow["concurrency"]["queue"], "max")
         self.assertFalse(workflow["concurrency"]["cancel-in-progress"])
         self.assertNotIn("require slice 5b", str(workflow["jobs"]["prepare-candidate"]))
         self.assertNotIn("require slice 5b", str(workflow["jobs"]["release"]))
