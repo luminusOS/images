@@ -904,6 +904,15 @@ class CandidateSigningTests(unittest.TestCase):
         self.assertIn("needs.qcow2.result == 'success'", condition)
         self.assertIn("inputs.inert_r2_probe == true", condition)
 
+    def test_public_writers_require_a_protected_ref_in_images(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text())
+        for job in ("release", "release-stable"):
+            with self.subTest(job=job):
+                condition = workflow["jobs"][job]["if"]
+                self.assertIn("github.repository == 'luminusOS/images'", condition)
+                self.assertIn("github.repository_id == '1118572971'", condition)
+                self.assertIn("github.ref_protected &&", condition)
+
     def test_public_tag_writers_are_serialized_and_testing_enabled(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text())
         # Channels write disjoint tags, paths and releases, so each channel
@@ -1380,6 +1389,18 @@ class PromotionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "different digest"):
                 invoke(["testing-45.20261105"], "sha256:" + "f" * 64)
 
+            evidence["source"]["ref"] = "refs/heads/release/45"
+            manifest.write_text(json.dumps(evidence))
+            destinations = [
+                f"ghcr.io/org/luminusos:{tag}"
+                for tag in ("latest", "45.20261105", "45")
+            ]
+            calls = invoke([])
+            self.assertEqual(
+                [c[-1] for c in calls if c[:2] == ["skopeo", "copy"]],
+                ["docker://" + destinations[i] for i in (1, 0, 2)],
+            )
+
     def test_public_repository_is_fixed_by_role_and_owner(self):
         with patch.dict("os.environ", {"GITHUB_REPOSITORY_OWNER": "Org"}):
             self.assertEqual(
@@ -1552,6 +1573,46 @@ class PromotionTests(unittest.TestCase):
                         "core",
                     )
                 run.assert_not_called()
+
+    def test_promotion_binds_destination_tags_to_the_signed_source_ref(self):
+        evidence = ReleasePolicyTests().evidence()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.write_artifacts(root, evidence)
+            manifest = root / "evidence.json"
+            signature = root / "signature"
+            signature.touch()
+            for branch, role, tags in (
+                ("main", "core", ["45.20261105", "45", "latest"]),
+                ("main", "installer", ["45.20261105-iso", "45-iso"]),
+                ("release/45", "workstation", ["testing", "testing-45.20261105"]),
+                ("release/46", "core", ["45.20261105"]),
+                ("release/45", "core", ["45.20261105", "46"]),
+                ("main", "core", ["testing-45.20261105", "testing-46"]),
+                ("main", "installer", ["testing-45.20261105-iso", "testing-46-iso"]),
+            ):
+                evidence["source"]["ref"] = f"refs/heads/{branch}"
+                manifest.write_text(json.dumps(evidence))
+                repository = promote_images.public_repository(role, "org/repository")
+                with self.subTest(branch=branch, role=role, tags=tags):
+                    with (
+                        patch.object(promote_images.subprocess, "run") as run,
+                        self.assertRaisesRegex(
+                            ValueError, "release line|destination tag"
+                        ),
+                    ):
+                        promote_images.promote(
+                            evidence["images"][role],
+                            evidence["candidate_digest"],
+                            [f"{repository}:{tag}" for tag in tags],
+                            promote_images.CANDIDATE_KEY,
+                            manifest,
+                            signature,
+                            "org/repository",
+                            "c" * 40,
+                            role,
+                        )
+                    run.assert_not_called()
 
     def test_rejects_wrong_destinations_and_digests_before_registry_access(self):
         evidence = ReleasePolicyTests().evidence()
