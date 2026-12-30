@@ -416,7 +416,7 @@ FULL_STEPS = [
     "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
     "Check Python version",
     "Free disk space",
-    "sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532",
+    "sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab",
     "Fetch and verify candidate",
     "Require the kind the disk job saw",
     "Enable KVM and vhost-vsock for the runner user",
