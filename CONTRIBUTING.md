@@ -61,6 +61,8 @@ just test    # Python unittest discovery and config validation
 
 The Python tests under `tests/` exercise the automation and validate the config files shipped in the images: TOML, JSON, systemd units, repart definitions, YAML, overlays, version defaults, and artifact/QEMU resolution. CI also lints the workflows with actionlint, and `build-containers` build-checks `core` and `workstation`. Packaging validation uses `.github/scripts/boot-test.py` to check for a graphical screen under QEMU/KVM; it does not replace installation and first-boot evidence.
 
+Pull request builds check both image exports and Workstation's core ancestry. They upload the core input needed by the Workstation job. To download the complete set of image archives and OCI layouts, run **Image Build Validation** manually on the branch. Select `build_installer` if you also need the installer.
+
 ### Workflow lint
 
 Use Docker with BuildKit to build and run the same workflow checker as CI:
