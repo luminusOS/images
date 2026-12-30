@@ -56,4 +56,5 @@ jobs:
       channel: ${{ startsWith(github.base_ref || github.ref_name, 'release/') && 'stable' || 'testing' }}
       builder_mode: local
       publish: false
+      retain_artifacts: ${{ github.event_name != 'pull_request' }}
       build_installer: ${{ github.event_name == 'workflow_dispatch' && inputs.build_installer == true }}

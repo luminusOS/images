@@ -401,6 +401,38 @@ class WorkflowPhasesTest(unittest.TestCase):
         )
         self.assertEqual(setup["with"]["driver"], "docker")
 
+    def test_only_pr_validation_omits_unused_artifact_transfers(self):
+        containers = workflow("containers.yml")
+        inputs = containers.get("on", containers.get(True))["workflow_call"]["inputs"]
+        self.assertEqual(
+            inputs["retain_artifacts"], {"type": "boolean", "default": True}
+        )
+        validation = workflow("build-containers.yml")["jobs"]["build-containers"]
+        self.assertEqual(
+            validation["with"]["retain_artifacts"],
+            "${{ github.event_name != 'pull_request' }}",
+        )
+        self.assertNotIn(
+            "retain_artifacts", workflow("publish.yml")["jobs"]["containers"]["with"]
+        )
+        for job, guard in (
+            (
+                "core",
+                "inputs.retain_artifacts || steps.select.outputs.reused == 'true'",
+            ),
+            ("workstation", "inputs.retain_artifacts || inputs.build_installer"),
+        ):
+            steps = containers["jobs"][job]["steps"]
+            save = next(step for step in steps if step.get("id") == "save")
+            upload = next(
+                step
+                for step in steps
+                if step.get("with", {}).get("name") == f"{job}-image"
+            )
+            self.assertNotIn("if", save)
+            self.assertEqual(upload["if"], guard)
+            self.assertLess(steps.index(save), steps.index(upload))
+
     def test_workstation_ancestry_gates_canonical_upload(self):
         steps = workflow("containers.yml")["jobs"]["workstation"]["steps"]
         ancestry = next(
@@ -430,7 +462,7 @@ class WorkflowPhasesTest(unittest.TestCase):
         )
         self.assertEqual(
             upload["if"],
-            "success() && steps.export-workstation-oci.outcome == 'success' && (needs.core.outputs.reused == 'true' || steps.check-core-ancestry.outcome == 'success')",
+            "success() && (inputs.retain_artifacts || inputs.build_installer) && steps.export-workstation-oci.outcome == 'success' && (needs.core.outputs.reused == 'true' || steps.check-core-ancestry.outcome == 'success')",
         )
         self.assertLess(steps.index(export), steps.index(ancestry))
         self.assertLess(steps.index(ancestry), steps.index(upload))
@@ -477,12 +509,10 @@ class WorkflowPhasesTest(unittest.TestCase):
                     f"--layout {role}-oci --ref {role} "
                     '--docker-host "${DOCKER_HOST:?Docker setup did not expose its socket}"',
                 )
-                self.assertEqual(
-                    upload["if"],
-                    "success() && steps.export-workstation-oci.outcome == 'success' && (needs.core.outputs.reused == 'true' || steps.check-core-ancestry.outcome == 'success')"
-                    if role == "workstation"
-                    else f"steps.export-{role}-oci.outcome == 'success'",
-                )
+                if role == "installer":
+                    self.assertEqual(
+                        upload["if"], "steps.export-installer-oci.outcome == 'success'"
+                    )
                 self.assertEqual(
                     upload["uses"],
                     "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
