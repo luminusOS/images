@@ -7,6 +7,7 @@ import re
 import stat
 import subprocess
 import sys
+from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
@@ -205,6 +206,57 @@ def _timestamp(value):
     except ValueError as error:
         raise SupplyChainError("invalid exception calendar timestamp") from error
     return whole, (match[2] or "").rstrip("0")
+
+
+def report_expiry(root, channel, fedora, *, now=None):
+    _require(
+        channel in ("testing", "stable") and _matches(r"[1-9][0-9]*", fedora),
+        "invalid release line",
+    )
+    current = _clock(now)
+    today = _timestamp(current.isoformat().replace("+00:00", "Z"))
+    deadline = (today[0] + timedelta(days=7), today[1])
+    suffix = "-stable" if channel == "stable" else ""
+    paths = [f"base-trust-risk{suffix}.json", f"flatpak-scan-risk{suffix}.json"]
+    for scope in (
+        "core-core_payload",
+        "workstation-workstation_payload",
+        "workstation-installer_live",
+    ):
+        paths.append(f"exceptions/{scope}-{channel}-{fedora}.json")
+    for name in paths:
+        document = _decode_json(_safe_bytes(root / name), name)
+        _require(isinstance(document, dict), f"invalid policy: {name}")
+        if name.startswith("exceptions/"):
+            entries = document.get("exceptions")
+            _require(
+                isinstance(entries, list)
+                and all(
+                    isinstance(entry, dict)
+                    and entry.get("channel") == channel
+                    and entry.get("fedora") == fedora
+                    for entry in entries
+                ),
+                f"unexpected policy scope: {name}",
+            )
+        else:
+            if name.startswith("base-trust-risk"):
+                _require(
+                    document.get("fedora_version") == fedora,
+                    f"unexpected Fedora line: {name}",
+                )
+            entries = [document]
+        counts = Counter()
+        for entry in entries:
+            expires = entry.get("expires_at")
+            counts[_timestamp(expires), expires] += 1
+        for (instant, expires), count in sorted(counts.items()):
+            status = "expires" if count == 1 else "expire"
+            if instant <= today:
+                status = "expired"
+            path = f"shared/release/{name}"
+            prefix = f"::warning file={path}::" if instant <= deadline else ""
+            print(f"{prefix}{path}: {count} {status} at {expires}")
 
 
 def _grype_db(scan, now):
@@ -661,6 +713,25 @@ def _binary_matches(binary, artifact, sbom):
     return identities == {(binary["path"], binary["sha256"], binary["rpm_nevra"])}
 
 
+def _display(value):
+    return json.dumps(value, ensure_ascii=True)[1:-1]
+
+
+def _report_findings(summary, scope, groups):
+    lines = [f"\n### Grype: {scope or 'image'}\n"]
+    for (package, version), advisories in sorted(groups.items()):
+        lines.append(f"    {_display(package)} {_display(version)}")
+        for advisory in sorted(advisories):
+            lines.append(f"      {_display(advisory)}")
+    text = "\n".join(lines)
+    with Path(summary).open("a", encoding="utf-8") as stream:
+        if len(text) > 128_000:
+            text = (
+                text[:128_000] + "\n\nSee vulnerabilities.json for the complete scan."
+            )
+        stream.write(text + "\n\n")
+
+
 def _inspect_image(
     image: str,
     output: Path,
@@ -677,6 +748,7 @@ def _inspect_image(
     now: datetime | None = None,
     local_input: local_oci_scan.LocalOCIInput | None = None,
     scan_exclusion: Path | None = None,
+    summary: Path | None = None,
 ) -> Path:
     bypass = authorize_bypass()
     run_id = os.environ.get("GITHUB_RUN_ID")
@@ -764,6 +836,9 @@ def _inspect_image(
     )
     applied = {}
     blocked = set()
+    if bypass and not summary:
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    groups = defaultdict(set)
     for match in matches:
         if not isinstance(match, dict):
             raise SupplyChainError("malformed Grype match")
@@ -851,9 +926,15 @@ def _inspect_image(
                     f"{severity} {vulnerability_id}: {package} {version} "
                     f"(fixed versions: {fixes or 'unknown'})"
                 )
+                if summary and local_input is None:
+                    groups[package, version].add(
+                        f"{severity} {vulnerability_id} (fixed versions: {fixes or 'unknown'})"
+                    )
+    if groups:
+        _report_findings(summary, component_scope, groups)
     if blocked and not bypass:
         raise SupplyChainError(
-            "unexcepted vulnerabilities:\n" + "\n".join(sorted(blocked))
+            "unexcepted vulnerabilities:\n" + "\n".join(map(_display, sorted(blocked)))
         )
     security = {
         "gate": "bypassed" if bypass else "success",
@@ -882,13 +963,10 @@ def _inspect_image(
             f"findings={len(blocked)}. Diagnostic artifacts are NOT eligible for promotion."
         )
         print(f"::warning::{message}")
-        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        if summary:
             with Path(summary).open("a", encoding="utf-8") as stream:
                 stream.write(
                     f"\n### Security bypass: diagnostics only\n\n{message}\n\n"
-                )
-                stream.write(
-                    "\n".join(f"- {finding}" for finding in sorted(blocked)) + "\n"
                 )
     provenance_path = output / "provenance.json"
     provenance = {
@@ -984,6 +1062,7 @@ def inspect_image(
     now: datetime | None = None,
     local_input: local_oci_scan.LocalOCIInput | None = None,
     scan_exclusion: Path | None = None,
+    summary: Path | None = None,
 ) -> Path:
     arguments = locals()
     if local_input is None:
@@ -1111,6 +1190,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("validate-bypass")
+    expiry = commands.add_parser("expiry")
+    expiry.add_argument("--channel", choices=("testing", "stable"), required=True)
+    expiry.add_argument("--fedora", required=True)
     inspect = commands.add_parser("inspect")
     inspect.add_argument("--image", required=True)
     inspect.add_argument("--output", type=Path, required=True)
@@ -1133,6 +1215,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "validate-bypass":
             authorize_bypass()
+        elif args.command == "expiry":
+            report_expiry(Path("shared/release"), args.channel, args.fedora)
         elif args.command == "inspect":
             inspect_image(
                 args.image,
@@ -1147,6 +1231,7 @@ def main(argv: list[str] | None = None) -> int:
                 fedora=args.fedora,
                 expected_policy_sha256=args.policy_sha256,
                 scan_exclusion=args.scan_exclusion,
+                summary=os.environ.get("GITHUB_STEP_SUMMARY"),
             )
         elif args.command == "checksums":
             write_checksums(args.directory)

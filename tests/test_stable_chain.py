@@ -585,7 +585,11 @@ class StableWorkflowTests(unittest.TestCase):
         )
         self.assertIn('stable_chain.py line "$LINE"', job["steps"][2]["run"])
         self.assertEqual(
-            auto["jobs"]["check"]["steps"][1]["env"]["ORCHESTRATOR_RUN_ID"],
+            next(
+                step
+                for step in auto["jobs"]["check"]["steps"]
+                if step.get("id") == "check"
+            )["env"]["ORCHESTRATOR_RUN_ID"],
             "${{ inputs.orchestrator_run_id }}",
         )
         self.assertFalse((ROOT / ".github/workflows/stable-release-chain.yml").exists())

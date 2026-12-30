@@ -82,6 +82,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Report stable policy deadlines
+        continue-on-error: true
+        run: python3 .github/scripts/workflow/supply_chain.py expiry --channel stable --fedora "${GITHUB_REF_NAME#release/}"
       - name: Compare Fedora bootc digest with the line's stable image
         id: check
         env:
