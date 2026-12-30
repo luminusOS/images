@@ -185,7 +185,7 @@ def _rename_noreplace(source, target):
 
 
 @_terminate_cleanly()
-def sign_modules(*, source, output, sign_file, key, cert, modinfo=None):
+def sign_modules(*, source, output, sign_file, key, cert, kernel, modinfo=None):
     source, output = Path(source), Path(output)
     _executable(sign_file)
     if modinfo is None:
@@ -244,6 +244,13 @@ def sign_modules(*, source, output, sign_file, key, cert, modinfo=None):
                 raise ValueError("input already signed")
             if _run([modinfo, "-F", "signer", module]).strip():
                 raise ValueError("input already signed")
+            vermagic = _run([modinfo, "-F", "vermagic", module]).splitlines()
+            if len(vermagic) != 1 or vermagic[0].split()[:1] != [
+                kernel.encode("ascii")
+            ]:
+                raise ValueError(
+                    f"module vermagic does not match the target kernel: {name}"
+                )
         for name in MODULES:
             original = originals[name]
             module = stage / name

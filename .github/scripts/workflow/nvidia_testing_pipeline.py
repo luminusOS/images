@@ -142,6 +142,7 @@ def build(
             sign_file=sign_file,
             key=key,
             cert=cert,
+            kernel=kernel,
             modinfo=modinfo,
         )
         signed_hashes = {

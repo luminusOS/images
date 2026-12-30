@@ -154,6 +154,23 @@ class PipelineTests(unittest.TestCase):
                 self.assert_clean()
                 self.archive_fixture.target[field] = old
 
+    def test_wrong_abi_in_last_module_stops_before_any_signature(self):
+        self.files[pipeline.signer.MODULES[-1]] = b"wrong kernel"
+        self.write_archive()
+        marker = self.root / "signed"
+        self.fixture.sign.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n")
+        self.fixture.modinfo.write_text(
+            "#!/usr/bin/env python3\n"
+            "import pathlib,sys\n"
+            "if sys.argv[2] == 'vermagic':\n"
+            "    wrong = pathlib.Path(sys.argv[3]).read_bytes() == b'wrong kernel'\n"
+            "    print('6.12.1-200.fc41.x86_64.extra SMP' if wrong else '6.12.1-200.fc41.x86_64 SMP')\n"
+        )
+        with self.assertRaisesRegex(ValueError, "vermagic"):
+            self.run_pipeline()
+        self.assertFalse(marker.exists())
+        self.assert_clean()
+
     def test_signed_input(self):
         self.files["nvidia.ko"] += pipeline.signer.MAGIC
         self.write_archive()
