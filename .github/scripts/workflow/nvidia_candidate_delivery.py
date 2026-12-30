@@ -9,11 +9,15 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 import zipfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import hardware_relay_archive as archives
 import hardware_relay_contract as contract
+import nvidia_early
 import nvidia_target_emitter as emitter
 import nvidia_testing_publish
 import release_chain
@@ -40,7 +44,12 @@ def repository_matches(repo, producer):
 
 
 def wait_for_run(api, producer, run_id, attempt, sha):
-    deadline = time.monotonic() + (300 if producer == TARGET else 45 * 60)
+    deadline = time.monotonic() + 300
+    events = (
+        {"workflow_dispatch", "schedule"}
+        if producer == PRODUCER
+        else {"workflow_dispatch"}
+    )
     while True:
         run = api.run(run_id)
         if (
@@ -48,7 +57,7 @@ def wait_for_run(api, producer, run_id, attempt, sha):
             or run["run_attempt"] != attempt
             or run["head_sha"] != sha
             or run["head_branch"] != "main"
-            or run["event"] != "workflow_dispatch"
+            or run["event"] not in events
             or run["path"] != workflow_path(producer)
             or not repository_matches(run["repository"], producer)
             or not repository_matches(run["head_repository"], producer)
@@ -58,6 +67,8 @@ def wait_for_run(api, producer, run_id, attempt, sha):
             if run["conclusion"] != "success":
                 raise ValueError(f"unsuccessful workflow run {run_id}")
             return
+        if producer == PRODUCER:
+            raise ValueError(f"producer run {run_id} has not completed")
         if time.monotonic() >= deadline:
             raise TimeoutError(
                 f"workflow run {run_id} still pending; inspect before retrying"
@@ -197,7 +208,62 @@ def dispatch(api, workflow, inputs):
     return run_id
 
 
-def request(api, raw):
+class ReleaseRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        url = urlsplit(newurl)
+        if url.scheme != "https" or url.netloc not in {
+            "release-assets.githubusercontent.com",
+            "objects.githubusercontent.com",
+        }:
+            raise ValueError("unexpected release asset redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class PublicProducer:
+    base = f"https://api.github.com/repos/{PRODUCER.repository}"
+
+    def api(self, path):
+        url = f"{self.base}/{path}" if path else self.base
+        with urllib.request.urlopen(url, timeout=30) as response:
+            if response.geturl() != url:
+                raise ValueError("producer API redirected")
+            raw = response.read((4 << 20) + 1)
+        if len(raw) > 4 << 20:
+            raise ValueError("producer metadata too large")
+        return json.loads(raw)
+
+    def run(self, run_id):
+        return self.api(f"actions/runs/{run_id}")
+
+    def asset(self, asset_id):
+        req = urllib.request.Request(
+            f"{self.base}/releases/assets/{asset_id}",
+            headers={"Accept": "application/octet-stream"},
+        )
+        return urllib.request.build_opener(ReleaseRedirect()).open(req, timeout=60)
+
+
+def recipe_id(api, sha):
+    tree = api.api(f"git/trees/{sha}?recursive=1")
+    if tree["truncated"] is not False:
+        raise ValueError("incomplete producer tree")
+    ids = []
+    for path, kind in (
+        ("extensions/nvidia-open", "tree"),
+        (workflow_path(PRODUCER), "blob"),
+    ):
+        matches = [
+            entry["sha"]
+            for entry in tree["tree"]
+            if entry["path"] == path and entry["type"] == kind
+        ]
+        if len(matches) != 1 or not re.fullmatch(r"[0-9a-f]{40}", matches[0]):
+            raise ValueError("missing or ambiguous NVIDIA recipe or workflow")
+        ids.append(matches[0])
+    return hashlib.sha256(":".join(ids).encode()).hexdigest()
+
+
+def select_release(api, target):
     if not repository_matches(api.api(""), PRODUCER):
         raise ValueError("unexpected producer repository")
     branch = api.api("branches/main")
@@ -208,36 +274,101 @@ def request(api, raw):
         or not re.fullmatch(r"[0-9a-f]{40}", sha)
     ):
         raise ValueError("expected protected producer main")
-    run_id = dispatch(
-        api,
-        Path(workflow_path(PRODUCER)).name,
-        {
-            "target_json": raw.decode("ascii"),
-            "kernel_devel_url": kernel_url(raw),
-            "dry_run": "false",
-            "github_artifact": "true",
-        },
+    recipe = recipe_id(api, sha)
+    manifest = json.loads(target.canonical_json)["manifest"]
+    tag = f"nvidia-open-{nvidia_early.DRIVER}-{manifest[7:]}-{recipe}"
+    try:
+        release = api.api(f"releases/tags/{tag}")
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        raise ValueError(
+            f"No matching NVIDIA prerelease: {tag}. Check system-extensions before retrying."
+        ) from error
+    origin = f"https://github.com/{PRODUCER.repository}/actions/runs/"
+    run = re.fullmatch(
+        re.escape(origin) + r"([1-9][0-9]{0,18})/attempts/1", release["body"].strip()
     )
-    return run_id, sha
+    if (
+        not run
+        or release["tag_name"] != tag
+        or release["author"]["login"] != "github-actions[bot]"
+        or release["draft"] is not False
+        or release["prerelease"] is not True
+    ):
+        raise ValueError("unexpected NVIDIA prerelease identity")
+    run_id = identifier(run[1])
+    ref = api.api(f"git/ref/tags/{tag}")
+    commit = ref["object"]["sha"]
+    if (
+        ref["ref"] != f"refs/tags/{tag}"
+        or ref["object"]["type"] != "commit"
+        or not re.fullmatch(r"[0-9a-f]{40}", commit)
+    ):
+        raise ValueError("unexpected NVIDIA tag")
+    if commit != sha:
+        comparison = api.api(f"compare/{commit}...{sha}?per_page=1")
+        if (
+            comparison["merge_base_commit"]["sha"] != commit
+            or recipe_id(api, commit) != recipe
+        ):
+            raise ValueError("producer revision is outside the current approved recipe")
+    wait_for_run(api, PRODUCER, run_id, 1, commit)
+    jobs = api.api(f"actions/runs/{run_id}/attempts/1/jobs?per_page=100")
+    for name in ("discover", "handoff", "release"):
+        matching = [job for job in jobs["jobs"] if job["name"] == name]
+        if (
+            len(matching) != 1
+            or matching[0]["run_id"] != run_id
+            or matching[0]["head_sha"] != commit
+            or matching[0]["conclusion"] != "success"
+        ):
+            raise ValueError("expected successful independent NVIDIA release jobs")
+    report(
+        f"Selected https://github.com/{PRODUCER.repository}/releases/tag/{tag} from {origin}{run_id}"
+    )
+    return run_id, commit, release["assets"]
 
 
-def receive(api, run_id, sha, raw, destination):
+def download_release(api, assets, root):
+    limits = {
+        "candidate.tar": contract.MAX_ARCHIVE_BYTES,
+        "candidate.bundle": attest.MAX_BUNDLE,
+    }
+    if sorted(asset["name"] for asset in assets) != sorted(limits):
+        raise ValueError("unexpected release assets")
+    for item in assets:
+        name, size, asset_id = item["name"], item["size"], item["id"]
+        if (
+            item["state"] != "uploaded"
+            or type(asset_id) is not int
+            or not 0 < asset_id <= contract.MAX_GITHUB_ID
+            or type(size) is not int
+            or not 0 < size <= limits[name]
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", item["digest"])
+        ):
+            raise ValueError("invalid release asset metadata")
+        with api.asset(asset_id) as source, (root / name).open("xb") as output:
+            checksum = hashlib.sha256()
+            while chunk := source.read(min(1 << 20, size - output.tell() + 1)):
+                if output.tell() + len(chunk) > size:
+                    raise ValueError("oversized release asset")
+                checksum.update(chunk)
+                output.write(chunk)
+            if (
+                output.tell() != size
+                or "sha256:" + checksum.hexdigest() != item["digest"]
+            ):
+                raise ValueError("release asset digest or size mismatch")
+
+
+def receive(api, raw, destination):
     target = contract.validate_untrusted_target(raw)
+    run_id, sha, assets = select_release(api, target)
     with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
         root = Path(temp)
-        artifact(
-            api,
-            PRODUCER,
-            run_id,
-            1,
-            sha,
-            "nvidia-candidate",
-            {
-                "candidate.tar": contract.MAX_ARCHIVE_BYTES,
-                "candidate.bundle": attest.MAX_BUNDLE,
-            },
-            root,
-        )
+        download_release(api, assets, root)
+        wait_for_run(api, PRODUCER, run_id, 1, sha)
         path = root / "candidate.tar"
         with path.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -276,7 +407,7 @@ def receive(api, run_id, sha, raw, destination):
                 sha256=candidate.sha256,
             )
         os.link(path, destination)
-        return digest
+        return digest, run_id, sha
 
 
 def outputs(**values):
@@ -290,8 +421,7 @@ def outputs(**values):
 def main(action):
     env = os.environ
     images = release_chain.GitHub(IMAGES)
-    producer = release_chain.GitHub(PRODUCER.repository)
-    if action in {"candidate", "request"} and env["GITHUB_RUN_ATTEMPT"] != "1":
+    if action == "candidate" and env["GITHUB_RUN_ATTEMPT"] != "1":
         report(
             "Retry stopped: check the destination workflow for an existing run. If there is none, start a fresh request."
         )
@@ -320,18 +450,18 @@ def main(action):
             kernel_devel_url=kernel_url(raw),
             version=json.loads(raw)["version"],
         )
-    elif action == "request":
-        run_id, sha = request(producer, env["TARGET_JSON"].encode("ascii"))
-        outputs(run_id=run_id, sha=sha, workflow_ref=PRODUCER.workflow_ref)
     elif action == "verify":
-        digest = receive(
-            producer,
-            identifier(env["PRODUCER_RUN_ID"]),
-            env["PRODUCER_SHA"],
+        digest, run_id, sha = receive(
+            PublicProducer(),
             env["TARGET_JSON"].encode("ascii"),
             Path(env["SCRATCH"]) / "candidate.tar",
         )
-        outputs(archive_sha256=digest)
+        outputs(
+            archive_sha256=digest,
+            run_id=run_id,
+            sha=sha,
+            workflow_ref=PRODUCER.workflow_ref,
+        )
     elif action == "publish":
         nvidia_testing_publish.validate_bundle_identity(
             feature_id="nvidia-driver",

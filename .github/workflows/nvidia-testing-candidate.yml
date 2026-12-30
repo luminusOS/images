@@ -16,7 +16,7 @@ on:
         required: true
         type: string
       mode:
-        description: Verify a public candidate or request gated signing and publication
+        description: Verify the matching producer release or request gated signing and publication
         type: choice
         options: [verify, publish]
         default: verify
@@ -29,21 +29,22 @@ on:
 permissions: {}
 
 jobs:
-  request:
+  verify:
     if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
-    timeout-minutes: 12
+    timeout-minutes: 25
     permissions:
       contents: read
       actions: read
-      id-token: write
     outputs:
       target_json: ${{ steps.target.outputs.target_json }}
       kernel_devel_url: ${{ steps.target.outputs.kernel_devel_url }}
       version: ${{ steps.target.outputs.version }}
-      producer_run_id: ${{ steps.request.outputs.run_id }}
-      producer_sha: ${{ steps.request.outputs.sha }}
-      producer_workflow_ref: ${{ steps.request.outputs.workflow_ref }}
+      producer_run_id: ${{ steps.verify.outputs.run_id }}
+      producer_sha: ${{ steps.verify.outputs.sha }}
+      producer_workflow_ref: ${{ steps.verify.outputs.workflow_ref }}
+      archive_sha256: ${{ steps.verify.outputs.archive_sha256 }}
+      artifact_id: ${{ steps.transfer.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -56,50 +57,11 @@ jobs:
           TARGET_RUN_ATTEMPT: ${{ inputs.target_run_attempt }}
           IMAGE_DIGEST: ${{ inputs.image_digest }}
         run: python3 .github/scripts/workflow/nvidia_candidate_delivery.py target
-      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
-        id: app
-        with:
-          client-id: ${{ vars.EXTENSIONS_APP_CLIENT_ID }}
-          owner: luminusOS
-          repositories: system-extensions
-          permission-actions: write
-          permission-contents: read
-      - name: Request NVIDIA build on protected producer main
-        id: request
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          TARGET_JSON: ${{ steps.target.outputs.target_json }}
-        run: python3 .github/scripts/workflow/nvidia_candidate_delivery.py request
-
-  verify:
-    needs: request
-    if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 57
-    permissions:
-      contents: read
-      id-token: write
-    outputs:
-      archive_sha256: ${{ steps.verify.outputs.archive_sha256 }}
-      artifact_id: ${{ steps.transfer.outputs.artifact-id }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
-        id: app
-        with:
-          client-id: ${{ vars.EXTENSIONS_APP_CLIENT_ID }}
-          owner: luminusOS
-          repositories: system-extensions
-          permission-actions: read
-      - name: Verify producer run, attestation and every candidate member
+      - name: Verify the matching producer release, run, attestation and payloads
         id: verify
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          PRODUCER_RUN_ID: ${{ needs.request.outputs.producer_run_id }}
-          PRODUCER_SHA: ${{ needs.request.outputs.producer_sha }}
-          TARGET_JSON: ${{ needs.request.outputs.target_json }}
+          GH_TOKEN: ${{ github.token }}
+          TARGET_JSON: ${{ steps.target.outputs.target_json }}
           SCRATCH: ${{ runner.temp }}/verified-nvidia
         run: |
           mkdir -m 700 "$SCRATCH"
@@ -119,7 +81,7 @@ jobs:
         run: rm -rf -- "$RUNNER_TEMP/verified-nvidia"
 
   sign-modules:
-    needs: [request, verify]
+    needs: [verify]
     if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch' && inputs.mode == 'publish'
     runs-on: ubuntu-26.04
     environment: testing-nvidia-module-signing
@@ -145,7 +107,7 @@ jobs:
         id: producer
         env:
           FEATURE_ID: nvidia-driver
-          PRODUCER_WORKFLOW_REF: ${{ needs.request.outputs.producer_workflow_ref }}
+          PRODUCER_WORKFLOW_REF: ${{ needs.verify.outputs.producer_workflow_ref }}
         run: |
           set -euo pipefail
           test "$FEATURE_ID" = nvidia-driver
@@ -182,15 +144,15 @@ jobs:
         id: sign
         env:
           SCRATCH: ${{ steps.scratch.outputs.path }}
-          TARGET_JSON: ${{ needs.request.outputs.target_json }}
-          PRODUCER_WORKFLOW_REF: ${{ needs.request.outputs.producer_workflow_ref }}
+          TARGET_JSON: ${{ needs.verify.outputs.target_json }}
+          PRODUCER_WORKFLOW_REF: ${{ needs.verify.outputs.producer_workflow_ref }}
           PRODUCER_REPOSITORY_ID: ${{ steps.producer.outputs.repository_id }}
           PRODUCER_REPOSITORY: ${{ steps.producer.outputs.repository }}
-          PRODUCER_SHA: ${{ needs.request.outputs.producer_sha }}
-          PRODUCER_RUN_ID: ${{ needs.request.outputs.producer_run_id }}
+          PRODUCER_SHA: ${{ needs.verify.outputs.producer_sha }}
+          PRODUCER_RUN_ID: ${{ needs.verify.outputs.producer_run_id }}
           EXPECTED_ARCHIVE_SHA256: ${{ needs.verify.outputs.archive_sha256 }}
-          EXPECTED_VERSION: ${{ needs.request.outputs.version }}
-          KERNEL_DEVEL_URL: ${{ needs.request.outputs.kernel_devel_url }}
+          EXPECTED_VERSION: ${{ needs.verify.outputs.version }}
+          KERNEL_DEVEL_URL: ${{ needs.verify.outputs.kernel_devel_url }}
           KERNEL_RPM_PUBLIC_KEY: ${{ vars.NVIDIA_KERNEL_RPM_PUBLIC_KEY }}
           NVIDIA_MODULE_SIGNING_PRIVATE_KEY: ${{ secrets.NVIDIA_MODULE_SIGNING_PRIVATE_KEY }}
           NVIDIA_STAGING_R2_ACCOUNT_ID: ${{ vars.TESTING_FEATURE_R2_ACCOUNT_ID }}
