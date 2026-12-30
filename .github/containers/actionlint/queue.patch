@@ -1,0 +1,71 @@
+--- /dev/null
++++ b/concurrency_queue_test.go
+@@ -0,0 +1,27 @@
++package actionlint
++
++import "testing"
++
++func TestConcurrencyQueue(t *testing.T) {
++	for _, tc := range []struct {
++		options string
++		valid   bool
++	}{
++		{"queue: max", true},
++		{"queue: single, cancel-in-progress: true", true},
++		{"cancel-in-progress: false, queue: max", true},
++		{"queue: all", false},
++		{"queue: max, cancel-in-progress: true", false},
++		{"cancel-in-progress: true, queue: max", false},
++		{"queue: max, unexpected: true", false},
++	} {
++		group := "concurrency: {group: test, " + tc.options + "}\n"
++		job := "jobs:\n  test:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: date\n"
++		for _, source := range []string{"on: push\n" + group + job, "on: push\n" + job + "    " + group} {
++			_, errs := Parse([]byte(source))
++			if (len(errs) == 0) != tc.valid {
++				t.Errorf("unexpected diagnostics for %s: %v", source, errs)
++			}
++		}
++	}
++}
+--- a/parse.go
++++ b/parse.go
+@@ -817,15 +817,24 @@ func (p *parser) parseConcurrency(pos *Pos, n *yaml.Node) *Concurrency {
+-	for e := range p.parseSectionMapping("concurrency", n, false, true) {
+-		switch e.id {
+-		case "group":
+-			ret.Group = p.parseString(e.val, false)
+-		case "cancel-in-progress":
+-			ret.CancelInProgress = p.parseBool(e.val)
+-		default:
+-			p.unexpectedKey(e.key, "concurrency", []string{"group", "cancel-in-progress"})
+-		}
+-	}
+-	if ret.Group == nil {
+-		p.errorAt(pos, "group name is missing in \"concurrency\" section")
+-	}
+-	return ret
++	var queue *String
++	for e := range p.parseSectionMapping("concurrency", n, false, true) {
++		switch e.id {
++		case "group":
++			ret.Group = p.parseString(e.val, false)
++		case "cancel-in-progress":
++			ret.CancelInProgress = p.parseBool(e.val)
++		case "queue":
++			queue = p.parseString(e.val, false)
++			if queue != nil && queue.Value != "single" && queue.Value != "max" {
++				p.error(e.val, "concurrency queue must be single or max")
++			}
++		default:
++			p.unexpectedKey(e.key, "concurrency", []string{"group", "cancel-in-progress", "queue"})
++		}
++	}
++	if ret.Group == nil {
++		p.errorAt(pos, "group name is missing in \"concurrency\" section")
++	}
++	if queue != nil && queue.Value == "max" && ret.CancelInProgress != nil && ret.CancelInProgress.Value {
++		p.errorAt(queue.Pos, "queue: max conflicts with cancel-in-progress: true")
++	}
++	return ret
+ }
