@@ -455,7 +455,9 @@ class WorkflowTests(unittest.TestCase):
         attest = text.split("uses: actions/attest@", 1)[1].split("      - ", 1)[0]
         self.assertIn("push-to-registry: false", attest)
         self.assertIn("create-storage-record: false", attest)
-        blocks = re.findall(r"(?ms)^        run: \|\n(.*?)(?=^      - |\Z)", text)
+        blocks = re.findall(
+            r"(?ms)^        run: \|\n(.*?)(?=^      - |^  [a-z-]+:|\Z)", text
+        )
         self.assertTrue(blocks)
         for block in blocks:
             self.assertNotIn("${{ inputs.", block)

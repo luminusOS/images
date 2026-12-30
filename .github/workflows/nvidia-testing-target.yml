@@ -11,6 +11,11 @@ on:
         description: Optional canonical Fedora Koji kernel-devel URL
         type: string
         required: false
+      driver:
+        description: Stop at the target, verify a public driver candidate, or request gated publication
+        type: choice
+        options: [target-only, verify, publish]
+        default: target-only
 
 permissions: {}
 
@@ -177,6 +182,25 @@ jobs:
           kernel="$(python3 -c 'import json,sys; c=json.loads(sys.argv[1]); print(c["version"]+"-"+c["release"]+"."+c["arch"])' "$core")"
           PYTHONDONTWRITEBYTECODE=1 python3 -c 'import json,sys; sys.path.insert(0, ".github/scripts/workflow"); import nvidia_target_emitter as e; e.validate_identity(sys.argv[1],sys.argv[2],json.loads(sys.argv[3]),sys.argv[4])' "$version" "$manifest" "$core" "$kernel"
           printf 'manifest=%s\nversion=%s\ncore=%s\nkernel=%s\n' "$manifest" "$version" "$core" "$kernel" >> "$GITHUB_OUTPUT"
+      - name: Verify the Workstation module signing certificate
+        if: inputs.driver == 'verify' || inputs.driver == 'publish'
+        id: certificate
+        run: |
+          set -Eeuo pipefail
+          root="$RUNNER_TEMP/nvidia-target-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mount="$(cat "$root/mount")"
+          cert=usr/share/luminusos/secureboot/nvidia-module-signing.der
+          sudo python3 -I - "$mount" "$cert" <<'PY' | cmp - "editions/workstation/files/system/$cert"
+          import sys
+          from pathlib import Path
+
+          image = Path(sys.argv[1]).resolve(strict=True)
+          path = image / sys.argv[2]
+          if path.resolve(strict=True) != path or not path.is_file() or not 0 < path.stat().st_size <= 65536:
+              raise SystemExit("invalid Workstation module signing certificate")
+          sys.stdout.buffer.write(path.read_bytes())
+          PY
+          printf 'verified=true\n' >> "$GITHUB_OUTPUT"
       - name: Verify kernel-devel and emit public target
         id: target
         env:
@@ -210,7 +234,7 @@ jobs:
       - name: Preserve public target evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: testing-feature-target-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.certificate.outputs.verified == 'true' && 'nvidia-target' || 'testing-feature-target' }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/nvidia-target-${{ github.run_id }}-${{ github.run_attempt }}/target.json
             ${{ runner.temp }}/nvidia-target-${{ github.run_id }}-${{ github.run_attempt }}/target.bundle
@@ -226,3 +250,22 @@ jobs:
             sudo podman image unmount "$(cat "$root/image")"
           fi
           sudo rm -rf -- "$root"
+
+  request-driver:
+    needs: target
+    if: github.repository == 'luminusOS/images' && github.repository_id == '1118572971' && github.ref == 'refs/heads/main' && github.ref_protected && github.event_name == 'workflow_dispatch' && (inputs.driver == 'verify' || inputs.driver == 'publish')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Request a candidate for the verified Workstation manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_DIGEST: ${{ needs.target.outputs.platform_manifest_digest }}
+          MODE: ${{ inputs.driver }}
+        run: python3 .github/scripts/workflow/nvidia_candidate_delivery.py candidate

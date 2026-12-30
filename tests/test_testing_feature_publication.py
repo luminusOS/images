@@ -647,7 +647,7 @@ class WorkflowTests(unittest.TestCase):
             (
                 "nvidia-testing-target.yml",
                 "target",
-                "testing-feature-target",
+                "${{ steps.certificate.outputs.verified == 'true' && 'nvidia-target' || 'testing-feature-target' }}",
                 {"target.json", "target.bundle"},
             ),
         ):

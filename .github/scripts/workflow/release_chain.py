@@ -34,8 +34,9 @@ class GitHub:
         self.repository = repository
 
     def api(self, path: str, *args: str) -> dict:
+        endpoint = f"repos/{self.repository}"
         result = subprocess.run(
-            ["gh", "api", *args, f"repos/{self.repository}/{path}"],
+            ["gh", "api", *args, f"{endpoint}/{path}" if path else endpoint],
             check=True,
             capture_output=True,
             text=True,

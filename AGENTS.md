@@ -42,6 +42,8 @@ Use `QEMU_RESET_DISK=1 just qemu iso` when the installer test needs a fresh disk
 
 ## Workstation features
 
+Use the [NVIDIA handoff](docs/nvidia-testing-publication.md#request-a-driver-for-a-workstation-image) for driver candidates. Keep builds and recipe tests in `system-extensions`. The `verify` mode creates a public NVIDIA candidate and stops before signing. Keep snapd artifacts private.
+
 Use `updatectl features` and `updatectl enable ID --now` or `updatectl disable ID --now` for host features. Keep the NVIDIA transfer set independent of snapd and generic extensions. Test the interface in the disposable environment described in `integration/sysupdate/README.md`. The installed `sysext` program is an internal service worker.
 
 ## Installer Notes

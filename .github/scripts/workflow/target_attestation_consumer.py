@@ -81,7 +81,27 @@ def verify_target(
 
     with ExitStack() as stack:
         target_fd = _sealed_file(stack, "target.json", raw)
-        directory = stack.enter_context(tempfile.TemporaryDirectory())
+        verify_subject(
+            target_fd,
+            bundle,
+            repository_id="1118572971",
+            workflow=WORKFLOW,
+            workflow_sha=workflow_sha,
+            run_id=target_run_id,
+            attempt=target_run_attempt,
+            name="target.json",
+            sha256=hashlib.sha256(raw).hexdigest(),
+        )
+    return claims
+
+
+def verify_subject(
+    fd, bundle, *, repository_id, workflow, workflow_sha, run_id, attempt, name, sha256
+):
+    repository = workflow.split("/.github/workflows/")[0]
+    if not isinstance(bundle, bytes) or not 0 < len(bundle) <= MAX_BUNDLE:
+        raise ValueError("invalid attestation bundle")
+    with tempfile.TemporaryDirectory() as directory:
         bundle_path = Path(directory) / "bundle.json"
         bundle_fd = os.open(bundle_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(bundle_fd, "wb") as stream:
@@ -92,13 +112,13 @@ def verify_target(
                     "gh",
                     "attestation",
                     "verify",
-                    f"/proc/self/fd/{target_fd}",
+                    f"/proc/self/fd/{fd}",
                     "--bundle",
                     str(bundle_path),
                     "--repo",
-                    "luminusOS/images",
+                    repository,
                     "--signer-workflow",
-                    WORKFLOW,
+                    workflow,
                     "--signer-digest",
                     workflow_sha,
                     "--source-digest",
@@ -114,19 +134,17 @@ def verify_target(
                 check=True,
                 timeout=180,
                 preexec_fn=_limit_output,
-                pass_fds=(target_fd,),
+                pass_fds=(fd,),
             )
             output.seek(0)
             result = output.read(MAX_BUNDLE + 1)
         verified_attestation_policy.require_verified_attestation(
             result,
-            repository_id="1118572971",
-            workflow_uri=f"https://github.com/{WORKFLOW}@refs/heads/main",
+            repository_id=repository_id,
+            workflow_uri=f"https://github.com/{workflow}@refs/heads/main",
             invocation_uri=(
-                "https://github.com/luminusOS/images/actions/runs/"
-                f"{target_run_id}/attempts/{target_run_attempt}"
+                f"https://github.com/{repository}/actions/runs/{run_id}/attempts/{attempt}"
             ),
-            subject_name="target.json",
-            subject_sha256=hashlib.sha256(raw).hexdigest(),
+            subject_name=name,
+            subject_sha256=sha256,
         )
-    return claims
