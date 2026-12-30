@@ -20,36 +20,28 @@ replaces them.
 
 ## Request a driver for a Workstation image
 
-Before enabling cross-repository builds, install a private `luminusOS` GitHub
-App on `system-extensions` only. Grant Actions write and Contents read. Actions
-write covers other workflows on that repository too. Restrict the app's
-[workload federation policy](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app)
-to `luminusOS/images` (ID `1118572971`), `workflow_dispatch`, and
-`.github/workflows/nvidia-testing-candidate.yml` on `refs/heads/main`.
-Require `runner_environment=github-hosted` and the repository's exact
-branch `sub` claim. Exclude environment subjects so staging cannot act as
-the app. Both request and verification jobs can authenticate as the app;
-the verification step requests a read-only token. Protect changes to the
-workflow and its scripts. Check that other workflows, environments, forks,
-PRs, and branches cannot obtain a token. Set
-`EXTENSIONS_APP_CLIENT_ID` in the `images` Actions variables. Keep the app
-private key out of both repositories.
+The [producer](https://github.com/luminusOS/system-extensions/blob/main/docs/candidate-handoff.md#hosted-nvidia-candidates)
+checks the signed public Workstation independently. Its prereleases contain
+unsigned modules and a GitHub attestation. `images` reads the public API
+without dispatching a build or using a GitHub App. The producer's native
+Actions attestation still uses GitHub OIDC.
 
 1. Run [NVIDIA testing target](../.github/workflows/nvidia-testing-target.yml)
-   on protected `main`. Set `workstation_ref` to the signed Workstation
-   OCI index by digest. Leave `driver=target-only` for a standalone target
-   or a snapd admission.
-2. Choose `driver=verify` to rehearse the NVIDIA handoff. Follow the run
-   links in the dispatch logs. `system-extensions` builds and tests the
-   driver and retains a **public** candidate and its attestation for seven
-   days. The `verify` job checks the selected producer commit, exact run
-   and attempt, ZIP digest, attestation, manifest, target, and payloads.
+   on protected `main`. Leave `driver=target-only` for a standalone target
+   or a snapd admission. Both require an explicit signed OCI index by digest.
+2. Choose `driver=verify` to check the matching prerelease. Leave
+   `workstation_ref` blank to resolve `testing-45` once or supply an exact
+   Workstation index. Follow the run link in the log. `images` checks the
+   approved driver version, recipe and workflow on protected producer
+   `main`, release tag, commit, run and first attempt, asset digests,
+   attestation, manifest, target and payloads.
    Confirm that `sign-modules`, `stage-snapshot`, and `publish` are skipped.
-3. To request a release, choose `driver=publish`. Review the separate
+3. To request publication, supply the exact verified Workstation index
+   and choose `driver=publish`. Review the separate
    `testing-nvidia-module-signing`, `testing-feature-staging`, and
    `testing-publish` requests. A one-day copy of the verified public archive
-   lets the signer check the digest without access to the GitHub App or the
-   private relay. The publisher receives the staged bundle key and SHA-256
+   lets the signer check the digest without producer credentials. The
+   publisher receives the staged bundle key and SHA-256
    directly from the staging job.
 4. Check the linked **Publish testing feature** run and its signed receipt.
    A successful dispatch only confirms that GitHub accepted the request.
@@ -59,14 +51,19 @@ To reuse a target from `driver=verify` or `driver=publish`, run
 with its successful run ID, attempt, and authenticated `linux/amd64` platform
 manifest digest. The target and candidate must use the same `images` commit.
 If `main` advanced, make a fresh target from the same signed index. Leave
-`mode=verify` for a rehearsal. `mode=publish` requests a fresh tested build
-and the protected release jobs. Only the `nvidia-target` artifact records a
+`mode=verify` for a rehearsal. `mode=publish` checks the same release
+contract before requesting the protected jobs. Only the `nvidia-target` artifact records a
 successful certificate comparison. A `target-only` run keeps the generic
 `testing-feature-target` artifact and cannot authorize a driver build.
 
-If dispatch fails or times out, inspect the destination runs before starting
-another request. Retry a failed verification job to check the same producer
-run. A rerun of the producer changes its attempt and requires a fresh request.
+If no matching prerelease exists, check the producer's schedule and approved
+recipe. A newer upstream driver needs reviewed pins on both sides. An
+unrelated commit in `system-extensions` can reuse a prerelease if its
+commit remains an ancestor and both recipe and workflow still match.
+Never substitute the latest release or a different Workstation target.
+If a local dispatch fails or times out, inspect the destination runs before
+starting another request. A rerun of the producer changes its attempt and
+cannot authorize the original release.
 If staging failed, retry failed jobs while the archive is available. Only the
 attempt that staged a bundle can dispatch its publication. If the publication
 request failed and GitHub has no matching run, use the staging summary to

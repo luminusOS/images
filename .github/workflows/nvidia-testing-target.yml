@@ -4,15 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       workstation_ref:
-        description: Immutable Workstation OCI reference
+        description: Immutable Workstation OCI reference (verify can resolve testing-45)
         type: string
-        required: true
+        required: false
       kernel_devel_url:
         description: Optional canonical Fedora Koji kernel-devel URL
         type: string
         required: false
       driver:
-        description: Stop at the target, verify a public driver candidate, or request gated publication
+        description: Stop at the target, verify an existing NVIDIA prerelease, or request gated publication
         type: choice
         options: [target-only, verify, publish]
         default: target-only
@@ -49,12 +49,18 @@ jobs:
         id: workstation
         env:
           WORKSTATION_REF: ${{ inputs.workstation_ref }}
+          DRIVER: ${{ inputs.driver }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -Eeuo pipefail
           umask 077
           [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          if [[ -z "$WORKSTATION_REF" && "$DRIVER" == verify ]]; then
+            repo=ghcr.io/luminusos/luminusos-workstation
+            index="$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$repo:testing-45")"
+            WORKSTATION_REF="$repo@$index"
+          fi
           [[ "$WORKSTATION_REF" =~ ^ghcr\.io/luminusos/luminusos-(workstation|candidates)@sha256:[0-9a-f]{64}$ ]]
           root="$RUNNER_TEMP/nvidia-target-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           mkdir -m 700 "$root"
@@ -263,7 +269,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Request a candidate for the verified Workstation manifest
+      - name: Select an existing release for the verified Workstation manifest
         env:
           GH_TOKEN: ${{ github.token }}
           IMAGE_DIGEST: ${{ needs.target.outputs.platform_manifest_digest }}

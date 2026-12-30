@@ -70,7 +70,7 @@ Disabling stops the system and session services, withdraws the extension and rem
 
 ## NVIDIA driver
 
-Release maintainers can [request and verify a driver candidate](docs/nvidia-testing-publication.md#request-a-driver-for-a-workstation-image) for an existing signed Workstation image.
+Release maintainers can [verify an independently built NVIDIA candidate](docs/nvidia-testing-publication.md#request-a-driver-for-a-workstation-image) for an existing signed Workstation image.
 
 On testing images, enable the proprietary driver and reboot:
 
