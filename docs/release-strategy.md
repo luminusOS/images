@@ -69,7 +69,9 @@ An hourly check on `main` covers **Testing candidate publication** runs created 
 
 Close the issue to acknowledge the reported condition. A failure after a delay or a failed retry adds a comment to the same issue and reopens it if needed. The monitor waits for GitHub to supply a conclusion and ignores failures that a successful retry cleared before the next check.
 
-Manual **Auto Testing** still invokes the same chain when it produces a candidate, but new runs also prepare images only. The scheduled kind check does not change how the chain handles a candidate from an older manual Auto Testing run. A direct `publish.yml` preparation does not trigger this chain; use the following steps to validate and resume it yourself.
+When the Fedora base is unchanged and the current version has a tag, scheduled **Auto Testing** compares image inputs on `main` with the source commit in the latest signed testing release. The version and Workstation index must match the published evidence. Changes to the installed system, including the Snap client, trigger a build. Changes confined to `docs/`, `tests/`, the live installer or the private kernel recipe do not. Missing history or inconsistent evidence stops detection.
+
+Manual **Auto Testing** still invokes the same chain when it produces a candidate, but new runs also prepare images only. Use `force` for a manual rebuild on an unchanged Fedora base. The scheduled kind check does not change how the chain handles a candidate from an older manual Auto Testing run. A direct `publish.yml` preparation does not trigger this chain; use the following steps to validate and resume it yourself.
 
 1. Dispatch `publish.yml` on `main` with `channel=testing` and leave `candidate_run_id` and `validation_run_id` empty. Select `artifacts=full` for installation media or leave `artifacts=auto` for images only. Preparation produces a signed `release-candidate` without moving public tags.
 2. Run `installation-validation.yml` with that preparation's `candidate_run_id`. Retain the successful validation run ID.
