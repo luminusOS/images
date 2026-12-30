@@ -80,11 +80,14 @@ env:
   BYPASS_CANDIDATE: ${{ inputs.candidate_run_id }}
   BYPASS_VALIDATION: ${{ inputs.validation_run_id }}
 
-# Each channel and line serializes only with itself: a stable run waiting
-# days for approval must not queue another line or testing, or let GitHub
-# cancel a run already pending.
+# A testing promotion can wait for approval while the next candidate builds.
 concurrency:
-  group: ${{ inputs.isolated_feature_candidate && format('luminus-feature-preparation-{0}', github.repository) || github.event_name == 'workflow_dispatch' && inputs.inert_r2_probe == true && format('luminus-inert-r2-{0}', github.repository) || format('luminus-release-{0}-{1}-{2}', github.repository, inputs.channel, github.ref_name) }}
+  group: >-
+    ${{ inputs.isolated_feature_candidate && format('luminus-feature-preparation-{0}', github.repository) ||
+    github.event_name == 'workflow_dispatch' && inputs.inert_r2_probe == true && format('luminus-inert-r2-{0}', github.repository) ||
+    inputs.channel == 'testing' && inputs.candidate_run_id == '' && format('luminus-testing-preparation-{0}-{1}', github.repository, github.ref_name) ||
+    format('luminus-release-{0}-{1}-{2}', github.repository, inputs.channel, github.ref_name) }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -674,6 +677,7 @@ jobs:
     # This group serializes public-tag writers across workflows; the workflow group does not.
     concurrency:
       group: image-publication-${{ github.repository }}-testing
+      queue: max
       cancel-in-progress: false
     permissions:
       actions: read

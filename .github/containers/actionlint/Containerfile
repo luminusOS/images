@@ -40,9 +40,13 @@ RUN set -eu; \
     done; \
     sha256sum --check /tmp/module-files.sha256; \
     go mod verify
+COPY queue.patch /tmp/queue.patch
 RUN --network=none set -eu; \
     export GOPROXY=off GOSUMDB=off; \
-    go test -mod=readonly ./ -run '^TestRuleRunnerLabel' -count=1; \
+    echo '29d10443962981a608df953e7ddf048909a625b7bfa9e5a29467ff6da1c70817  /tmp/queue.patch' | sha256sum --check; \
+    git apply --check /tmp/queue.patch; \
+    git apply --whitespace=error /tmp/queue.patch; \
+    go test -mod=readonly ./ -run '^Test(RuleRunnerLabel|ConcurrencyQueue)' -count=1; \
     go build -trimpath -buildvcs=false -mod=readonly -o /out/actionlint ./cmd/actionlint; \
     sha256sum --check /tmp/module-files.sha256
 

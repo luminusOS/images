@@ -30,19 +30,29 @@ class CIToolingTests(unittest.TestCase):
         self.assertLess(
             containerfile.index("sha256sum --check"), containerfile.index("tar -x")
         )
-        self.assertIn("git apply --check /tmp/native26.patch", containerfile)
-        self.assertIn("git apply --whitespace=error /tmp/native26.patch", containerfile)
 
     def test_actionlint_patch_matches_reviewed_artifact(self):
         root = Path(__file__).resolve().parents[1]
-        patch = (root / ".github/containers/actionlint/native26.patch").read_bytes()
-        digest = "fc7c822a3bcdf299da41206205f38d172c615e4caa692f2ce1de5af1854094bd"
-        self.assertEqual(hashlib.sha256(patch).hexdigest(), digest)
-        containerfile = (
-            root / ".github/containers/actionlint/Containerfile"
-        ).read_text()
-        self.assertIn(digest, containerfile)
-        self.assertLess(containerfile.index(digest), containerfile.index("git apply"))
+        directory = root / ".github/containers/actionlint"
+        containerfile = (directory / "Containerfile").read_text()
+        pins = {
+            "native26.patch": "fc7c822a3bcdf299da41206205f38d172c615e4caa692f2ce1de5af1854094bd",
+            "queue.patch": "29d10443962981a608df953e7ddf048909a625b7bfa9e5a29467ff6da1c70817",
+        }
+        for name, digest in pins.items():
+            with self.subTest(name=name):
+                self.assertEqual(
+                    hashlib.sha256((directory / name).read_bytes()).hexdigest(), digest
+                )
+                check = f"'{digest}  /tmp/{name}' | sha256sum --check"
+                validate = f"git apply --check /tmp/{name}"
+                apply = f"git apply --whitespace=error /tmp/{name}"
+                self.assertLess(
+                    containerfile.index(check), containerfile.index(validate)
+                )
+                self.assertLess(
+                    containerfile.index(validate), containerfile.index(apply)
+                )
 
     def test_actionlint_fetch_inventory_is_limited_to_reviewed_versions(self):
         root = Path(__file__).resolve().parents[1]
@@ -97,7 +107,8 @@ class CIToolingTests(unittest.TestCase):
         offline = containerfile.split("RUN --network=none", 1)[1]
         self.assertIn("export GOPROXY=off GOSUMDB=off", offline)
         self.assertIn(
-            "go test -mod=readonly ./ -run '^TestRuleRunnerLabel' -count=1", offline
+            "go test -mod=readonly ./ -run '^Test(RuleRunnerLabel|ConcurrencyQueue)' -count=1",
+            offline,
         )
         self.assertIn("go build -trimpath -buildvcs=false -mod=readonly", offline)
         for forbidden in [

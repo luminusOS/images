@@ -57,6 +57,8 @@ Dispatch the installation workflow with the successful preparation run's `candid
 
 ### Preparing and resuming a testing release
 
+Testing preparation can start while a promotion waits for approval. The image, NVIDIA and snapd publishers share one testing concurrency group. GitHub keeps up to 100 pending requests per queue and cancels additional requests when the queue fills. The order depends on when each run reaches the queue. Check the version and signed base before approving a waiting promotion. A stale image candidate needs a new preparation and validation.
+
 Scheduled testing and stable releases publish the signed core and workstation OCI images consumed by `bootc upgrade`, plus an evidence-only GitHub release. They do not build the installer, ISO or qcow2, write to R2 or SourceForge, or change `<channel>/latest.json`. The download index and installation media stay at the last full release. Prepare new full releases only by manually dispatching `publish.yml` with `artifacts=full`.
 
 `testing-release-chain.yml` follows successful Auto Testing runs on `main`. For a scheduled candidate it verifies the signed `release-candidate` and requires `release_kind=image` before dispatching validation. If validation fails, it stops. After successful validation it dispatches `publish.yml` with both run IDs and links the publication run in its summary. A successful handoff means GitHub accepted the request; the linked run reports the publication result. No candidate, a newer candidate, or an already published version can leave the chain with nothing to publish. The chain checks the exact version tag before validation and again before publication: overlapping builds can choose the same sequence, but promotion cannot overwrite an immutable version tag.

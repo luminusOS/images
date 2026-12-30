@@ -614,6 +614,8 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn(guard, release["if"])
         self.assertEqual(release["environment"], "testing-publish")
         self.assertEqual(release["concurrency"], jobs["publish"]["concurrency"])
+        image = self.workflow("publish.yml")["jobs"]["release"]
+        self.assertEqual(release["concurrency"], image["concurrency"])
         self.assertEqual(release["permissions"], jobs["publish"]["permissions"])
         self.assertNotIn("RELAY", str(release))
         self.assertNotIn("OPENPGP", str(release))

@@ -73,9 +73,9 @@ docker run --rm --network=none --read-only --cap-drop=ALL --security-opt=no-new-
   luminus-actionlint:native26 -shellcheck=/usr/local/bin/shellcheck -pyflakes=/usr/bin/pyflakes
 ```
 
-The Containerfile pins the Go builder, actionlint source archive, patch and original runtime image. Dependency fetching authenticates the selected versions against the unchanged upstream checksums; tests and compilation then run without network access. Only the actionlint binary is replaced, preserving ShellCheck and Pyflakes.
+The Containerfile pins the Go builder, actionlint source archive, patches and original runtime image. Dependency fetching authenticates the selected versions against the unchanged upstream checksums; tests and compilation then run without network access. Only the actionlint binary is replaced, preserving ShellCheck and Pyflakes.
 
-The local patch adds native Ubuntu 26.04 runner recognition and compatibility checks. Remove it when adopting an upstream release with equivalent support, and retain tests for unknown labels, incompatible runners and both external checkers. Source or dependency updates require reviewing the pins and checksums rather than accepting newly generated lock entries.
+`native26.patch` checks Ubuntu 26.04 runner labels. `queue.patch` accepts the literal [concurrency queue settings](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) `single` and `max` at workflow and job scope and rejects `max` with `cancel-in-progress: true`. Remove each patch when adopting an upstream release with equivalent support. Keep the negative tests for runner labels and queues, ShellCheck and Pyflakes. Review the pins and checksums for any source or dependency update.
 
 ## Packaging
 
