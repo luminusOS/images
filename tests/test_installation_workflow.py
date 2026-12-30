@@ -513,14 +513,15 @@ class KindWorkflowTests(unittest.TestCase):
             label(step)
             for job in self.workflow["jobs"].values()
             for step in job["steps"]
-            if "ci-package.py qcow2" in step.get("run", "")
+            if "run-packager.py qcow2" in step.get("run", "")
         ]
         self.assertEqual(builds, ["Build a disposable disk from the published base"])
 
     def test_disk_job_holds_no_signing_secret_or_write_permission(self):
         self.assertNotIn("environment", self.disk)
         self.assertEqual(
-            self.disk["permissions"], {"contents": "read", "actions": "read"}
+            self.disk["permissions"],
+            {"contents": "read", "actions": "read", "packages": "read"},
         )
         self.assertNotIn("COSIGN", str(self.disk))
         self.assertEqual(
@@ -559,6 +560,7 @@ class KindWorkflowTests(unittest.TestCase):
                 for name, body in {
                     "df": f'printf "Avail\\n{free_kib}\\n"',
                     "sudo": f'echo "$*" >> "{calls}"',
+                    "python3": f'echo "$*" >> "{calls}"',
                     "qemu-img": "true",
                 }.items():
                     stub = bin_dir / name
@@ -577,7 +579,7 @@ class KindWorkflowTests(unittest.TestCase):
                     capture_output=True,
                     text=True,
                 )
-                ran = calls.exists() and "podman run" in calls.read_text()
+                ran = calls.exists() and "run-packager.py qcow2" in calls.read_text()
                 self.assertEqual(ran, packaged, result.stderr)
                 self.assertEqual(result.returncode == 0, packaged, result.stderr)
 
@@ -646,21 +648,25 @@ class KindWorkflowTests(unittest.TestCase):
                     self.assertNotIn("${{", step.get("run", ""))
 
     def test_sudo_podman_passes_environment_values_explicitly(self):
-        found = False
+        found = 0
         for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
             workflow = yaml.safe_load(path.read_text())
             for job in (workflow.get("jobs") or {}).values():
                 for step in job.get("steps", []):
                     script = step.get("run", "")
+                    if re.search(r"run-packager\.py (iso|qcow2)\b", script):
+                        found += 1
+                        self.assertNotIn("sudo podman run", script)
+                        self.assertNotIn("GHCR_TOKEN", script)
+                        self.assertIn("GHCR_TOKEN", step["env"])
                     if "sudo podman run" not in script:
                         continue
-                    found = True
                     for name in re.findall(
                         r"-e\s+([A-Za-z_][A-Za-z0-9_]*)(?=[\s\\]|$)", script
                     ):
                         with self.subTest(workflow=path.name, variable=name):
                             self.fail(f"sudo drops the environment; pass {name}=value")
-        self.assertTrue(found)
+        self.assertEqual(found, 4)
 
 
 if __name__ == "__main__":

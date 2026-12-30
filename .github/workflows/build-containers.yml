@@ -22,6 +22,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  packager:
+    name: Verify packaging image access
+    if: github.event_name == 'pull_request' && github.repository_id == '1118572971' && github.event.pull_request.head.repo.id == github.event.repository.id
+    permissions:
+      contents: read
+      packages: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Install Skopeo
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends skopeo
+      - name: Verify the pinned manifest without executing the image
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FEDORA_VERSION: '45'
+        run: python3 .github/scripts/run-packager.py check
+
   build-containers:
     name: Validate image builds
     permissions:

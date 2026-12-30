@@ -348,6 +348,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Free disk space
         uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
@@ -360,23 +362,16 @@ jobs:
           docker-images: true
           swap-storage: true
 
+      - name: Install registry inspection tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends skopeo
       - name: Build ISO from prebuilt containers
         env:
-          NAMESPACE: ${{ needs.containers.outputs.image_namespace }}
-          VERSION_TAG: ${{ needs.containers.outputs.version_tag }}
-          ISO_IMAGE: ${{ needs.publish-images.outputs.installer_candidate }}
+          FEDORA_VERSION: ${{ needs.containers.outputs.fedora_version }}
+          WORKSTATION_ISO_IMAGE: ${{ needs.publish-images.outputs.installer_candidate }}
+          OUTPUT_NAME: luminusos-workstation-${{ needs.containers.outputs.version_tag }}.iso
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          sudo podman run --rm --privileged \
-            --security-opt label=type:unconfined_t \
-            -v "$PWD:/work" -w /work \
-            -e WORKSTATION_ISO_IMAGE="${ISO_IMAGE}" \
-            -e OUTPUT_NAME="luminusos-workstation-${VERSION_TAG}.iso" \
-            -e GHCR_USER="${GHCR_USER}" -e GHCR_TOKEN="${GHCR_TOKEN}" \
-            "registry.fedoraproject.org/fedora:${{ needs.containers.outputs.fedora_version }}" \
-            sh -c 'dnf -y install python3 && exec python3 .github/scripts/ci-package.py iso'
+        run: python3 .github/scripts/run-packager.py iso
 
       - name: Upload ISO artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -388,6 +383,8 @@ jobs:
 
   qcow2:
     name: Package qcow2
+    outputs:
+      target: ${{ steps.disk.outputs.target }}
     needs: [inputs, containers, publish-images]
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.inert_r2_probe == true) && (always() && inputs.candidate_run_id == '' && needs.inputs.outputs.release_kind == 'full' && needs.containers.result == 'success' && needs.publish-images.result == 'success') }}
     runs-on: ubuntu-24.04
@@ -398,6 +395,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Free disk space
         uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
@@ -410,23 +409,21 @@ jobs:
           docker-images: true
           swap-storage: true
 
+      - name: Install registry inspection tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends skopeo
       - name: Build qcow2 from prebuilt containers
+        id: disk
         env:
-          NAMESPACE: ${{ needs.containers.outputs.image_namespace }}
-          VERSION_TAG: ${{ needs.containers.outputs.version_tag }}
+          FEDORA_VERSION: ${{ needs.containers.outputs.fedora_version }}
+          OUTPUT_NAME: luminusos-workstation-${{ needs.containers.outputs.version_tag }}.qcow2
           WORKSTATION_IMAGE: ${{ needs.publish-images.outputs.workstation_candidate }}
+          WORKSTATION_TARGET_IMAGE: ghcr.io/${{ needs.containers.outputs.image_namespace }}/luminusos-workstation:${{ needs.containers.outputs.branch_tag }}
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          sudo podman run --rm --privileged \
-            --security-opt label=type:unconfined_t \
-            -v "$PWD:/work" -w /work \
-            -e WORKSTATION_IMAGE="${WORKSTATION_IMAGE}" \
-            -e OUTPUT_NAME="luminusos-workstation-${VERSION_TAG}.qcow2" \
-            -e GHCR_USER="${GHCR_USER}" -e GHCR_TOKEN="${GHCR_TOKEN}" \
-            "registry.fedoraproject.org/fedora:${{ needs.containers.outputs.fedora_version }}" \
-            sh -c 'dnf -y install python3 && exec python3 .github/scripts/ci-package.py qcow2'
+          python3 .github/scripts/run-packager.py qcow2
+          printf 'target=%s\n' "$WORKSTATION_TARGET_IMAGE" >> "$GITHUB_OUTPUT"
 
       - name: Upload qcow2 artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -484,6 +481,8 @@ jobs:
           sudo apt-get install -y qemu-system-x86 ovmf socat openssh-client tesseract-ocr
 
       - name: Boot installed system (qcow2)
+        env:
+          EXPECTED_BOOTC_TARGET: ${{ needs.qcow2.outputs.target }}
         run: python3 .github/scripts/boot-test.py disk dist/luminusos-workstation-*.qcow2 boot-test/disk
 
       - name: Boot live ISO

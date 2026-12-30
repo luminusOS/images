@@ -79,7 +79,7 @@ The local patch adds native Ubuntu 26.04 runner recognition and compatibility ch
 
 ## Packaging
 
-Build the workstation image first, then package the desired artifact:
+Install `image-builder` 92 or later in the environment that owns the rootful container store. Build the workstation image first, then package the desired artifact:
 
 ```bash
 just build workstation
@@ -88,7 +88,13 @@ just package workstation iso
 just package workstation qcow2
 ```
 
+If the builder runs in a container, set `IMAGE_BUILDER_CACHE` to a dedicated directory on a filesystem that supports SELinux labels, for example `export IMAGE_BUILDER_CACHE="$PWD/.osbuild-cache"`. The default cache on overlayfs can fail during `chcon`.
+
 The ISO path automatically builds a separate live installer root image tagged as `luminusos-workstation:<tag>-iso`, then embeds the normal `luminusos-workstation:<tag>` image as the Sirius install payload. The qcow2 path creates a directly bootable disk image from the normal workstation image and does not exercise the Sirius UI.
+
+`LOS_WORKSTATION_TARGET_IMAGE` sets the update origin for both local paths. The default follows the configured channel and Fedora line. Check `sudo bootc status --json` in the guest: a testing disk for Fedora 45 should track `ghcr.io/luminusos/luminusos-workstation:testing-45`.
+
+CI uses the private `ghcr.io/luminusos/images-packager` image. To update it, review the base digest and RPM versions in [the packaging recipe](.github/containers/packager/Containerfile), build for `linux/amd64`, and test the image on a disposable runner. Publish a distinct version, confirm that `luminusOS/images` has Actions read access, and update the manifest digest in [the launcher](.github/scripts/run-packager.py). Keep the release and validation jobs read-only for this package.
 
 ## QEMU Testing
 
@@ -104,7 +110,7 @@ Use a fresh install disk for installer tests:
 QEMU_RESET_DISK=1 just qemu iso
 ```
 
-Install directly to a QEMU disk and boot it:
+For a direct install, copy `shared/bootc-image-builder.toml.example` to `shared/bootc-image-builder.toml` and set your test account's password or SSH public key. Keep the blueprint private. Stop the VM before replacing its disk. The installer stages a new disk and refuses to replace a disk it doesn't own:
 
 ```bash
 just qemu install
