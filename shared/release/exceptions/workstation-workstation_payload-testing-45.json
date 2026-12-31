@@ -2787,7 +2787,7 @@
       "reason": "golang.org/x/net v0.15.0 embedded in Fedora-built /usr/bin/ql2tpd from go-l2tp-0.1.8-5.fc45.x86_64; grype reports a fix in 0.56.0. Bodhi has no newer Fedora 45 go-l2tp build. Exposure: go-l2tp ships no systemd units; required only by NetworkManager-l2tp-1.52.6-1.fc45 and not started by default. Binary has no setuid bit or file capabilities. Accepted for the testing channel only."
     },
     {
-      "advisory": "GO-2026-5970",
+      "advisory": "GHSA-jpjm-c3r5-q96r",
       "binary": {
         "ostree_object": "/sysroot/ostree/repo/objects/49/df9aa8a761f5ad1344273d4b80175038ad71b0af8498c8999ca74668595e00.file",
         "path": "/usr/bin/toolbox",
