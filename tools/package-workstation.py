@@ -151,6 +151,8 @@ def main():
                     image,
                     f"luminusos-workstation-{tag}.qcow2",
                     str(test_dir / "last-qcow2"),
+                    "--bootc-target-ref",
+                    os.environ["IMAGES_TARGET"],
                 ]
             )
     finally:

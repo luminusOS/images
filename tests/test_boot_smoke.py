@@ -89,6 +89,35 @@ OLD_VAR = {
 
 
 class GuestGateTests(unittest.TestCase):
+    def test_disk_must_track_the_expected_line_in_bootc(self):
+        expected = "ghcr.io/luminusos/luminusos-workstation:testing-45"
+
+        def status(ref, transport="registry"):
+            image = {"image": ref, "transport": transport}
+            return done(
+                json.dumps(
+                    {
+                        "spec": {"image": image},
+                        "status": {"booted": {"image": {"image": image}}},
+                    }
+                )
+            )
+
+        with patch.dict(boot.os.environ, {"EXPECTED_BOOTC_TARGET": expected}):
+            problems, calls = self.check(**{"bootc-status": status(expected)})
+            self.assertEqual(problems, [])
+            self.assertIn(("bootc-status", "bootc status --json"), calls)
+            for bad in (
+                status("ghcr.io/luminusos/luminusos-candidates@sha256:" + "a" * 64),
+                status(expected.removesuffix("testing-45") + "45"),
+                status(expected, "containers-storage"),
+                done("{}"),
+                done("failure", 1),
+            ):
+                with self.subTest(bad=bad.stdout):
+                    problems, _ = self.check(**{"bootc-status": bad})
+                    self.assertTrue(any("bootc" in p for p in problems))
+
     def check(self, **overrides):
         calls = []
 
@@ -392,6 +421,10 @@ class BootTestJobTests(unittest.TestCase):
         )
         self.assertIn(
             "boot-test.py disk", steps["Boot installed system (qcow2)"]["run"]
+        )
+        self.assertEqual(
+            steps["Boot installed system (qcow2)"]["env"]["EXPECTED_BOOTC_TARGET"],
+            "${{ needs.qcow2.outputs.target }}",
         )
         self.assertEqual(steps["Upload boot evidence"]["with"]["path"], "boot-test/")
 

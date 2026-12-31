@@ -164,6 +164,21 @@ def unit_problems(result) -> list[str]:
     return []
 
 
+def check_update_target(result, expected):
+    if result.returncode or not expected:
+        return ["cannot verify bootc update target"]
+    try:
+        document = json.loads(result.stdout)
+        configured = document["spec"]["image"]
+        booted = document["status"]["booted"]["image"]["image"]
+        for entry in (configured, booted):
+            if entry["transport"] != "registry" or entry["image"] != expected:
+                return [f"bootc does not track {expected}"]
+    except (ValueError, KeyError, TypeError):
+        return ["invalid bootc status"]
+    return []
+
+
 def guest_checks(remote) -> list[str]:
     """Return why the booted disk is unhealthy; an empty list means it passed.
 
@@ -194,6 +209,11 @@ def guest_checks(remote) -> list[str]:
     link = remote("home-link", HOME_LINK, 120)
     if link.returncode != 0 or link.stdout.strip() != "/var/home":
         problems.append(f"/home resolves to {link.stdout.strip()!r}")
+    if "EXPECTED_BOOTC_TARGET" in os.environ:
+        problems += check_update_target(
+            remote("bootc-status", "bootc status --json", 120),
+            os.environ["EXPECTED_BOOTC_TARGET"],
+        )
     problems += unit_problems(remote("random-seed", RANDOM_SEED, 120))
     labels = remote("labels", LABELS, 120)
     if (
