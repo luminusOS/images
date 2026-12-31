@@ -28,7 +28,7 @@ Builds squash the local core and workstation payload images by default so OCI wh
 
 ### Builds inside Fedora Toolbox
 
-Run the build commands inside the toolbox that provides Buildah, Skopeo and passwordless sudo. QEMU testing also needs access to `/dev/kvm` and installed OVMF firmware.
+Run the build commands inside the toolbox that provides Buildah, Skopeo and passwordless sudo. QEMU testing also needs `qemu-img`, access to `/dev/kvm` and installed OVMF firmware.
 
 Builds use `sudo buildah`, so configure storage for root **inside the toolbox**, not for rootless Podman on the host. A graphroot on the toolbox's own overlay filesystem can fail with `invalid argument` while mounting the build context, or `operation not permitted` while copying directories. Use `fuse-overlayfs` and a dedicated graphroot on the bind-mounted home filesystem instead.
 

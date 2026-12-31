@@ -105,9 +105,7 @@ def install_disk(image, config, disk):
                 str(result),
             ]
         )
-        with result.open("rb") as stream:
-            if stream.read(4) != b"QFI\xfb":
-                raise ValueError("image-builder did not produce a qcow2 disk")
+        run(["qemu-img", "check", "-f", "qcow2", str(result)])
         staged_marker = Path(tmp) / marker.name
         record_owned_file(result, staged_marker, label)
         if current_disk() != previous:
@@ -121,8 +119,11 @@ def install_disk(image, config, disk):
             signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM}
         )
         try:
-            result.replace(disk)
-            staged_marker.replace(marker)
+            try:
+                result.replace(disk)
+                staged_marker.replace(marker)
+            finally:
+                signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
         except BaseException:
             if previous:
                 os.replace(backup, disk)
@@ -133,8 +134,6 @@ def install_disk(image, config, disk):
                 if not staged_marker.exists():
                     marker.unlink(missing_ok=True)
             raise
-        finally:
-            signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
 
 
 if __name__ == "__main__":

@@ -716,6 +716,7 @@ class CandidateSigningTests(unittest.TestCase):
             [], 0, stdout=f"digest: {digest}", stderr=""
         )
         with (
+            self.anonymous(403),
             patch.dict(
                 sign_candidates.os.environ,
                 {"CANDIDATE_COSIGN_PRIVATE_KEY": "fixture"},
@@ -996,6 +997,7 @@ class CandidateSigningTests(unittest.TestCase):
         ):
             with (
                 self.subTest(env=env),
+                self.anonymous(403),
                 patch.dict(sign_candidates.os.environ, env, clear=True),
                 patch.object(
                     sign_candidates.subprocess, "run", side_effect=[pushed, None, None]
@@ -1078,6 +1080,7 @@ class CandidateSigningTests(unittest.TestCase):
             [], 0, stdout=f"digest: {digest} size: 123\n", stderr=""
         )
         with (
+            self.anonymous(403),
             patch.dict(
                 sign_candidates.os.environ,
                 {"CANDIDATE_COSIGN_PRIVATE_KEY": "fixture"},
@@ -1095,6 +1098,173 @@ class CandidateSigningTests(unittest.TestCase):
         self.assertEqual(run.call_args_list[2].args[0][-1], result)
         self.assertEqual(run.call_args_list[1].args[0][:2], ["cosign", "sign"])
         self.assertEqual(run.call_args_list[2].args[0][:2], ["cosign", "verify"])
+
+    def test_only_recognized_transient_push_errors_allow_a_retry(self):
+        for message, retry in (
+            ("unexpected status from PUT: 429 Too Many Requests", True),
+            ("received unexpected HTTP status: 502 Bad Gateway", True),
+            ("read tcp: connection reset by peer", True),
+            ("unexpected status from POST: 403 Forbidden", False),
+            ("unexpected status from PUT: 413 Request Entity Too Large", False),
+            ("invalid manifest: 500 Bytes", False),
+            ("400 Bad Request: unexpected EOF", False),
+            ("404 Not Found: EOF", False),
+            ("invalid manifest: unexpected EOF", False),
+            ("401 Unauthorized: 503 Service Unavailable", False),
+            ("unexpected status code: 403: EOF", False),
+            ("unexpected status code:403: EOF", False),
+            ("HTTP 400: unexpected EOF", False),
+            ("status=403: EOF", False),
+            ("404 not found: unexpected EOF", False),
+            ("HTTP/2 503", True),
+            ("x509: certificate has expired", False),
+            ("unauthorized: connection reset by peer", False),
+            ("write: no space left on device", False),
+        ):
+            with self.subTest(message=message):
+                error = subprocess.CalledProcessError(1, [], stderr=message)
+                self.assertEqual(sign_candidates._push_failure(error)[1], retry)
+
+    def test_transient_workstation_push_retries_only_an_absent_tag(self):
+        image = f"{self.STAGING}:workstation-candidate-1-2"
+        digest = "sha256:" + "b" * 64
+        failed = subprocess.CalledProcessError(
+            1, [], stderr="Put https://ghcr.io/uploads?sig=private: unexpected EOF"
+        )
+        absent = subprocess.CompletedProcess([], 1, "", f"no such manifest: {image}\n")
+        pushed = subprocess.CompletedProcess([], 0, "", f"digest: {digest} size: 456")
+        with (
+            patch.dict(
+                sign_candidates.os.environ,
+                {"CANDIDATE_COSIGN_PRIVATE_KEY": "fixture", "COSIGN_PASSWORD": "test"},
+                clear=True,
+            ),
+            patch.object(sys, "stderr", new_callable=io.StringIO) as log,
+            patch("time.sleep") as sleep,
+            patch.object(sign_candidates, "require_private_staging") as staging,
+            patch.object(sign_candidates, "_require_denied") as denied,
+            patch.object(
+                subprocess, "run", side_effect=[failed, absent, pushed, None, None]
+            ) as run,
+        ):
+            result = sign_candidates.push_and_sign(image)
+        self.assertEqual(result, f"{self.STAGING}@{digest}")
+        self.assertEqual(
+            [call.args[0][:2] for call in run.call_args_list],
+            [
+                ["docker", "push"],
+                ["docker", "manifest"],
+                ["docker", "push"],
+                ["cosign", "sign"],
+                ["cosign", "verify"],
+            ],
+        )
+        for call in run.call_args_list[:3]:
+            self.assertEqual(call.args[0][-1], image)
+            self.assertNotIn("CANDIDATE_COSIGN_PRIVATE_KEY", call.kwargs["env"])
+            self.assertNotIn("COSIGN_PASSWORD", call.kwargs["env"])
+        staging.assert_called_once_with(self.STAGING)
+        denied.assert_called_once_with(self.STAGING, "workstation-candidate-1-2")
+        sleep.assert_called_once()
+        self.assertIn("unexpected EOF", log.getvalue())
+        self.assertNotIn("private", log.getvalue())
+
+    def test_lost_placeholder_blocks_retry_before_the_next_push(self):
+        with (
+            patch.dict(
+                sign_candidates.os.environ,
+                {"CANDIDATE_COSIGN_PRIVATE_KEY": "fixture"},
+                clear=True,
+            ),
+            patch("time.sleep"),
+            self.anonymous(403),
+            patch.object(
+                subprocess,
+                "run",
+                side_effect=[
+                    subprocess.CalledProcessError(1, [], stderr="unexpected EOF"),
+                    subprocess.CalledProcessError(1, ["docker", "manifest", "inspect"]),
+                ],
+            ) as run,
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            sign_candidates.push_and_sign(f"{self.STAGING}:workstation-candidate-1-2")
+        self.assertEqual(run.call_args.args[0][-1], f"{self.STAGING}:placeholder")
+        self.assertTrue(run.call_args.kwargs["capture_output"])
+
+    def test_public_workstation_tag_blocks_signing(self):
+        image = f"{self.STAGING}:workstation-candidate-1-2"
+        pushed = subprocess.CompletedProcess([], 0, "digest: sha256:" + "a" * 64, "")
+        for isolated in ("false", "true"):
+            with (
+                self.subTest(isolated=isolated),
+                patch.dict(
+                    sign_candidates.os.environ,
+                    {
+                        "CANDIDATE_COSIGN_PRIVATE_KEY": "fixture",
+                        "ISOLATED_FEATURE_CANDIDATE": isolated,
+                    },
+                    clear=True,
+                ),
+                self.anonymous(200, 200),
+                patch.object(subprocess, "run", return_value=pushed) as run,
+                self.assertRaisesRegex(ValueError, "private"),
+            ):
+                sign_candidates.push_and_sign(image)
+            self.assertEqual(run.call_count, 1)
+
+    def test_failed_workstation_push_stops_before_signing_or_emitting_outputs(self):
+        core = f"{self.STAGING}:core-candidate-1-2"
+        image = f"{self.STAGING}:workstation-candidate-1-2"
+        pushed = subprocess.CompletedProcess([], 0, "digest: sha256:" + "a" * 64, "")
+        absent = subprocess.CompletedProcess([], 1, "", f"no such manifest: {image}")
+        error = subprocess.CalledProcessError(
+            1, [], output="unexpected status from PUT: 503 Service Unavailable"
+        )
+        for failures, message in (
+            ([error, absent, error, absent, error], "503"),
+            ([error, subprocess.CompletedProcess([], 0, "{}", "")], "already exists"),
+            ([error, subprocess.CompletedProcess([], 1, "", "denied")], "absence"),
+            (
+                [error, subprocess.CompletedProcess([], 1, "{}", absent.stderr)],
+                "absence",
+            ),
+            ([subprocess.CalledProcessError(1, [], stderr="denied: EOF")], "denied"),
+            ([subprocess.CalledProcessError(1, [], stderr="unknown")], "exit 1"),
+            ([subprocess.CalledProcessError(-15, [], stderr="EOF")], "exit -15"),
+            ([subprocess.CalledProcessError(1, [], pushed.stdout, "EOF")], "digest"),
+            (
+                [subprocess.CompletedProcess([], 0, pushed.stdout, pushed.stdout)],
+                "digest",
+            ),
+        ):
+            with (
+                self.subTest(message=message),
+                tempfile.TemporaryDirectory() as directory,
+                patch.dict(
+                    sign_candidates.os.environ,
+                    {
+                        "CANDIDATE_COSIGN_PRIVATE_KEY": "fixture",
+                        "GITHUB_OUTPUT": str(Path(directory) / "output"),
+                    },
+                    clear=True,
+                ),
+                patch.object(sys, "argv", ["sign_candidates.py", core, image]),
+                patch.object(sys, "stderr", new_callable=io.StringIO) as log,
+                patch("time.sleep"),
+                patch.object(sign_candidates, "require_private_staging"),
+                patch.object(sign_candidates, "_require_denied"),
+                patch.object(
+                    subprocess, "run", side_effect=[pushed, None, None, *failures]
+                ) as run,
+            ):
+                self.assertEqual(sign_candidates.main(), 1)
+                self.assertFalse((Path(directory) / "output").exists())
+                self.assertIn(message, log.getvalue())
+                self.assertEqual(run.call_count, 3 + len(failures))
+                self.assertTrue(
+                    all(call.args[0][0] == "docker" for call in run.call_args_list[3:])
+                )
 
     def test_missing_push_digest_never_signs(self):
         pushed = subprocess.CompletedProcess([], 0, stdout="success", stderr="")
@@ -2501,10 +2671,11 @@ class ContainerWorkflowTests(unittest.TestCase):
         index = "sha256:" + "d" * 64
         tag = f"{repository}@{index}"
 
-        def run(command, **_):
+        def run(command, **options):
             if command[:2] == ["docker", "push"]:
                 return types.SimpleNamespace(stdout=f"digest: {pushed}", stderr="")
             if command[:4] == ["docker", "buildx", "imagetools", "create"]:
+                self.assertTrue(options["capture_output"])
                 self.assertEqual(command[-1], f"{repository}@{pushed}")
                 metadata = Path(command[command.index("--metadata-file") + 1])
                 metadata.write_text(
@@ -2529,9 +2700,11 @@ class ContainerWorkflowTests(unittest.TestCase):
                 },
                 clear=True,
             ),
+            patch.object(sign_candidates, "_require_denied") as denied,
             patch.object(sign_candidates.subprocess, "run", side_effect=run),
         ):
             self.assertEqual(sign_candidates.push_and_sign(image), tag)
+        self.assertEqual(denied.call_count, 2)
 
     def test_validation_caller_is_read_only_and_does_not_inherit_secrets(self):
         workflow = self.load_workflow("build-containers.yml")

@@ -160,6 +160,9 @@ def package(kind):
                 auth,
                 "--security-opt",
                 "label=type:unconfined_t",
+                # Nested Podman needs a native backing filesystem. --rm removes the anonymous volume.
+                "-v",
+                "/var/lib/containers/storage",
                 "-v",
                 f"{Path.cwd()}:/work",
                 "-w",

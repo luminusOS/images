@@ -122,6 +122,11 @@ class PackagerImageTests(unittest.TestCase):
                         )
                     else:
                         self.assertEqual(cmd[:3], ["sudo", "podman", "run"])
+                        self.assertIn("--rm", cmd)
+                        self.assertIn("/var/lib/containers/storage", cmd)
+                        self.assertEqual(
+                            cmd[cmd.index("/var/lib/containers/storage") - 1], "-v"
+                        )
                         self.assertTrue(auth.exists())
                         self.assertIn(f"{auth}:/run/ghcr.json:ro", cmd)
                         self.assertIn(f"WORKSTATION_TARGET_IMAGE={target}", cmd)
@@ -186,7 +191,11 @@ class PackagerImageTests(unittest.TestCase):
             self.assertNotIn("private-test-value", repr(run.call_args))
             self.assertNotIn("REGISTRY_AUTH_FILE", str(args))
             self.assertNotIn("WORKSTATION_TARGET_IMAGE", str(args))
-            self.assertEqual(args.count("-v"), 1)
+            self.assertIn("--rm", args)
+            self.assertEqual(
+                [args[i + 1] for i, arg in enumerate(args) if arg == "-v"],
+                ["/var/lib/containers/storage", f"{Path.cwd()}:/work"],
+            )
 
     def test_read_probe_checks_the_manifest_without_running_the_image(self):
         jobs = yaml.safe_load(
