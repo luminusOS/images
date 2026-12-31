@@ -5,9 +5,11 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from http import HTTPStatus
 from pathlib import Path
 
 DIGEST = re.compile(r"\bdigest:\s*(sha256:[0-9a-f]{64})\b")
@@ -54,14 +56,23 @@ def _require_denied(repository: str, tag: str) -> None:
         )
 
 
+def _docker_env() -> dict[str, str]:
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key not in ("CANDIDATE_COSIGN_PRIVATE_KEY", "COSIGN_PASSWORD")
+    }
+
+
 def require_private_staging(repository: str) -> None:
     # GitHub cannot make a public package private again, and the first push from a
     # public repository may create it public. Push only into a package that already
     # exists (authenticated read of the placeholder) and denies anonymous pulls.
     subprocess.run(
         ["docker", "manifest", "inspect", f"{repository}:{PLACEHOLDER}"],
+        env=_docker_env(),
         check=True,
-        stdout=subprocess.DEVNULL,
+        capture_output=True,
     )
     _require_denied(repository, PLACEHOLDER)
 
@@ -82,12 +93,9 @@ def isolated_workstation_index(tag: str, source: str) -> str:
                 str(metadata),
                 source,
             ],
-            env={
-                key: value
-                for key, value in os.environ.items()
-                if key not in ("CANDIDATE_COSIGN_PRIVATE_KEY", "COSIGN_PASSWORD")
-            },
+            env=_docker_env(),
             check=True,
+            capture_output=True,
         )
         descriptor = json.loads(metadata.read_text())["containerimage.descriptor"]
     digest = descriptor.get("digest")
@@ -104,6 +112,105 @@ def isolated_workstation_index(tag: str, source: str) -> str:
     return f"{tag.rsplit(':', 1)[0]}@{digest}"
 
 
+def _push_failure(error: subprocess.CalledProcessError) -> tuple[str, bool]:
+    # Docker errors can contain signed upload URLs. Only log known failure classes.
+    text = f"{error.stdout or ''}\n{error.stderr or ''}"
+    if DIGEST.search(text):
+        return "digest reported on failed push", False
+    if error.returncode != 1:
+        return "interrupted or abnormal exit", False
+    lower = text.lower()
+    for reason in (
+        "denied",
+        "unauthorized",
+        "forbidden",
+        "no basic auth credentials",
+        "no space left on device",
+        "too large",
+        "x509",
+        "manifest invalid",
+        "invalid manifest",
+    ):
+        if reason in lower:
+            return reason, False
+    codes = {
+        int(code)
+        for code in re.findall(
+            r"\b(?:status(?: code)?|http(?:/[\d.]+)?)(?:\s*[:=]\s*|\s+)([45]\d\d)\b",
+            lower,
+        )
+    }
+    codes.update(
+        status.value
+        for status in HTTPStatus
+        if status.value >= 400 and f"{status.value} {status.phrase.lower()}" in lower
+    )
+    if codes:
+        return "HTTP " + ", ".join(map(str, sorted(codes))), codes <= {
+            408,
+            429,
+            500,
+            502,
+            503,
+            504,
+        }
+    for reason in (
+        "unexpected EOF",
+        "connection reset by peer",
+        "i/o timeout",
+        "TLS handshake timeout",
+        "context deadline exceeded",
+        "broken pipe",
+        "temporary failure in name resolution",
+        "EOF",
+    ):
+        if re.search(rf"\b{re.escape(reason)}\b", text, re.IGNORECASE):
+            return reason, True
+    return "unrecognized Docker error", False
+
+
+def _push(image: str) -> str:
+    for attempt in range(1, 4):
+        try:
+            result = subprocess.run(
+                ["docker", "push", image],
+                check=True,
+                capture_output=True,
+                text=True,
+                env=_docker_env(),
+            )
+        except subprocess.CalledProcessError as error:
+            reason, retryable = _push_failure(error)
+            message = f"docker push {image} attempt {attempt}/3: {reason} (exit {error.returncode})"
+            if not retryable or attempt == 3:
+                raise ValueError(message) from None
+            print(message, file=sys.stderr, flush=True)
+            time.sleep(5 * attempt)
+            require_private_staging(image.rsplit(":", 1)[0])
+            # The registry may have committed a manifest before the connection broke.
+            probe = subprocess.run(
+                ["docker", "manifest", "inspect", image],
+                check=False,
+                capture_output=True,
+                text=True,
+                env=_docker_env(),
+            )
+            if probe.returncode == 0:
+                raise ValueError(f"candidate tag already exists: {image}")
+            if (
+                probe.returncode != 1
+                or probe.stdout.strip()
+                or probe.stderr.strip() != f"no such manifest: {image}"
+            ):
+                raise ValueError(f"cannot confirm absence of candidate tag: {image}")
+        else:
+            break
+    matches = DIGEST.findall(result.stdout + "\n" + result.stderr)
+    if len(matches) != 1:
+        raise ValueError(f"push did not return one manifest digest for {image}")
+    return f"{image.rsplit(':', 1)[0]}@{matches[0]}"
+
+
 def push_and_sign(image: str) -> str:
     if os.environ.get("SECURITY_FINDINGS_BYPASS", "false") != "false":
         raise ValueError("diagnostic bypass cannot publish or sign candidates")
@@ -116,17 +223,14 @@ def push_and_sign(image: str) -> str:
         image,
     ):
         raise ValueError("invalid candidate image reference")
-    result = subprocess.run(
-        ["docker", "push", image], check=True, capture_output=True, text=True
-    )
-    matches = DIGEST.findall(result.stdout + "\n" + result.stderr)
-    if len(matches) != 1:
-        raise ValueError(f"push did not return one manifest digest for {image}")
-    immutable = f"{image.rsplit(':', 1)[0]}@{matches[0]}"
-    if os.environ.get("ISOLATED_FEATURE_CANDIDATE") == "true" and image.split(":", 1)[
-        1
-    ].startswith("workstation-candidate-"):
+    immutable = _push(image)
+    repository, tag = image.rsplit(":", 1)
+    _require_denied(repository, tag)
+    if os.environ.get("ISOLATED_FEATURE_CANDIDATE") == "true" and tag.startswith(
+        "workstation-candidate-"
+    ):
         immutable = isolated_workstation_index(image, immutable)
+        _require_denied(repository, tag)
     subprocess.run(
         [
             "cosign",
