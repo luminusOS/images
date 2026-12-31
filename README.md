@@ -31,7 +31,7 @@ just package workstation iso
 just qemu iso
 ```
 
-For a directly bootable VM disk, use `just package workstation qcow2`. To build only the shared base, use `just build core`.
+Packaging requires `image-builder` 92 or later. For a directly bootable VM disk, use `just package workstation qcow2`. For a local test account, [configure the QEMU blueprint](CONTRIBUTING.md#qemu-testing) and run `just qemu install`. Both disks follow the Workstation update channel. To build only the shared base, use `just build core`.
 
 For workflow changes, run the [workflow lint checks](CONTRIBUTING.md#workflow-lint), including ShellCheck and Pyflakes.
 
