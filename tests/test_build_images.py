@@ -1,6 +1,7 @@
 import argparse
 import importlib.util
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -112,6 +113,13 @@ class BuildImageTests(unittest.TestCase):
             def run(command):
                 if command[:2] == ["sudo", "chown"]:
                     return
+                if command[0] == "qemu-img":
+                    self.assertEqual(command[1:4], ["check", "-f", "qcow2"])
+                    self.assertEqual(Path(command[4]).name, disk.name)
+                    self.assertNotEqual(Path(command[4]), disk)
+                    if outcome == "truncated":
+                        raise subprocess.CalledProcessError(1, command)
+                    return
                 self.assertEqual(Path(command[1]).name, "package-artifact.py")
                 self.assertEqual(command[2:4], ["qcow2", source])
                 self.assertEqual(command[command.index("--blueprint") + 1], str(config))
@@ -122,6 +130,8 @@ class BuildImageTests(unittest.TestCase):
                 result = Path(command[command.index("--output-dir") + 1]) / command[4]
                 if outcome == "symlink":
                     result.symlink_to(config)
+                elif outcome == "truncated":
+                    result.write_bytes(b"QFI\xfb")
                 else:
                     result.write_bytes(b"QFI\xfb" + b"\0" * 100)
                 if outcome == "failure":
@@ -141,7 +151,7 @@ class BuildImageTests(unittest.TestCase):
                 ):
                     install.main()
                 launcher.assert_not_called()
-                for outcome in ("failure", "symlink"):
+                for outcome in ("failure", "symlink", "truncated"):
                     with (
                         self.subTest(outcome=outcome),
                         self.assertRaises((subprocess.CalledProcessError, ValueError)),
@@ -158,7 +168,7 @@ class BuildImageTests(unittest.TestCase):
                     def interrupt_after(src, dst, *, stop=destination):
                         replace(src, dst)
                         if dst == stop:
-                            raise KeyboardInterrupt
+                            signal.raise_signal(signal.SIGINT)
 
                     with (
                         self.subTest(interruption=destination.name),
